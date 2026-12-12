@@ -1,0 +1,237 @@
+import * as T from 'three';
+import { Batch, clamp, mix } from './trainGeo.js';
+import { FLEET, normalizeRoute, chooseFleet, serialFor, insideFloor, carSideX } from './trainSpec.js';
+import { trainMaterials, trainAtlas, releaseTrainPatterns } from './trainPaint.js';
+import { bodyHalf,cabOffset,roofY,bogie,overheadEquipment,sectionBody,underside } from './trainBody.js';
+import { endFace,frontOffset } from './trainFace.js';
+import { cabin,sectionInterior,articulationInterior } from './trainInterior.js';
+export { FLEET } from './trainSpec.js';
+
+const templates=new Map();
+function noseRoof(b,m,p,end) {
+  const X=carSideX(p,p.shoulder);
+  const zBase=end*(bodyHalf(p)-p.nose);
+  const there=(x,y)=>end*(bodyHalf(p)-frontOffset(p,x,y));
+  for(let j=0;j<18;j++){
+    const u=-1+2*j/18,v=-1+2*(j+1)/18;
+    const x=u*X,x2=v*X,y1=roofY(p,u),y2=roofY(p,v);
+    b.quad(m.roof,[x,y1,zBase],[x,y1,there(x,y1)],[x2,y2,there(x2,y2)],[x2,y2,zBase]);
+  }
+}
+function buildCollector(p,m) {
+  if(!p.pantograph&&!p.pole)return null;
+  const g=new T.Group();g.name='collector';
+  const b=new Batch(),y=p.id==='blue'?p.H-.059:p.H+.014;
+  const z=p.heritage?1.19:p.articulated?-2.81:.73;
+  g.position.set(0,y,z);
+  if(p.pole) {
+    b.rod(m.primer,[-.31,0,0],[.31,0,0],.066,11);
+    b.rod(m.chrome,[0,.02,0],[.025,1.224,4.89],.039,8);
+    b.rod(m.primer,[.025,1.224,4.89],[.025,1.233,5.023],.065,9);
+    b.rod(m.wheel,[-.06,1.258,5.022],[.110,1.258,5.022],.029,8);
+    b.rod(m.rubber,[.065,-.02,.27],[.026,.31,1.24],.013,5);
+  } else {
+    const h=p.id==='blue'?.93:1.075;
+    b.round(m.primer,0,.015,0,.91,.125,.72,.048);
+    for(const s of [-1,1]){
+      for(const e of [-1,1]){
+        b.rod(m.polymer,[s*.313,.035,e*.329],[s*.313,.22,e*.329],.071,8);
+        for(let j=0;j<4;j++)
+          b.rod(m.roof,[s*.313,.047+j*.039,e*.329],[s*.313,.061+j*.039,e*.329],.084,8);
+      }
+      b.rod(m.primer,[s*.29,.181,-.251],[s*.141,h*.68,.72],.052,7);
+      b.rod(m.wheel,[s*.14,h*.672,.72],[s*.19,h*.974,-.31],.041,7);
+      b.rod(m.roof,[s*.255,.175,.271],[s*.137,h*.697,.62],.026,6);
+      b.rod(m.wheel,[s*.14,h*.696,.625],[s*.184,h*.93,-.252],.025,6);
+    }
+    b.rod(m.primer,[-.653,h,-.31],[.653,h,-.31],.027,8);
+    b.rod(m.wheel,[-.569,h+.014,-.365],[.569,h+.014,-.365],.018,6);
+    b.rod(m.wheel,[-.569,h+.014,-.285],[.569,h+.014,-.285],.018,6);
+    b.rod(m.wheel,[-.646,h,-.322],[-.743,h-.085,-.322],.020,6);
+    b.rod(m.wheel,[.646,h,-.322],[.743,h-.085,-.322],.020,6);
+  }
+  return b.finish(g);
+}
+function tinyUndercarriage(b,m,p,center){
+  b.box(m.primer,0,p.sill-.019,center,p.width*.77,.27,p.heritage?2.30:3.54);
+  for(const d of [-1,1])for(const s of [-1,1]) {
+    const z=center+d*p.bogieAxle*.5,y=p.wheel;
+    b.rod(m.wheel,[s*.64,y,z],[s*.92,y,z],p.wheel,10);
+  }
+}
+function makeTemplate(p,serial,headsign,branch,role,detail) {
+  const high=detail==='high', low=detail==='low';
+  const m=trainMaterials(p),at=trainAtlas(p,serial,headsign,branch);
+  const root=new T.Group(), B=bodyHalf(p), outer=B-p.nose;
+  const cabFront=role==='lead'||p.heritage||p.articulated,cabBack=(!p.heritage&&role==='tail')||p.articulated;
+  const doorNames=[];
+  const ranges=p.articulated?[[-outer,-p.artLength*.5], [p.artLength*.5,outer]]:[[-outer,outer]];
+  for(const [j,[lo,hi]] of ranges.entries()){
+    const g=new T.Group(), batch=new Batch();g.name='body-segment-'+j;
+    const doors=[];
+    const f=j===0&&cabFront,tail=j===ranges.length-1&&cabBack;
+    sectionBody({staticBatch:batch,m,p,atlas:at,doors,lo,hi,cabFront:f,cabBack:tail});
+    if(!low) {
+      sectionInterior({b:batch,m,p,atlas:at,lo,hi,cabFront:f,cabBack:tail,detail:high});
+      if(f) {
+        const controls=cabin({b:batch,m,p,atlas:at,front:true,detail:high});
+        if(controls) {
+          controls.needle.name='speed-needle';
+          controls.lever.name='traction-lever';
+          g.add(controls.needle,controls.lever);
+        }
+      }
+      if(tail)cabin({b:batch,m,p,atlas:at,front:false,detail:false});
+    }
+    else {
+      const cabinMid=(lo+hi)*.5,L=hi-lo;
+      for(const s of [-1,1]) {
+        batch.box(m.ivory,s*p.width*.331,p.shoulder-.143,cabinMid,p.width*.313,.055,L*.966);
+        batch.box(m.lamps,s*p.width*.269,p.shoulder-.174,cabinMid,.056,.015,L*.961);
+        batch.box(m.seat,s*p.width*.351,p.floor+.36,cabinMid,.412,.124,L*.90);
+      }
+    }
+    const bogies=p.articulated?[(j===0?-1:1)*p.wheelbase]:[-p.wheelbase,p.wheelbase];
+    for(const z of bogies)low?tinyUndercarriage(batch,m,p,z):bogie(batch,m,p,z);
+    if(!low)underside(batch,m,p,lo,hi);
+    if(j===0){
+      noseRoof(batch,m,p,-1);
+      endFace({b:batch,p,m,atlas:at,front:true,operating:cabFront,lights:role==='lead'?'lead':'off'});
+    }
+    if(j===ranges.length-1) {
+      noseRoof(batch,m,p,1);
+      endFace({b:batch,p,m,atlas:at,front:false,operating:cabBack,lights:role==='tail'||p.heritage?'tail':'off'});
+    }
+    overheadEquipment(batch,m,p,lo,hi);
+    if(j===0) {
+      const collector=buildCollector(p,m);
+      if(collector)g.add(collector);
+    }
+    for(const [i,d] of doors.entries()){
+      const group=new T.Group();
+      const name='door:'+j+':'+i;group.name=name;
+      if(d.fold){
+        const {x,z,pin}=d.fold;
+        const outer=new T.Group();outer.name='fold-outer';outer.position.set(x,0,z);
+        const hinge=new T.Group();hinge.name='fold-inner';hinge.position.set(0,0,pin-z);
+        const a=d.batch.finish(),b=d.inner.finish();
+        a.position.set(-x,0,-z);b.position.set(-x,0,-pin);
+        hinge.add(b);outer.add(a,hinge);group.add(outer);
+      } else d.batch.finish(group);
+      doorNames.push({name,dir:d.dir,s:d.s,distance:d.distance,fold:!!d.fold});
+      g.add(group);
+    }
+    batch.finish(g);
+    root.add(g);
+  }
+  if(p.articulated) {
+    const bellows=new T.Group();
+    bellows.name='articulation';
+    const b=new Batch();
+    articulationInterior(b,m,p);
+    if(low)tinyUndercarriage(b,m,p,0);else bogie(b,m,p,0,true);
+    b.finish(bellows);root.add(bellows);
+  }
+  root.name=p.series+' / '+serial;
+  return {root,doorNames,m,at,refs:0};
+}
+function disposeTemplate(template) {
+  template.root.traverse(o=>{if(o.isMesh)o.geometry.dispose();});
+  template.at.texture?.dispose();template.at.material.dispose();
+  for(const m of Object.values(template.m))m.dispose();
+}
+
+export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
+  const r=normalizeRoute(route), fleet=chooseFleet(route,label,variant);
+  const options=typeof variant==='object'&&variant?variant:{};
+  const branch=r==='green'?String(route?.id??route).match(/(?:green[- ]+)([bcde])/i)?.[1]?.toUpperCase()??'':'';
+  const proto=FLEET[fleet], count=clamp(Math.floor(Number(options.cars)||proto.cars),1,proto.cars);
+  const liveNumbers=String(label||'').match(/\d{3,5}/g)?.map(Number)||[];
+  const cars=[], internal=[];
+  for(let i=0;i<count;i++) {
+    let classId=fleet;
+    if(i%2&&r==='green'&&fleet!=='type9') {
+      if(liveNumbers[i]>=3600&&liveNumbers[i]<=3719)classId='type7';
+      else if(liveNumbers[i]>=3800&&liveNumbers[i]<=3894)classId='type8';
+      else classId=fleet==='type7'?'type8':'type7';
+    }
+    if(proto.heavyOld && i>0 && liveNumbers[i]) {
+      const pairedFleet=chooseFleet('Red',String(liveNumbers[i]));
+      if(FLEET[pairedFleet]?.heavyOld)classId=pairedFleet;
+    }
+    const profile=FLEET[classId];
+    const serial=serialFor(profile,options.detail==='low'?'':label,i);
+    const role=i===0?'lead':i===count-1?'tail':'middle';
+    const useDetail=options.detail==='low'?'low':i===0?'high':'mid';
+    const key=JSON.stringify([classId,serial,String(headsign),branch,role,useDetail]);
+    let template=templates.get(key);
+    if(!template) {
+      template=makeTemplate(profile,serial,headsign,branch,role,useDetail);
+      templates.set(key,template);
+    }
+    template.refs++;
+    const group=template.root.clone(true),sections=profile.articulated?[group.getObjectByName('body-segment-0'),group.getObjectByName('body-segment-1')]:[];
+    const doors=template.doorNames.map(d=>{
+      const assembly=group.getObjectByName(d.name);
+      return {...d,group:assembly,outer:d.fold?assembly.getObjectByName('fold-outer'):null,inner:d.fold?assembly.getObjectByName('fold-inner'):null};
+    });
+    const collector=group.getObjectByName('collector'),needle=group.getObjectByName('speed-needle'),lever=group.getObjectByName('traction-lever');
+    const car={group,length:profile.length,sections,articulationLength:profile.artLength||0,profile,serial,roofHeight:profile.H,radius:profile.width*.5};
+    cars.push(car);internal.push({template,key,car,doors,collector,needle,lever});
+  }
+  const l=cars[0], at=bodyHalf(l.profile), floor=insideFloor(l.profile,at-.8), P=cabOffset(l.profile);
+  const cab=new T.Vector3(l.profile.heritage?-.18:l.profile.articulated?-.26:.72,
+    floor+(l.profile.articulated?1.55:l.profile.id==='red'||l.profile.id==='orange'?1.50:1.525),-at+Math.min(P-.17,l.profile.articulated?1.07:l.profile.id==='red'||l.profile.id==='orange'?1.46:1.29));
+  const passengerZ=l.profile.articulated?-2.27:Math.min(3.55,l.length*.20);
+  const passenger=new T.Vector3(0,insideFloor(l.profile,passengerZ)+1.54,passengerZ);
+  let disposed=false;
+  function update({door=0,side=0,speed=0,time=0,night=0,view='exterior',articulation=0,overhead=false,throttle=0,wet=0}={}) {
+    if(disposed)return;
+    const amount=clamp(door);
+    for(const [i,info] of internal.entries()) {
+      const {car,doors,collector,needle,lever,template}=info;
+      const moist=clamp(Number(wet)||0), pm=template.m;
+      pm.glass.userData.wet.value=moist;
+      pm.glass.userData.time.value=time;
+      pm.shell.roughness=.35-moist*.095;
+      pm.paint.roughness=.43-moist*.095;
+      pm.portDoor.emissiveIntensity=(side<=0&&amount>.015)?1.84:.013;
+      pm.starDoor.emissiveIntensity=(side>=0&&amount>.015)?1.84:.013;
+      const angle=clamp(Array.isArray(articulation)?(articulation[i]??0):articulation,-.68,.68);
+      if(car.sections.length) {
+        car.sections[0].rotation.y=angle*.5;
+        car.sections[1].rotation.y=-angle*.5;
+      }
+      for(const d of doors) {
+        const open=side===0||side===d.s?amount:0;
+        if(d.fold) {
+          const angle=d.s*d.dir*open*1.48;
+          d.outer.rotation.y=angle;
+          d.inner.rotation.y=-2*angle;
+        } else {
+          d.group.position.z=d.dir*open*d.distance;
+          d.group.position.x=-d.s*Math.min(1,open*8)*.075;
+          d.group.visible=open<.987;
+        }
+      }
+      if(collector)collector.scale.y=car.profile.id==='blue'?(overhead?1:.21):1;
+      if(needle)needle.rotation.z=(225-clamp(speed*2.236936/70)*270)*Math.PI/180;
+      if(lever)lever.rotation.x=mix(.53,-.53,clamp((throttle+1)*.5));
+    }
+  }
+  function dispose() {
+    if(disposed)return;
+    disposed=true;
+    for(const info of internal) {
+      info.car.group.removeFromParent();info.car.group.clear();
+      if(--info.template.refs===0) {
+        templates.delete(info.key);
+        disposeTemplate(info.template);
+      }
+    }
+    if(templates.size===0)releaseTrainPatterns();
+  }
+  const train={cars,cab,passenger,fleet,series:proto.series,update,dispose};
+  update();
+  return train;
+}

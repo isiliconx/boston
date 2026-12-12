@@ -1,0 +1,128 @@
+import * as T from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+
+const boxGeo=new T.BoxGeometry(), cylGeo=new T.CylinderGeometry(.5,.5,1,10),
+  ballGeo=new T.SphereGeometry(.5,10,7), capGeo=new T.CapsuleGeometry(.25,.5,4,10),
+  planeGeo=new T.PlaneGeometry();
+const axisY=new T.Vector3(0,1,0), defaultQuat=new T.Quaternion();
+const rotY = y => new T.Quaternion().setFromAxisAngle(axisY,y);
+
+export function maker(frame, base) {
+  const group=new T.Group();
+  const frameCache=new Map();
+  const frameAt=d=>{
+    const key=Math.round(d*100000)*.00001;
+    if(!frameCache.has(key))frameCache.set(key,frame(key));
+    return frameCache.get(key);
+  };
+  const at=(x,y,d)=>new T.Vector3(x,y,0).applyQuaternion(frameAt(d).quaternion).add(frameAt(d).position).sub(base);
+  const profile=(d,p)=>typeof p==='function'?p(d,frameAt(d).spacing??4.35):p;
+  const acc=new Map(), inst = new Map(), owns = [], signs=new Set();
+  const dummy=new T.Object3D();
+  function addGeometry(mat,g){
+    if(!acc.has(mat))acc.set(mat,[]);
+    acc.get(mat).push(g);
+  }
+  function makeStrip(d0,d1,row,material,opts={}){
+    if(d1-d0<.025)return;
+    const cols=row.length,seg=Math.max(1,Math.ceil((d1-d0)/(opts.step??1.8)));
+    const pos=[],uv=[],color=[],idx=[];
+    for(let j=0;j<=seg;j++) {
+      const d=d0+(d1-d0)*j/seg;
+      const pts=row.map(p=>profile(d,p));
+      let u=opts.uOffset??0;
+      for(let i=0;i<cols;i++){
+        const [x,y,tu]=pts[i];
+        if(i)u+=Math.hypot(x-pts[i-1][0],y-pts[i-1][1]);
+        const p=at(x,y,d);pos.push(...p);
+        const texU=(tu??u)/(opts.tileU??2.06),texD=(d+(opts.texOffset??0))/(opts.tileD??2.06);
+        uv.push(...(opts.swapUV?[texD,texU]:[texU,texD]));
+        if(material.vertexColors){
+          const v=opts.shade?opts.shade(x,y,d):1;
+          color.push(v,v,v);
+        }
+        if(j<seg&&i<cols-1){
+          const i0=j*cols+i;
+          idx.push(i0,i0+1,i0+cols,i0+cols,i0+1,i0+cols+1);
+        }
+      }
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    if(material.vertexColors)g.setAttribute('color',new T.Float32BufferAttribute(color,3));
+    g.setIndex(idx);g.computeVertexNormals();addGeometry(material,g);
+  }
+  function plate(d,pos2,uv2,mat) {
+    const g=new T.BufferGeometry(),pos=pos2.flatMap(([x,y])=>at(x,y,d).toArray());
+    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    g.setAttribute('uv',new T.Float32BufferAttribute(uv2??pos2.flatMap(([x,y])=>[x*.48,y*.48]),2));
+    if(mat.vertexColors)g.setAttribute('color',new T.Float32BufferAttribute(pos2.flatMap(()=>[1,1,1]),3));
+    if(pos2.length===4)g.setIndex([0,1,2,0,2,3]);
+    g.computeVertexNormals();addGeometry(mat,g);
+  }
+  function instance(g,m,x,y,d,sx,sy,sz,yaw=0,rotation=null) {
+    dummy.position.copy(at(x,y,d));
+    dummy.quaternion.copy(frameAt(d).quaternion).multiply(yaw ? rotY(yaw) : defaultQuat);
+    if(rotation)dummy.quaternion.multiply(rotation);
+    dummy.scale.set(sx,sy,sz);dummy.updateMatrix();
+    if(!inst.has(m))inst.set(m,new Map());
+    const byGeom=inst.get(m);
+    if(!byGeom.has(g))byGeom.set(g,[]);
+    byGeom.get(g).push(dummy.matrix.clone());
+  }
+  function box(m,x,y,d,w,h,l,yaw=0){instance(boxGeo,m,x,y,d,w,h,l,yaw)}
+  function cyl(m,x,y,d,w,h,len=w,rotation=null){instance(cylGeo,m,x,y,d,w,h,len,0,rotation)}
+  function orb(m,x,y,d,w,h,len=w,rotation=null){instance(ballGeo,m,x,y,d,w,h,len,0,rotation)}
+  function capsule(m,x,y,d,w,h,len=w,rotation=null){instance(capGeo,m,x,y,d,w,h,len,0,rotation)}
+  function rod(m,a,b,w,shape=cylGeo) {
+    const p=at(...a),q=at(...b),dir=q.clone().sub(p),len=dir.length();
+    if(len<=.01)return;
+    dummy.position.copy(p).lerp(q,.5);
+    dummy.quaternion.setFromUnitVectors(axisY,dir.divideScalar(len));
+    dummy.scale.set(w,len,w);dummy.updateMatrix();
+    if(!inst.has(m))inst.set(m,new Map());
+    const byGeom=inst.get(m);
+    if(!byGeom.has(shape))byGeom.set(shape,[]);
+    byGeom.get(shape).push(dummy.matrix.clone());
+  }
+  function sign(mat,x,y,d,width,height,yaw, both=false) {
+    signs.add(mat);
+    instance(planeGeo,mat,x,y,d,width,height,1,yaw);
+    if(both)instance(planeGeo,mat,x,y+.0001,d,width,height,1,yaw+Math.PI);
+  }
+  function light(color,intensity,dist,x,y,d){
+    const l=new T.PointLight(color,intensity,dist,2);
+    l.position.copy(at(x,y,d));group.add(l);return l;
+  }
+  function finalize() {
+    for(const [mat,geos] of acc) {
+      const out=geos.length===1?geos[0]:mergeGeometries(geos);
+      if(!out)throw new Error('Station geometry format mismatch');
+      if(geos.length>1)for(const g of geos)g.dispose();
+      group.add(new T.Mesh(out,mat));owns.push(out);
+    }
+    for(const [mat,bg] of inst)for(const [g,arr] of bg){
+      const m=new T.InstancedMesh(g,mat,arr.length);
+      arr.forEach((v,i)=>m.setMatrixAt(i,v));m.instanceMatrix.needsUpdate=true;
+      m.computeBoundingSphere();
+      group.add(m);
+    }
+    group.position.copy(base);
+    const dispose=()=>{
+      group.removeFromParent();
+      for(const o of group.children)if(o.isInstancedMesh)o.dispose();
+      for(const g of owns)g.dispose();
+      for(const m of signs){m.map?.dispose();m.dispose();}
+      group.clear();
+    };
+    return {group,dispose};
+  }
+  return {group,at,frameAt,profile,strip:makeStrip,plate,box,cyl,orb,capsule,rod,sign,light,finalize};
+}
+export function archPoints(center, radius, crown) {
+  const spring=crown-radius*.80, bottom=-.56;
+  return [[center-radius,bottom],[center-radius,spring],
+    ...Array.from({length:17},(_,i)=>{const t=Math.PI-(i+1)*Math.PI/18;return [center+Math.cos(t)*radius,spring+Math.sin(t)*(crown-spring)]}),
+    [center+radius,spring],[center+radius,bottom]];
+}

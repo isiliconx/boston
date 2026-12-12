@@ -1,0 +1,102 @@
+import {$,icon,esc,badge,time4,hourOf,localClock,weatherIcon,weatherNames,panel,linkBtn,miniLink,options,previews} from './common.js';
+import {lineOf,routeName,formatDistance} from './service.js';
+import foley from '../assets/audio/foley.json';
+
+const attribution=ATTRIBUTION;
+export const tours=[
+ {id:'Red-3-0',d:8440,view:'exterior',speed:14.8,cam:{orbitYaw:-.68,orbitPitch:.12,orbitRadius:17},name:'Across the Charles',desc:'Longfellow Bridge · Charles/MGH',hour:15.3,weather:'clear'},
+ {id:'Green-C-832-0',d:577,view:'passenger',speed:6.2,cam:{pan:.72,tilt:.02},name:'The Boylston curve',desc:'Green Line C · Turn up the sound',hour:14,weather:'clear',fleet:'type7'},
+ {id:'Blue-6-0',at:'Aquarium',view:'exterior',name:'Under the harbor',desc:'Blue Line · Aquarium to State',hour:11.75,weather:'clear'},
+ {id:'Orange-3-0',at:'North Station',view:'cab',name:'North Station at rush hour',desc:'Orange Line · Downtown subway',hour:17.25,weather:'rain'},
+ {id:'Green-E-C1-0',at:'Brigham Circle',view:'cab',name:'On Huntington Avenue',desc:'Green Line E · Street running',hour:14.4,weather:'clouds',fleet:'type8'},
+ {id:'Mattapan-_-0',at:'Milton',view:'exterior',name:'A ride on the PCC',desc:'Neponset Valley · Heritage trolley',hour:14.2,weather:'clear'},
+ {id:'Green-B-812-0',at:'Boston University Central',view:'exterior',name:'Commonwealth Avenue',desc:'Green Line B · Evening light',hour:15.78,weather:'clear',fleet:'type9'},
+ {id:'Green-D-855-0',at:'Brookline Hills',view:'passenger',name:'Out toward Riverside',desc:'Green Line D · Snow on the branch',hour:12.2,weather:'snow'},
+ {id:'Red-1-0',at:'Kendall/MIT',view:'exterior',name:'The older Red Line',desc:'01800 series · To Ashmont',hour:18.3,weather:'rain',fleet:'red18'}
+];
+export const driverOptions={
+ Red:{red:'CRRC 1900',red18:'Bombardier 01800',red17:'UTDC 01700',red16:'Pullman 01600',red15:'Pullman 01500'},
+ Orange:{orange:'CRRC 1400'},Blue:{blue:'Siemens 0700'},Green:{type7:'Type 7 + 8',type8:'Type 8 + 7',type9:'Type 9 pair'},Mattapan:{pcc:'Pullman PCC'}
+};
+const link=(name,id='credits')=>'<button class="soft" data-do="'+id+'">'+name+icon('next',15)+'</button>';
+const media=(items,kind)=>items.map(([id,title])=>'<button data-do="source" data-id="'+id+'" aria-pressed="'+(kind===id)+'">'+icon(id==='live'?'live':id==='auto'?'signal':'time',21)+'<span>'+title+'</span>'+(kind===id?icon('check',17):'')+'</button>').join('');
+export function sourcePanel(traffic){
+ const t=traffic,c=t.usable().length;
+ const state=t.state==='checking'?'Connecting to MBTA…':t.state==='error'?'Feed unavailable · '+esc(t.detail):c?c+' recent vehicle reports':'No current vehicle reports';
+ const reason=t.counts.stale?' · '+t.counts.stale+' stale reports excluded':'';
+ let current=t.live?'The map shows only recently reported trains.':t.intent==='auto'&&!c?'The live feed has no usable positions right now. Showing a simulated weekday rush hour instead.':'The map is running a timetable simulation, not displaying observed positions.';
+ if(t.state==='checking')current=t.live?'Waiting for current MBTA vehicle positions.':'The timetable is visible while the map checks for live vehicles.';
+ if(t.intent==='auto'&&!t.live&&c)current='Live trains are available. Your timetable selection is preserved. Choose Live only to switch.';
+ panel('sources','Traffic source',
+ '<div class="modeSelect">'+media([
+ ['auto','Automatic<small>Use live trains when available; otherwise show the timetable.</small>'],
+ ['live','Live only<small>MBTA vehicle positions, refreshed every 15 seconds. No synthetic trains.</small>'],
+ ['schedule','Timetable simulation<small>Play a weekday from the saved MBTA schedule, even offline.</small>']
+ ],t.intent)+'</div><div class="introBand"><b>'+state+'</b><br>'+current+'<br><small>Boston now: '+localClock(Date.now()/1000)+(t.lastLiveTime?' · Checked '+localClock(t.lastLiveTime):'')+reason+'</small></div>'+
+ '<h3>Set the simulation clock</h3><p>Thursday, December 10, 2026 · Boston time</p>'+
+ '<div class="clockRow"><input aria-label="Simulation time" id="jumpTime" min="05:15" max="23:55" type="time" value="'+(t.live?'16:28':new Date(t.dayTime*1000).toISOString().slice(11,16))+'"><button class="solid" data-do="timeJump">Start here</button></div>'+
+ '<p>Vehicles are matched to GTFS routes and smoothed between reports. Positions can lag underground; data more than two minutes old is excluded. Cab instruments, door movements and sounds are simulated. Driving starts your own simulation. No controls affect real trains.</p>'+
+ linkBtn('Service notices','alerts'));
+}
+export function settingsPanel(settings,game){
+ const s=settings,clock=s.sun==='boston'||s.sun==='auto'&&game.isLiveFollow?hourOf(Date.now()/1000):s.hour;
+ const checkbox=(name,caption)=>'<label class="menuLink">'+caption+'<input type="checkbox" id="'+name+'" '+((name==='soundEnabled'?s.sound:s[name])?'checked':'')+'></label>';
+ const select=(id,caption,values)=>'<label class="menuLink">'+caption+'<select id="'+id+'">'+options(values,s[id])+'</select></label>';
+ panel('settings','Scene settings','<h3>Weather</h3>'+
+ '<div class="weatherPick">'+Object.entries(weatherNames).map(([k,v])=>'<button data-do="weather" data-id="'+k+'" aria-pressed="'+(k===s.weather)+'">'+icon(weatherIcon(k),19)+v+'</button>').join('')+'</div>'+
+ '<button id="logan" class="soft stretch" data-do="logan">'+icon('live',17)+'Use Boston weather &amp; time</button><p id="weatherStatus">'+esc(s.linkedWeather?s.lastReport:'Optional · National Weather Service at Logan Airport')+'</p>'+
+ select('sun','Daylight',{auto:'Sync live rides',normal:'Real speed',cycle:'24 min per day',boston:'Boston clock'})+
+ '<div class="clockRow"><input type="range" id="sunlight" min="0" max="23.9833" step="0.01666667" value="'+clock+'" aria-label="Scene time"><output id="tickerRaw">'+time4(clock)+'</output></div>'+
+ '<p>Sync live rides uses Boston time on live rides, and the slider for simulations. The sun follows the season in Boston. Weather effects are simulated.</p>'+
+ '<h3>Sound &amp; motion</h3>'+checkbox('soundEnabled','Train and station sound')+
+ '<label class="menuLink">Volume<input type="range" id="volume" min="0" max="100" step="1" value="'+Math.round(s.volume*100)+'"></label>'+
+ checkbox('captions','Show station captions')+checkbox('reduced','Reduce camera sway')+checkbox('hints','Show control hints')+
+ select('quality','Graphics',{low:'Performance',medium:'Balanced',high:'High detail'})+
+ '<p>High detail uses a larger render target, higher resolution shadows and more scenery. '+(game.active?'Resolution changes now; board again to reload scenery density. ':'')+'For smoother play, use hardware acceleration.</p>'+
+ '<div class="row"><button class="soft" data-do="help">'+icon('info',17)+'Guide</button><button class="solid" data-do="dismiss">Done</button></div>');
+}
+export function helpPanel(intro=false){
+ panel('help',intro?'Headway · Boston':'How to play',
+ '<p>Choose a moving marker to board a train, or select a station and destination to start there. Search includes all lines, trains and 124 station locations.</p>'+
+ '<div class="row">'+link('Scenic rides','explore')+link('Sources','credits')+'</div>'+
+ '<h3>In the cab</h3><p>Close doors before departure. Add power one notch at a time. Start braking before the next-stop distance reaches the estimated brake distance. Stop at the platform marker and open the doors. The number beside your speed is a modeled advisory, not a real signal indication.</p>'+
+ '<table class="controls"><tbody>'+[
+  ['W / S','Add power / apply brake'],['X','Coast'],['Space','Emergency brake'],['D','Open or close doors'],['A','Ride automatically / drive'],['C or 1–4','Switch cameras'],['V','Switch window seats'],['Q / E','Move along the aisle or the exterior'],['P / M','Pause / mute'],['H / F','Hide controls / fullscreen'],['Esc','Close a panel or return to map']
+ ].map(([key,act])=>'<tr><td><kbd>'+key+'</kbd></td><td>'+act+'</td></tr>').join('')+'</tbody></table>'+
+ '<h3>Looking around</h3><p>Drag to turn, pinch or scroll to zoom. Double-click to reset the camera. Choose Trackside for a passing view, or Exterior to orbit. In tunnels the camera stays close to the track.</p>'+
+ '<h3>Live and simulated service</h3><p>The crosshair follows the selected train on the map. Drag to stop following. The ride camera follows a smoothed version of the latest position. Taking control, pausing or changing playback speed detaches your copy from live traffic. To rejoin, select the train again on the map.</p>'+
+ '<div class="introBand">Independent simulator. Not an MBTA product, operating guide, navigation service or source of official service information. '+miniLink('Check MBTA alerts','https://www.mbta.com/alerts')+'.</div>');
+}
+export function creditPanel(network){
+ const seen=new Set();
+ const links=Object.values(foley).filter(x=>!seen.has(x.source)&&seen.add(x.source)).map(v=>{
+  const licenses={'CC0-1.0':'https://creativecommons.org/publicdomain/zero/1.0/','CC-BY-2.0':'https://creativecommons.org/licenses/by/2.0/','CC-BY-SA-4.0':'https://creativecommons.org/licenses/by-sa/4.0/'};
+  return '<li>'+miniLink(v.title,v.source)+' · '+esc(v.creator)+' · '+miniLink(v.license,licenses[v.license])+'</li>';
+ }).join('');
+ panel('credits','Data, audio & credits','<p><b>Transit data provided by MassDOT / MBTA</b><br>'+miniLink('Developer’s license',network.source.license)+' · '+miniLink('MBTA GTFS',network.source.url)+' · '+miniLink('MBTA V3','https://api-v3.mbta.com/docs/swagger/index.html')+'</p>'+
+ '<p><b>'+miniLink('© OpenStreetMap contributors','https://www.openstreetmap.org/copyright')+'</b> · '+miniLink('ODbL 1.0','https://opendatacommons.org/licenses/odbl/1-0/')+'. OpenStreetMap-derived alignments, platform sides and track attributes are available with the source distribution.</p>'+
+ '<p>Route geometry follows MBTA GTFS shapes at geographic scale. The schedule is the Winter 2027 archive issued December 11, 2026. Live availability, station closures and temporary service patterns can differ.</p>'+
+ '<p>The city uses mapped terrain, roads, water and buildings. Vehicles, track assemblies, platform designs, tunnels, furnishings, service logic, signals and controls are modeled approximations. Some building heights are estimates. Street traffic, passengers and weather are simulated.</p>'+
+ '<div class="fine"><details open><summary>Geography &amp; sky</summary><ul>'+
+ attribution.gis.map(([n,url])=>'<li>'+miniLink(n,url)+'</li>').join('')+
+ '<li>Rapid transit grade classification: MassGIS / CTPS</li><li>'+miniLink('National Weather Service · Logan observations','https://api.weather.gov/stations/KBOS/observations/latest')+' · '+miniLink('NOAA solar position equations','https://www.gml.noaa.gov/grad/solcalc/solareqns.PDF')+'</li><li>'+miniLink('Cloud Layers','https://polyhaven.com/a/cloud_layers')+' · Greg Zaal · CC0, Poly Haven</li><li>'+miniLink('Asphalt 04','https://polyhaven.com/a/asphalt_04')+' · Jenelle van Heerden, Sergej Majboroda</li><li>'+miniLink('Concrete Wall 008','https://polyhaven.com/a/concrete_wall_008')+' · Dario Barresi, Charlotte Baglioni</li><li>'+miniLink('Gravel Floor 03','https://polyhaven.com/a/gravel_floor_03')+' · Charlotte Baglioni. All three material scans: '+miniLink('CC0, Poly Haven','https://polyhaven.com/license')+'.</li></ul></details>'+
+ '<details open><summary>Sound recordings</summary><p>Field recordings were trimmed, filtered, faded, layered and looped. Adaptations of the PCC recording retain its CC BY-SA 4.0 license. Other recordings retain their respective licenses. PA voices are generated offline, not official recordings. Traction, braking and some door sounds are synthesized.</p><ul>'+links+'</ul></details>'+
+ Object.entries(attribution.licenses).map(([key,text])=>'<details><summary>'+esc(key)+'</summary><pre>'+esc(text)+'</pre></details>').join('')+'</div>');
+}
+export function alertPanel(traffic){
+ const data=traffic.alerts||[];
+ const state=traffic.alertState==='offline'?'No connection to the MBTA alert feed.':traffic.alertState==='checking'?'Checking MBTA alerts…':data.length?'Updated '+localClock(traffic.alertTime)+' Boston time.':'No matching service alerts reported.';
+ const row=a=>'<div class="padded"><div class="row"><div class="badges">'+a.routes.map(k=>badge(k,'tiny')).join('')+'</div><span class="label">'+esc(a.phase)+'</span></div><p>'+esc(a.headline)+'</p></div>';
+ panel('alerts','MBTA service notices','<p>'+state+' Notices refer to real service, not the weekday simulation. '+miniLink('All official alerts','https://www.mbta.com/alerts')+'.</p><div class="introBand">Free runs keep the full network available, including stops with temporary service changes.</div>'+data.map(row).join(''));
+}
+export function explorePanel(paths){
+ panel('explore','Scenic rides','<p>Start a simulated ride at a chosen spot. These scenes set their own lighting, weather and camera.</p>'+tours.map((tour,i)=>{
+  const p=paths.get(tour.id),line=lineOf(p.route);
+  return '<button class="listRow demoRow" data-do="tour" data-id="'+i+'"><img alt="" src="'+previews[line]+'"><span><b>'+esc(tour.name)+'</b><small class="listMinor">'+esc(tour.desc)+'</small></span>'+icon('next',15)+'</button>';
+ }).join(''));
+}
+export function stopPanel(p,next,active=false){
+ const a=p.stops;
+ panel('stops',routeName(p.route),'<p>'+esc(a[0].name)+' → '+esc(a.at(-1).name)+' · '+formatDistance(p.length)+'</p><p>'+(active?'Start a separate simulation at any stop.':'Choose a station to start a free run.')+'</p><div class="timeline">'+a.map((s,i)=>'<button class="tlPoint '+(i===next?'active':i<next?'dim':'')+'" data-do="atStop" data-path="'+esc(p.id)+'" data-index="'+i+'">'+esc(s.name)+'<small>'+(i===next?'Selected':formatDistance(Math.max(0,s.d-a[0].d)))+'</small></button>').join('')+'</div>');
+ if(next>6)requestAnimationFrame(()=>document.querySelector('#dialogBody .tlPoint.active')?.scrollIntoView({block:'center'}));
+}

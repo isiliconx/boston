@@ -1,0 +1,238 @@
+import * as T from 'three';
+import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
+import {clamp,mix,smooth,tau} from './geometry.js';
+
+const C=hex=>new T.Color(hex);
+const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
+const vertexShader=`
+varying vec3 ray;
+void main(){
+  ray=position;
+  vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);
+  gl_Position=p.xyww;
+}`;
+const fragmentShader=`
+varying vec3 ray;
+uniform sampler2D panorama;
+uniform vec3 solar;
+uniform vec3 haze;
+uniform float night;
+uniform float weather;
+uniform float hazeAmount;
+uniform float t;
+uniform float twilight;
+const float PI=3.14159265;
+float hash(vec2 p){return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453);}
+void main(){
+ vec3 d=normalize(ray);
+ float h=max(.006,d.y);
+ vec2 uv=vec2(atan(d.z,d.x)/6.2831853+.5+t*.00005, .5+asin(clamp(h,0.,1.))/PI);
+ vec3 cloud=texture2D(panorama,uv).rgb;
+ float lum=dot(cloud,vec3(.21,.72,.07));
+ vec3 solarH=normalize(vec3(solar.x,0.,solar.z));
+ float side=clamp(dot(solarH,d),0.,1.);
+ float sunD=max(0.,dot(d,solar));
+ vec3 clear=vec3(.105,.265,.595)*(.54+.5*(1.-h));
+ vec3 gray=vec3(.245,.285,.32);
+ vec3 clouds=cloud*.82+vec3(.11,.122,.13);
+ vec3 sky=mix(clear,clouds,clamp((lum-.10)*1.95,.1,.95));
+ sky=mix(sky,gray*(.78+min(1.,lum)*.72),weather);
+ sky=mix(sky,vec3(.098,.138,.29)+vec3(1.55,.45,.112)*pow(1.-h,4.)*(.15+.82*side),twilight*.8);
+ float stars=step(.9985,hash(floor(uv*vec2(1750.,900.))))*smoothstep(.12,.43,h);
+ vec3 nocturne=vec3(.004,.009,.025)+vec3(.020,.026,.043)*pow(1.-h,4.)+vec3(stars*.39*(1.-weather));
+ sky=mix(sky,nocturne,night);
+ sky=mix(sky,haze,(1.-smoothstep(-.025,.085,h))*.94+hazeAmount*max(0.,1.-h)*.05);
+ vec3 glow=mix(vec3(1.,.916,.81),vec3(1.,.40,.13),twilight);
+ sky+=glow*(pow(sunD,26.)*.32+pow(sunD,220.)*.91+pow(sunD,3100.)*2.4+smoothstep(.999942,.999978,sunD)*15.)*(1.-night)*(1.-weather*.91);
+ float moon=max(0.,dot(d,normalize(vec3(-solar.x,.45,-solar.z))));
+ sky+=vec3(.78,.87,1.)*(pow(moon,1400.)*.18+smoothstep(.999893,.99996,moon)*1.6)*night*(1.-weather);
+ gl_FragColor=vec4(mix(haze,sky,smoothstep(-.022,.035,d.y)),1.);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+}`;
+
+function makeHdr(buffer,quality){
+  const rgb=new Uint8Array(buffer);
+  const packed=rgb[0]===72&&rgb[1]===87&&rgb[2]===83&&rgb[3]===49;
+  let data,width,height;
+  if(packed){
+    width=2048;height=1024;
+    data=new Uint16Array(width*height*4);
+    const lut=new Uint16Array(256),one=T.DataUtils.toHalfFloat(1);
+    for(let i=0;i<256;i++)lut[i]=T.DataUtils.toHalfFloat((i/255)**2*1.75);
+    let a=4,b=0;
+    for(let y=0;y<height;y++){
+      let r=0,g=0,bl=0;
+      for(let x=0;x<width;x++){
+        r=(r+rgb[a++])&255;g=(g+rgb[a++])&255;bl=(bl+rgb[a++])&255;
+        data[b++]=lut[r];data[b++]=lut[g];data[b++]=lut[bl];data[b++]=one;
+      }
+    }
+  }else{
+    ({data,width,height}=new HDRLoader().parse(buffer));
+    const top=T.DataUtils.toHalfFloat(1.75);
+    for(let i=0;i<data.length;i++)if(data[i]>top)data[i]=top;
+  }
+  const texture=(pixels,w,h)=>{
+    const tex=new T.DataTexture(pixels,w,h,T.RGBAFormat,T.HalfFloatType);
+    tex.colorSpace=T.LinearSRGBColorSpace;tex.flipY=true;tex.wrapS=T.RepeatWrapping;
+    tex.mapping=T.EquirectangularReflectionMapping;
+    tex.minFilter=tex.magFilter=T.LinearFilter;tex.needsUpdate=true;
+    return tex;
+  };
+  const sky=texture(data,width,height);
+  // Generate a smaller reflection source. PMREM beyond 128/256-pixel cubes
+  // costs more than it adds on brushed steel, glass or matte subway materials.
+  const q=quality==='low'?8:quality==='medium'?4:2,w=width/q,h=height/q;
+  const envData=new Uint16Array(w*h*4);
+  let j=0;
+  for(let y=q>>1;y<height;y+=q)for(let x=q>>1;x<width;x+=q){
+   let k=(y*width+x)*4;
+   envData[j++]=data[k++];envData[j++]=data[k++];envData[j++]=data[k++];envData[j++]=data[k];
+  }
+  return {sky,env:texture(envData,w,h)};
+}
+
+const particleVertex=`
+attribute vec3 origin;
+attribute float tail;
+uniform float t;
+uniform float snow;
+uniform vec3 eye;
+varying float alpha;
+void main(){
+ float w=mix(38.,52.,snow);
+ float h=mix(23.,22.,snow);
+ vec3 p=origin;
+ float speed=mix(15.+p.x*4.,1.8+p.x*1.2,snow);
+ p.x=fract(p.x-.038*t+sin(8.*p.z+t)*.026*snow);
+ p.z=fract(p.z+t*.016+cos(p.x*4.+t)*.022*snow);
+ p.y=fract(p.y-t*speed/h);
+ vec3 world=(p-.5)*vec3(w,h,w);
+ world.y+=3.;
+ float dist=length(world);
+ alpha=(1.-smoothstep(w*.19,w*.49,dist))*smoothstep(.72,1.65,dist);
+ world.y+=tail*mix(.44,.01,snow);
+ world.x+=tail*.037;
+ gl_Position=projectionMatrix*viewMatrix*vec4(world+eye,1.);
+ gl_PointSize=clamp(29./max(2.,dist),1.,5.);
+}`;
+const particleFragment=`
+varying float alpha;
+uniform float snow;
+uniform float fade;
+void main(){
+ float opacity=alpha*mix(.27,.77,snow)*fade;
+ #ifdef FLAKES
+ opacity*=1.-smoothstep(.15,.5,length(gl_PointCoord-.5));
+ #endif
+ gl_FragColor=vec4(mix(vec3(.60,.74,.85),vec3(.976),snow),opacity);
+}`;
+function makeWeather(scene){
+  const n=4000,seed=new Float32Array(n*6),tail=new Float32Array(n*2);
+  for(let i=0;i<n;i++){
+    for(let j=0;j<3;j++)seed[i*6+j]=seed[i*6+j+3]=Math.random();
+    tail[i*2+1]=1;
+  }
+  const uniforms={t:{value:0},snow:{value:0},eye:{value:V()},fade:{value:1}};
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.BufferAttribute(seed,3));
+  g.setAttribute('origin',g.attributes.position);g.setAttribute('tail',new T.BufferAttribute(tail,1));
+  const mat=defines=>new T.ShaderMaterial({uniforms,defines,vertexShader:particleVertex,fragmentShader:particleFragment,transparent:true,depthWrite:false});
+  const rain=new T.LineSegments(g,mat({})),flakes=new T.Points(g,mat({FLAKES:1}));
+  rain.frustumCulled=flakes.frustumCulled=false;
+  scene.add(rain,flakes);
+  return {
+    update(eye,clock,weather,visibility){
+      uniforms.eye.value.copy(eye);uniforms.t.value=clock;
+      uniforms.snow.value=Number(weather==='snow');uniforms.fade.value=visibility;
+      rain.visible=weather==='rain'&&visibility>.01;flakes.visible=weather==='snow'&&visibility>.01;
+    },
+    dispose(){g.dispose();rain.material.dispose();flakes.material.dispose();scene.remove(rain,flakes)}
+  };
+}
+
+export class Atmosphere{
+  constructor(scene,renderer,hdrBuffer,quality){
+    this.scene=scene;this.renderer=renderer;
+    const sources=makeHdr(hdrBuffer,quality);this.env=sources.env;this.panorama=sources.sky;
+    const uniforms={
+      panorama:{value:this.panorama},solar:{value:V()},haze:{value:C(0xd2deee)},
+      night:{value:0},weather:{value:0},t:{value:0},twilight:{value:0},hazeAmount:{value:0}
+    };
+    this.sky=new T.Mesh(new T.BoxGeometry(1,1,1),new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,side:T.BackSide,depthWrite:false}));
+    this.sky.frustumCulled=false;this.sky.renderOrder=-40;
+    this.sky.scale.setScalar(5000);
+    scene.add(this.sky);
+    scene.environment=this.env;
+    const sun=this.sun=new T.DirectionalLight(0xffead6,2.4);
+    this.ambient=new T.HemisphereLight(0xe9f3ff,0x777065,1.3);
+    this.platform=new T.PointLight(0xffefdc,0,22,1.45);
+    this.cabin=new T.PointLight(0xe4efff,0,10,1.65);
+    this.lamp=new T.SpotLight(0xffe2c2,0,128,.46,.61,1.29);
+    this.interiors=[this.cabin,this.platform];
+    scene.add(this.ambient,sun,sun.target,this.cabin,this.lamp,this.lamp.target,this.platform);
+    this.weather=makeWeather(scene);
+    this.useQuality(quality);
+    scene.fog=new T.Fog(0xd6e3eb,140,2900);
+    scene.background=C(0x161d27);
+    this.lastShadow=-10;
+  }
+  useQuality(quality){
+    const sun=this.sun;
+    this.renderer.shadowMap.enabled=sun.castShadow=quality!=='low';
+    this.renderer.shadowMap.type=T.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate=false;
+    const size=quality==='high'?2048:1024;
+    if(sun.shadow.map&&size!==sun.shadow.mapSize.x){
+      sun.shadow.map.dispose();sun.shadow.map=null;
+    }
+    sun.shadow.mapSize.setScalar(size);this.lastShadow=-Infinity;
+    this.renderer.shadowMap.needsUpdate=true;
+    Object.assign(sun.shadow.camera,{left:-39,right:39,bottom:-39,top:39,near:.7,far:235});
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.bias=-.00031;sun.shadow.normalBias=.024;
+  }
+  update({hour,weather,clock,eye,lead,front,tunnel,platform,view,solarPosition}){
+    const {scene,sun,ambient,sky,renderer,cabin,lamp}=this;
+    const solar=V(solarPosition.x,solarPosition.y,solarPosition.z);
+    const night=solarPosition.night,day=1-night;
+    const twilight=(1-smooth(.012,.29,Math.abs(solar.y)))*day;
+    const wet=weather==='rain'?1:weather==='snow'?.58:0;
+    const overcast=weather==='clear'?0:weather==='clouds'?.62:weather==='mist'?.78:.93;
+    const u=sky.material.uniforms;
+    u.solar.value.copy(solar);u.night.value=night;u.twilight.value=twilight;
+    u.t.value=clock;u.weather.value=overcast;u.hazeAmount.value=weather==='mist'?1:0;
+    const haze=C(0xcbdff1).lerp(C(0xa6afbb),overcast).lerp(C(0xffba86),twilight*.68).lerp(C(0x1b2a47),night);
+    u.haze.value.copy(haze);sky.position.copy(eye);
+    sky.visible=tunnel<.995;
+    scene.fog.color.copy(haze).lerp(C(0x11161b),tunnel);
+    const hazy=weather==='mist'||weather==='snow';
+    scene.fog.near=mix(hazy?17:90,26,tunnel);
+    scene.fog.far=mix(weather==='mist'?420:weather==='snow'?620:weather==='rain'?1400:night>.7?3200:4800,164+tunnel*26,tunnel);
+    sun.position.copy(solar).multiplyScalar(116).add(lead);
+    sun.target.position.copy(lead);
+    sun.intensity=(1.36+1.04*smooth(0,.42,solar.y))*day*(1-.90*overcast)*(1-.985*tunnel);
+    sun.color.copy(C(0xfff1db)).lerp(C(0xffa464),twilight);
+    ambient.color.copy(C(0xe1ecff)).lerp(C(0xffd2b6),twilight*.45).lerp(C(0x85a4d8),night).lerp(C(0xbbb8b0),tunnel);
+    ambient.groundColor.copy(C(0xb6a891)).lerp(C(0x656777),night).lerp(C(0x5c5f61),tunnel);
+    ambient.intensity=mix((1.12-.18*overcast)*day+.29*night,.24+platform*.56,tunnel);
+    scene.environmentIntensity=mix(.82-.66*night-.26*overcast*day,.087+.18*platform,tunnel);
+    scene.environmentRotation.y=(hour-12)/24*tau;
+    lamp.position.copy(lead);lamp.position.y+=1.65;
+    lamp.target.position.copy(front);lamp.target.position.y+=.36;
+    lamp.intensity=(105+610*night+815*tunnel)*(1-.42*platform);
+    cabin.position.copy(eye);cabin.position.y+=.44;
+    cabin.intensity=view==='passenger'?.96+.44*tunnel:view==='cab'?.31:.0;
+    this.platform.position.copy(lead);this.platform.position.y+=4.12;this.platform.intensity=platform*(2+11*tunnel+9*night);
+    renderer.toneMappingExposure=mix(1.0+night*.19,1.22,tunnel);
+    if(renderer.shadowMap.enabled&&(clock-this.lastShadow>.09||clock<this.lastShadow)){
+      renderer.shadowMap.needsUpdate=true;this.lastShadow=clock;
+    }
+    this.weather.update(eye,clock,weather,1-tunnel);
+    return {night,wet};
+  }
+  dispose(){
+    this.scene.environment=null;this.env.dispose();this.panorama.dispose();this.sky.material.dispose();this.sky.geometry.dispose();this.weather.dispose();this.sun.shadow.dispose();
+  }
+}

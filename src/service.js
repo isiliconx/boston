@@ -1,0 +1,204 @@
+import {clamp,mix,nearestStop,sectionAt,stopAfter,lightRail} from './geometry.js';
+
+export const MPH=2.236936292;
+export const LINES=['Red','Orange','Blue','Green','Mattapan'];
+export const colors={Red:'#d72c3f',Orange:'#ec7913',Blue:'#126cbd',Green:'#008458',Mattapan:'#ac2540'};
+export const ink={Red:'#b82332',Orange:'#9b4402',Blue:'#075da8',Green:'#006949',Mattapan:'#982037'};
+export const lineOf=route=>route.split('-')[0];
+export const routeName=r=>r==='Mattapan'?'Mattapan Trolley':r.includes('-')?'Green Line '+r.at(-1):r+' Line';
+export const lineTint=r=>colors[lineOf(r)];
+export const routeSymbol=r=>r.includes('-')?r.at(-1):r[0];
+export const trainType=route=>({Red:'1900 series',Orange:'1400 series',Blue:'0700 series',Mattapan:'PCC streetcar'}[route]??'Type 7 + 8');
+export const formatDistance=m=>Math.abs(m)>=1609.344*.25?(m/1609.344).toFixed(2)+' mi':Math.round(m*3.28084)+' ft';
+export const metres=m=>m>=1000?(m/1000).toFixed(2)+' km':Math.round(m)+' m';
+export const hash32=text=>{let h=0;for(let c of String(text))h=(Math.imul(h,31)+c.charCodeAt(0))|0;return h>>>0};
+export const vehicleTag=v=>v.manual?'Free run':v.isScheduled?'Run '+String(100+hash32(v.id)%900):String(v.label||v.id).replace(/^#?/,'#');
+export function trainLabel(v){
+  if(!v.manual&&!v.isScheduled)return String(v.label||v.id);
+  const n=hash32(v.id);
+  if(v.route.startsWith('Green'))return String(n%4===0?3900+n%24:3600+n%100);
+  return String(({Red:1900,Orange:1400,Blue:700,Mattapan:3230}[v.route]||0)+(v.route==='Mattapan'?[7,4,2,1,8][n%5]:n%70)).padStart(4,'0');
+}
+export function scenario(path,stopIndex=0){
+  const stop=path.stops[stopIndex];
+  return {id:'practice-'+path.id+'-'+stopIndex,manual:true,route:path.route,pathId:path.id,
+    headsign:path.headsign,d:stop.d,speed:0,status:'STOPPED_AT',stationId:stop.parentId,stopId:stop.id};
+}
+export function currentStation(path,vehicle){
+  const index=nearestStop(path,vehicle.d);
+  const stopped=vehicle.status==='STOPPED_AT'&&Math.abs(path.stops[index].d-vehicle.d)<60;
+  return {index:stopped?index:stopAfter(path,vehicle.d),stopped};
+}
+
+export function speedPlan(path,frame){
+  const light=lightRail(path);
+  const q=path.stops.find(s=>s.name==='JFK/UMass')?.d;
+  const braintree=path.stops.some(s=>s.name==='Braintree');
+  const n=Math.ceil(path.length/5)+1;
+  const limits=new Float32Array(n),guide=new Float32Array(n);
+  for(let i=0;i<n;i++){
+    const d=i*5;
+    const section=sectionAt(path,d);
+    let mph=40;
+    if(path.route==='Red'&&braintree&&(path.direction===0?d>q+500:d<q-500))mph=50;
+    if(path.route==='Mattapan')mph=25;
+    else if(light)mph=section.type==='street'?(section.grade===3?15:20):section.type==='tunnel'?25:40;
+    else if(section.type==='bridge')mph=35;
+    const curve=Math.abs(frame.curve(d));
+    const curveV=Math.sqrt((light?1.05:1.16)/Math.max(curve,.00001));
+    limits[i]=Math.min(mph,Math.max(8,Math.round(curveV*MPH/5)*5))/MPH;
+    guide[i]=.965*limits[i];
+  }
+  // Anticipate lower caps (about 0.68 m/s²) and smooth short survey chords.
+  for(let i=n-2;i>=0;i--)guide[i]=Math.min(guide[i],Math.sqrt(guide[i+1]**2+6.8));
+  return d=>{const x=clamp(d/5,0,n-1.0000001),i=Math.floor(x);return {limit:limits[i],target:mix(guide[i],guide[i+1],x-i)}};
+}
+
+export class Run{
+  constructor(path,frame,vehicle,mode='ride',emit=()=>{}){
+    this.vehicle=vehicle;
+    if(frame.fromNative){path=frame.path;vehicle={...vehicle,d:frame.fromNative(vehicle.d)}}
+    this.path=path;this.frame=frame;this.mode=mode;this.emit=emit;
+    this.plan=speedPlan(path,frame);
+    this.clock=0;this.lever=0;this.door=0;this.side=1;this.commandOpen=false;
+    this.served=0;this.missed=0;this.stopErrors=[];this.secondsFast=0;this.elapsed=0;this.lastCall=-1;
+    this.light=lightRail(path);this.pcc=path.route==='Mattapan';
+    this.tolerance=this.pcc?4:this.light?2.4:5.7;
+    this.accelFull=this.pcc?1.07:this.light?1.20:1.13;
+    this.brakeFull=this.pcc?1.22:1.32;
+    this.d=clamp(vehicle.d,path.stops[0].d,path.stops.at(-1).d);
+    this.live=mode==='ride'&&!vehicle.manual&&!vehicle.isScheduled;
+    this.dwell=0;this.terminal=false;this.ended=false;this.a=0;this.tripStart=this.d;
+    const index=nearestStop(path,this.d),s=path.stops[index];
+    const stopped=vehicle.status==='STOPPED_AT'&&Math.abs(this.d-s.d)<=45;
+    this.next=stopped?index:stopAfter(path,this.d);
+    this.speed=stopped?0:clamp(vehicle.speed??this.plan(this.d).target*.72,0,this.plan(this.d).limit);
+    if(stopped){this.d=s.d;this.open(true)}
+    if(this.live)this.observe(this.vehicle);
+    this.limit=this.plan(this.d).limit;
+    this.braking=false;this.wet=0;this.status='';
+  }
+  get stop(){return this.path.stops[this.next]}
+  get remaining(){return this.stop.d-this.d}
+  get docked(){return this.speed<.055&&Math.abs(this.remaining)<=this.tolerance}
+  get automatic(){return this.mode==='ride'}
+  get movingDoors(){return this.door>0&&this.door<1}
+  get brakingDistance(){return this.speed*this.speed/(this.light?1.52:1.72)+this.speed*.66}
+  get interlock(){return this.door>0||this.commandOpen}
+  get message(){
+    if(this.ended)return 'End of the line';
+    if(this.commandOpen)return (this.door<1?'Doors opening':this.terminal?'Terminus · doors open':'Doors open')+(this.automatic&&!this.live&&!this.terminal?' · '+Math.ceil(this.dwell)+' s':'');
+    if(this.door>0)return 'Doors closing';
+    if(this.lever===-5)return 'Emergency brake';
+    if(this.docked)return 'On platform · open doors';
+    if(this.speed>this.limit+.6)return 'Above advisory speed';
+    if(this.remaining<this.brakingDistance+5&&this.speed>.4)return 'Brake for station';
+    if(this.lever===0&&!this.automatic&&this.speed<.02)return 'Ready · apply power';
+    if(this.braking)return 'Braking';
+    if(this.a>.05)return 'Accelerating';
+    return this.speed>.1?'Coasting':'Stopped';
+  }
+  call(kind){this.emit({kind,station:this.stop.name,headsign:this.path.headsign,route:this.path.route,side:this.stop.side})}
+  open(initial=false){
+    if(!this.docked||this.commandOpen||this.ended)return false;
+    this.speed=0;this.a=0;this.lever=0;this.commandOpen=true;
+    this.side=this.stop.side;
+    this.dwell=initial?(this.light?5:8):(this.light?11:18);
+    this.terminal=this.next>=this.path.stops.length-1;
+    if(!initial){this.served++;this.stopErrors.push(Math.abs(this.remaining))}
+    this.call(initial?'boarding':'arrive');
+    return true;
+  }
+  close(){
+    if(!this.commandOpen||this.door<.99)return false;
+    this.commandOpen=false;this.dwell=0;
+    if(!this.terminal){this.next++;this.call('depart')}
+    return true;
+  }
+  toggleDoors(){
+    if(this.automatic)this.takeControl();
+    return this.commandOpen?this.close():this.open();
+  }
+  takeControl(){this.mode='drive';this.live=false;this.lever=0}
+  handBack(){this.mode='ride';this.live=false;this.lever=0}
+  setLever(n){
+    if(this.ended)return;
+    this.takeControl();
+    this.lever=clamp(Math.round(n),-5,this.interlock?0:4);
+  }
+  observe(v){
+    if(!this.live||v.pathId!==this.path.id||v.id!==this.vehicle.id)return;
+    if(this.observation&&v.updated<=this.observation.updated)return;
+    const age=Number.isFinite(v.updated)?clamp(Date.now()/1000-v.updated,0,24):0;
+    const raw=v.reportedD??v.d;
+    this.observation={d:this.frame.fromNative?this.frame.fromNative(raw):raw,speed:v.speed,clock:this.clock-age,status:v.status,updated:v.updated,stopId:v.stopId};
+  }
+  skip(){
+    if(this.next>=this.path.stops.length-1){this.ended=true;this.speed=0;return}
+    this.missed++;this.emit({kind:'miss',station:this.stop.name});this.next++;
+  }
+  advance(seconds){
+    if(!(seconds>0)||this.ended)return;
+    const count=Math.ceil(seconds/.05);
+    for(let i=0;i<count&&!this.ended;i++)this.step(seconds/count);
+  }
+  step(dt){
+    this.clock+=dt;
+    const plan=this.plan(this.d);
+    this.limit=plan.limit;
+    if(this.interlock){
+      this.speed=0;this.a=0;
+      this.door=clamp(this.door+dt*(this.commandOpen?.70:-.56),0,1);
+      if(this.door===1){
+        this.dwell=Math.max(0,this.dwell-dt);
+        if(this.automatic&&this.dwell<=0){
+          if(this.terminal)this.ended=true;
+          else if(!this.live||this.observation.status!=='STOPPED_AT'||Math.abs(this.observation.d-this.d)>45)this.close();
+        }
+      }else if(!this.door&&this.terminal)this.ended=true;
+      return;
+    }
+    if(this.remaining< -this.tolerance)this.skip();
+    if(this.ended)return;
+    const remaining=this.remaining;
+    if(remaining<this.speed*12+65&&remaining<270&&remaining>5&&this.lastCall!==this.next){this.lastCall=this.next;this.call('approach')}
+    const grade=this.frame.pitch(this.d)*9.80665;
+    const drag=this.speed>.015?.022+.00028*this.speed**2:0;
+    const traction=this.accelFull*(1-.38*clamp((this.speed-8)/11,0,1))*(1-this.wet*.08);
+    let requested;
+    if(this.automatic){
+      const approach=Math.sqrt(2*.77*Math.max(0,remaining));
+      let target=Math.min(plan.target,approach);
+      if(this.live){
+        const obs=this.observation,elapsed=clamp(this.clock-obs.clock,0,24);
+        const rolling=obs.status==='STOPPED_AT'?0:obs.speed??(plan.target*.72);
+        const projected=obs.d+rolling*elapsed;
+        const error=projected-this.d;
+        target=Math.min(target*1.07,Math.max(0,rolling+error*.17));
+        if(obs.status==='STOPPED_AT'&&Math.abs(obs.d-this.stop.d)<65&&remaining>0)target=Math.min(plan.target,approach);
+      }
+      if(remaining<.5&&this.speed<1.7||remaining<=0){
+        this.d=this.stop.d;this.speed=0;this.open();return;
+      }
+      requested=clamp((target-this.speed)*1.85,-this.brakeFull,traction);
+      if(this.speed>0&&remaining>0&&remaining<=this.speed**2/1.48+.3)requested=Math.min(requested,-Math.min(this.brakeFull,this.speed**2/(2*remaining)));
+      this.lever=clamp(Math.round(requested/(requested<0?this.brakeFull:traction)*4),-4,4);
+    }else{
+      const force=this.lever<0?(this.lever===-5?-2.05:this.lever*this.brakeFull/4):this.lever*traction/4;
+      requested=force-drag-grade;
+      if(this.speed<=.01&&this.lever<=0)requested=Math.min(0,requested);
+      if(this.speed>this.limit+.5)this.secondsFast+=dt;
+    }
+    const jerk=this.lever===-5?6:this.light?1.25:1.07;
+    this.a+=clamp(requested-this.a,-jerk*dt,jerk*dt);
+    this.braking=this.a<-.12;
+    const prev=this.speed;
+    this.speed=clamp(this.speed+this.a*dt,0,(this.pcc?32:this.light?45:55)/MPH);
+    if(this.speed<.005&&requested<=0){this.speed=0;this.a=0}
+    this.d+=.5*(prev+this.speed)*dt;
+    if(this.d>this.path.stops.at(-1).d+this.tolerance){
+      this.d=this.path.stops.at(-1).d+this.tolerance;this.speed=0;this.a=0;
+      if(!this.automatic){this.missed++;this.ended=true}
+    }
+  }
+}

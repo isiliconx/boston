@@ -1,0 +1,17 @@
+# The checked-in browser build and offline downloads are exact byte snapshots.
+* text=auto eol=lf
+dist/** -text linguist-generated=true
+release/** -text linguist-generated=true
+release/SHA256SUMS.txt text eol=lf
+media/** -text
+data/*.json -text linguist-generated=true
+src/audio-assets.js -text linguist-generated=true
+*.hdr binary
+*.bin binary
+*.webp binary
+*.jpg binary
+*.png binary
+*.mp3 binary
+*.mp4 binary
+*.zip binary
+*.pdf binary
