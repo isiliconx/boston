@@ -5,6 +5,7 @@ import {buildStairHandoff} from './npc-stairs.js';
 import {carSideX,sideDoors} from './trainSpec.js';
 import {gaugeEnvelope,platformHalfLength} from './station-profiles.js';
 import {riderLight} from './people-rig.js';
+import {cabinRange,doorways} from './walking.js';
 
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const road=new Set(['Red','Orange','Blue']);
@@ -284,6 +285,184 @@ export function handoffPath({gate:q,platform,inside,point,frame,nav,safePath}){
 }
 export const clearChoice=(path,at)=>at>=path.doorPlane?1:-1;
 
+function boardingLanding(gate){
+ const ix=gate.stair?gate.ix:Math.max(.46,gate.ix-.02);
+ // The Type 8's outer stepwell is partly beside the cab partition.
+ // The treads keep their real centerline; turn inward on the raised
+ // landing toward the passenger-side end of the opening, not the cab.
+ const z=gate.stair&&gate.profile.id==='type8'?
+  gate.z-Math.sign(gate.z)*.35:gate.z+.112;
+ return tranV(gate.side*ix,gate.floor+.003,z);
+}
+
+const nearXZ=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const BODY_MARGIN=.26;
+
+// Route a newly boarded rider to a real free spot, before letting them
+// start through the door. Coordinates stay in this car's articulated
+// section, never in the moving world-space doorway or the player aisle.
+export function planRiderBerth({gate,inside,people=[],pending=[],seats=[],eye}){
+ const {car,profile:p,group,side,z}=gate,range=cabinRange(p);
+ const floor=inside.y,section=p.articulated?Math.sign(z):0;
+ const limit=p.heritage?.30:p.articulated?.42:p.id==='blue'?.43:.56;
+ const half=p.width*.5;
+ const body=[];
+ for(const o of people){
+  if(o.car!==car||o.claimed)continue;
+  const pos=o.root?.position??o.actor?.root?.position;
+  if(pos)body.push({pos,r:o.pose==='sit'?.49:.52});
+  if(o.circulation)body.push({pos:o.circulation.path.end,r:.55});
+ }
+ for(const o of pending)if(o.gate?.car===car)body.push({pos:o.end,r:.60});
+ if(eye?.isVector3){
+  const q=group.worldToLocal(eye.clone());
+  if(q.y>floor+.6&&q.y<floor+2.3&&Math.abs(q.x)<half+.10)body.push({pos:q,r:.65});
+ }
+ const flat=a=>a.z>=range.minZ+.13&&a.z<=range.maxZ-.13&&
+  (!p.articulated||Math.sign(a.z)===section&&Math.abs(a.z)>p.artLength*.5+.30)&&Math.abs(travelInside(p,a.z)+.003-floor)<.008;
+ function permitted(a){
+  if(!flat(a))return false;
+  if(Math.abs(a.x)>half-.265)return false;
+  const s=Math.sign(a.x)||side;
+  const D=sideDoors(p,s);
+  for(const d of D){
+   const stair=trainStair(p,d,s);
+   if(stair&&Math.abs(a.z-d)<stair.width*.5+BODY_MARGIN&&Math.abs(a.x)>stair.inner-.204)return false;
+  }
+  // The central aisle is built clear. Outside it, do not stand on a seat
+  // cushion or squeeze through the short front of a transverse row.
+  if(Math.abs(a.x)>limit){
+   for(const seat of seats){
+    if(Math.sign(seat.x)!==s)continue;
+    const transverse=Math.abs(Math.sin(seat.angle))<.2;
+    const dz=Math.abs(seat.z-a.z),dx=Math.abs(seat.x-a.x);
+    if(transverse?dz<.39&&dx<.43:dz<.44&&dx<.38)return false;
+   }
+  }
+  return !body.some(q=>nearXZ(a,q.pos)<q.r);
+ }
+ function safePath(points){
+  for(let i=1;i<points.length;i++){
+   const a=points[i-1],b=points[i],n=Math.ceil(nearXZ(a,b)/.080);
+   for(let j=i===1?1:0;j<=n;j++)if(!permitted(a.clone().lerp(b,j/Math.max(1,n))))return false;
+  }
+  return true;
+ }
+ function clearOfActiveDoors(target){
+  const targetSide=Math.sign(target.x)||side;
+  const margin=targetSide===side?.30:.20;
+  return sideDoors(p,targetSide).every(d=>Math.abs(d-target.z)>(p.doorW*.5+margin));
+ }
+ const options=[];
+ for(const s of [-side,side]){
+  for(const dz of [.94,-.94,1.28,-1.28,1.65,-1.65,2.08,-2.08,2.48,-2.48,2.94,-2.94,3.55,-3.55]){
+   const zz=z+dz;
+   for(const absX of [half-.68,half-.78,half-.87]){
+    if(absX<limit+.085)continue;
+    const end=tranV(s*absX,floor,zz);
+    if(!clearOfActiveDoors(end)||!permitted(end))continue;
+    const straight=[inside.clone(),end];
+    const center=[inside.clone(),tranV(0,floor,inside.z),tranV(0,floor,zz),end];
+    const points=safePath(straight)?straight:safePath(center)?center:null;
+    if(!points)continue;
+    let cost=0;for(let h=1;h<points.length;h++)cost+=points[h-1].distanceTo(points[h]);
+    options.push({points,end,cost:cost+(s===side?.78:0)-absX*.35});
+    break;
+   }
+  }
+ }
+ const winner=options.sort((a,b)=>a.cost-b.cost)[0];
+ if(!winner)return null; // No plausible standing room. Don't put someone in a doorway.
+ const {points,end}=winner,parts=[];let length=0;
+ for(let i=1;i<points.length;i++){
+  const a=points[i-1],b=points[i],d=a.distanceTo(b);
+  if(d>.001){parts.push({a,b,from:length,d});length+=d;}
+ }
+ if(length<.65)return null;
+ function at(s,out=tranV()){
+  const x=clamp(s,0,length),p=parts.find(k=>x<=k.from+k.d)??parts.at(-1);
+  return out.copy(p.a).lerp(p.b,clamp((x-p.from)/p.d));
+ }
+ function angle(t,a=tranV(),b=tranV()){
+  at(t-.12,a);at(t+.13,b);return degree(a,b);
+ }
+ return {gate,group,parts,end,length,at,angle};
+}
+
+export function startRiderCirculation(path){
+ return path?{path,distance:0,done:false,feet:[tranV(),tranV()],next:tranV(),a:tranV(),b:tranV()}:null;
+}
+export function walkRiderBerth(record,dt,{eye,animate=true,lighting,quality='near',reduced=false}={}){
+ const state=record.circulation;
+ if(!state||state.done)return false;
+ const {path,feet,next,a,b}=state;
+ const actor=record.actor,root=actor.root;
+ const now=state.distance,t=Math.min(.13,Math.max(0,dt)),speed=.94;
+ const d=Math.min(path.length,now+t*speed);
+ path.at(d,next);
+ // Once well inside, yield if a moving player deliberately steps into
+ // this pocket. An approaching player cannot freeze the door itself.
+ const clear=now>.60&&(Math.abs(root.position.z-path.gate.z)>path.gate.width*.5+.25||root.position.x*path.gate.side<.10);
+ if(eye?.isVector3&&clear){
+  const other=path.group.worldToLocal(eye.clone());
+  if(Math.abs(other.y-next.y-1.55)<.57&&nearXZ(other,next)<.56&&nearXZ(other,next)<nearXZ(other,root.position)){
+   if(animate)actor.animate(t,{pose:'idle',quality,cabin:true,lighting,reduced});
+   return true;
+  }
+ }
+ state.distance=d;
+ root.position.copy(next);
+ const yaw=path.angle(d,a,b);
+ root.rotation.y=mixAngle(root.rotation.y,yaw,Math.min(1,t*9));
+ if(d>=path.length-.0001){state.done=true;root.rotation.y=yaw;record.circulation=null;}
+ if(!animate)return !state.done;
+ // Foot plants are authored in car space so a departure never pulls a
+ // live world-space foot plant backward through the floor or an end wall.
+ const period=.66;
+ for(const [i,foot]of feet.entries()){
+  const offset=i*.5,phase=d/period+offset,n=Math.floor(phase),f=phase-n;
+  const planted=(n-offset)*period+.21;
+  const take=smooth(.56,1,f);
+  path.at(planted+take*period,foot);
+  if(f>.56)foot.y+=.049*Math.sin(take*Math.PI);
+  const finish=smooth(path.length-.19,path.length,d);
+  foot.lerp(path.end,finish);
+  const u=path.angle(planted+take*period,a,b),X=i?-.090:.090;
+  foot.x+=Math.cos(u)*X;
+  foot.z-=Math.sin(u)*X;
+  path.group.localToWorld(foot);
+ }
+ actor.animate(t,{pose:state.done?'idle':'walk',speed:state.done?0:speed,ground:undefined,quality,cabin:true,lighting,
+  absoluteFeet:state.done?null:feet,shortStep:true,reduced,lookDown:.066});
+ return !state.done;
+}
+
+function guardDoor({consist,train,trainD,state,view,eye,playerDoor,gates}){
+ if(playerDoor?.consist===consist&&Number.isInteger(playerDoor.car)&&Number.isFinite(playerDoor.z))return playerDoor;
+ if(!eye?.isVector3||!['passenger','platform'].includes(view))return null;
+ if(view==='passenger'&&consist===train){
+  let winner=null,best=Infinity;
+  for(const exit of doorways({train:consist,d:trainD,nav:state.nav,side:state.nav.preferredSide})){
+   const c=consist.cars[exit.car],g=c.sections?.[Number(c.profile.articulated&&exit.z>0)]??c.group;
+   const q=g.worldToLocal(eye.clone());
+   if(Math.abs(q.x)>c.profile.width*.5+.45||q.y<.35||q.y>3.7)continue;
+   const score=Math.hypot(exit.z-q.z,exit.x-q.x);
+   if(score<best){winner={consist,car:exit.car,z:exit.z0??exit.z,side:exit.side,d:exit.d};best=score;}
+  }
+  return best<12?winner:null;
+ }
+ if(view==='platform'&&state.player){
+  let winner=null,best=Infinity;
+  for(const g of gates){const score=Math.hypot(g.d-state.player.d,state.player.x-g.wx);
+   if(score<best){best=score;winner={consist,car:g.index,z:g.z,side:g.side,d:g.d};}}
+  return best<3.2?winner:null;
+ }
+ return null;
+}
+function playerGate(g,p){
+ return Boolean(p&&g.index===p.car&&g.side===p.side&&Math.abs(g.z-p.z)<.57);
+}
+
 export function createRiderExchange({scene,group,run,train,commuters,platformPosition,available,safePath,onAlighted,onBoarded}={}){
  let stateKey=null, doorTrain=null, closure=null, previousDoor=0, since=null, choseAt=-99;
  const crossing=[], incoming=new Map(), used=new Set();
@@ -301,13 +480,14 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
   if(!consist?.cars?.length)return null;
   if(incoming.has(consist))return incoming.get(consist);
   const donors=[],X={
-   people:donors,
-   pickExit({car,z,side}){return donors.find(p=>p.car===car&&!p.claimed&&p.actor.ready&&Math.abs(p.actor.root.position.z-z)<.63&&p.actor.root.position.x*side>.30);},
+   people:donors,berthSeats:commuters?.berthSeats,
+   pickExit({car,z,side}){return donors.find(p=>p.car===car&&!p.claimed&&!p.circulation&&p.actor.ready&&Math.abs(p.actor.root.position.z-z)<.63&&p.actor.root.position.x*side>.30);},
    release(p){p.claimed=true;return true;},returnRider(p){p.claimed=false;},
    forget(p){const i=donors.indexOf(p);if(i>=0)donors.splice(i,1);},
-   adopt(r,{car,index,z,x,angle}){const g=car.sections?.[Number(car.profile.articulated&&z>0)]??car.group;
+   adopt(r,{car,index,z,x,angle,circulation}){const g=car.sections?.[Number(car.profile.articulated&&z>0)]??car.group;
     g.attach(r.actor.root);r.actor.root.position.set(x,travelInside(car.profile,z)+.003,z);
-    r.actor.root.rotation.set(0,angle,0);donors.push({actor:r.actor,car,index,root:r.actor.root,adopted:true});
+    r.actor.root.rotation.set(0,angle,0);donors.push({actor:r.actor,car,index,root:r.actor.root,adopted:true,
+     circulation:startRiderCirculation(circulation)});
     return true;},
   };
   if(group.userData.createPassenger){
@@ -381,7 +561,7 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
   actor.animate(dt,{pose:absoluteFeet?'walk':movingPerson?(speed>1.48?'brisk':'walk'):'idle',speed,
    quality:close?'near':'far',cabin,lighting:light,ground,absoluteFeet,shortStep:true,
    lookDown:path.stair&&!full?.21:movingPerson?.09:.02});
-  actor.root.visible=actor.ready;actor.fadeNear?.(eye,{inner:.55,outer:1.34});
+  actor.root.visible=actor.ready;actor.fadeNear?.(eye);
   if(!full||!passed&&!a.interrupt)return false;
 
   if(a.at>=path.length-.001){
@@ -397,7 +577,7 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
     a.X?.returnRider(a.member);
    }else{
     const q=path.gate;
-    const accept=a.X?.adopt(a.person,{car:q.car,index:q.index,side:q.side,z:path.inside.z,x:path.inside.x,angle:a.yaw-g.rotation.y});
+    const accept=a.X?.adopt(a.person,{car:q.car,index:q.index,side:q.side,z:path.inside.z,x:path.inside.x,angle:a.yaw-(thresholdFrame(q)-q.side*Math.PI*.5),circulation:a.circulation});
     if(accept){counts.boarded++;onBoarded(a.state,a.person);}
     else {
      a.person.locked=false;actor.root.position.copy(path.p[path.p.length-1]);counts.aborted++;
@@ -408,7 +588,7 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
  }
  function tryStart({kind,state,consist,g,X,now,eye,view}){
   if(used.has(kind+'/'+g.key)||crossing.some(t=>t.path.gate.key===g.key)||!X)return false;
-  let person, member, inside, platform;
+  let person, member, inside, platform, circulation;
   const activeOthers=state.people.filter(p=>p.side===g.side);
   if(kind==='leave'){
    member=X.pickExit({car:g.car,index:g.index,side:g.side,z:g.z,standing:true});
@@ -419,23 +599,25 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
    const opts=[.94,-.94,.55,-.55].map(d=>available(state.nav,g.d+d,g.side,1.32,activeOthers,.43)).filter(Boolean);
    for(const p of opts){
     const style=actor.style;
-    if(style&&activeOthers.some(o=>o.actor.style===style&&Math.hypot(o.d-p.d,o.x-p.x)<2.35))continue;
+    if(style&&activeOthers.some(o=>(o.actor.style===style||style.id==='maya'&&o.actor.style?.id==='maya')&&
+      Math.hypot(o.d-p.d,o.x-p.x)<(style.id==='maya'?3.20:2.35)))continue;
     const path=handoffPath({gate:g,platform:p,inside,point:platformPosition,frame:run.frame,nav:state.nav,safePath});
     if(path){platform=p;break;}
    }
    if(!platform)return false;
    person={actor,source:X,member};
   }else{
-   const opts=state.people.filter(p=>p.actor.ready&&p.side===g.side&&!p.locked&&p.phaseType==='waiting'&&
+   const opts=state.people.filter(p=>p.actor.ready&&p.side===g.side&&!p.locked&&!p.stepAside&&p.phaseType==='waiting'&&
     Math.abs(p.d-g.d)<=1.20&&(p.x-g.wx)*g.side<1.9)
     .sort((a,b)=>Math.abs(a.d-g.d)-Math.abs(b.d-g.d));
    person=opts[0];
    if(!person)return false;
-   const ix=g.stair?g.ix:Math.max(.46,g.ix-.02);
-   const iz=g.z+.112;
-   if(X.people.some(p=>p.car===g.car&&!p.claimed&&Math.abs(p.root.position.x-g.side*ix)<.62&&Math.abs(p.root.position.z-iz)<.75))return false;
+   inside=boardingLanding(g);
+   if(X.people.some(p=>p.car===g.car&&!p.claimed&&Math.abs(p.root.position.x-inside.x)<.62&&Math.abs(p.root.position.z-inside.z)<.75))return false;
    platform=person;
-   inside=tranV(g.side*ix,g.floor+.003,iz);
+   circulation=planRiderBerth({gate:g,inside,people:X.people,
+    pending:crossing.filter(t=>t.consist===consist&&t.circulation).map(t=>t.circulation),seats:X.berthSeats?.(g.car,g.index)??[],eye});
+   if(!circulation)return false;
   }
   const path=handoffPath({gate:g,platform:{d:platform.d,x:platform.x,side:g.side},inside,
     point:platformPosition,frame:run.frame,nav:state.nav,safePath});
@@ -456,10 +638,40 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
   group.attach(actor.root);
   const tyaw=new T.Euler(0,0,0,'YXZ').setFromQuaternion(actor.root.quaternion).y;
   const a={kind,state,consist,person,member,actor,X,path,start:now,lastOpen:now,
-    at:kind==='leave'?0:path.length,yaw:tyaw,initialYaw,interrupt:null};
+    at:kind==='leave'?0:path.length,yaw:tyaw,initialYaw,circulation,interrupt:null};
   used.add(kind+'/'+g.key);crossing.push(a);return true;
  }
- function update({state,consist,trainD,stateOfTrain,door=0,time,dt,reduced,eye,anchor,view}){
+ function approachAlternate(gates,state,X,eye){
+  if(state.people.some(p=>p.approachDoor&&p.stepAside))return;
+  const opts=[];
+  for(const gate of gates){
+   // The rider is walking to a waiting point, not committing to cross.
+   // Check that the inside destination would be available before making
+   // them leave a reasonable place on the platform.
+   const onSide=state.people.filter(p=>p.side===gate.side);
+   const waiting=onSide.filter(p=>p.actor.ready&&!p.locked&&p.phaseType==='waiting'&&!p.stepAside&&Math.abs(p.d-gate.d)<=3.5);
+   if(!waiting.length)continue;
+   const inside=boardingLanding(gate);
+   if(X.people.some(o=>o.car===gate.car&&!o.claimed&&Math.abs(o.root.position.x-inside.x)<.62&&Math.abs(o.root.position.z-inside.z)<.75))continue;
+   if(!planRiderBerth({gate,inside,people:X.people,seats:X.berthSeats?.(gate.car,gate.index)??[],eye}))continue;
+   for(const person of waiting){
+    const others=onSide.filter(p=>p!==person&&!p.locked);
+    const to=available(state.nav,gate.d,gate.side,1.0,others,.44);
+    if(!to||Math.abs(to.d-gate.d)>.72)continue;
+    if(person.actor.style?.id==='maya'&&others.some(o=>o.actor.style?.id==='maya'&&Math.hypot(o.d-to.d,o.x-to.x)<2.38))continue;
+    const L=Math.hypot(to.d-person.d,to.x-person.x);
+    if(L<.14||L>3.65||!safePath(state.nav,gate.side,person,to,others,.59,.30))continue;
+    if(!handoffPath({gate,platform:to,inside,point:platformPosition,frame:run.frame,nav:state.nav,safePath}))continue;
+    if(state.trainTiming?.automatic&&!state.trainTiming?.live&&state.trainTiming.dwell<L/.91+2.4)continue;
+    opts.push({gate,person,to,L});
+   }
+  }
+  const choose=opts.sort((a,b)=>a.L-b.L)[0];
+  if(choose){
+   const {person,gate,to}=choose;person.stepAside=to;person.approachDoor=gate.key;
+  }
+ }
+ function update({state,consist,trainD,stateOfTrain,door=0,time,dt,reduced,eye,anchor,view,playerDoor}){
   const t=stateOfTrain;state.trainTiming=t;
   const near=consist?.cars?.length&&Math.abs(trainD-state.station.d)<3.22;
   const motion=t?.speed??0, docked=near&&motion<.10;
@@ -474,12 +686,17 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
   previousDoor=door;
   for(let i=crossing.length-1;i>=0;i--){
    const a=crossing[i],same=a.state===state&&a.consist===consist;
-   if(stepEntry(a,time,dt,same?door:0,same&&definitelyOpen,!same||motion>.15,eye))crossing.splice(i,1);
+   // An E target can change after an NPC starts moving. Yield back on
+   // whichever safe side they were still on; never stall at the sill.
+   const gateTaken=same&&playerDoor?.consist===consist&&playerDoor.active&&playerGate(a.path.gate,playerDoor);
+   if(stepEntry(a,time,dt,same?door:0,same&&definitelyOpen&&!gateTaken,!same||motion>.15,eye))crossing.splice(i,1);
   }
   for(const p of X?.people??[]){
    if(X===commuters||p.claimed)continue;
    p.actor.root.visible=p.actor.ready;
-   p.actor.animate(dt,{pose:'idle',quality:'far',cabin:true,lighting:riderLight(run.path,state.station.d,{cabin:true}),reduced,lookDown:.045});
+   const lighting=riderLight(run.path,state.station.d,{cabin:true});
+   if(p.circulation)walkRiderBerth(p,dt,{eye,animate:p.actor.ready,lighting,quality:'far',reduced});
+   else p.actor.animate(dt,{pose:'idle',quality:'far',cabin:true,lighting,reduced,lookDown:.045});
   }
   clearIncoming(consist);
   if(!definitelyOpen||!X||reduced||closure||(t?.automatic&&!t?.live&&!t?.terminal&&t?.dwell<2.65))return;
@@ -487,11 +704,19 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
   if(time-choseAt<.19||time-since<.14||crossing.length>=2)return;
   choseAt=time;
   const gates=berthDoors({train:consist,trainD,run,station:state.station,nav:state.nav,platformPosition,anchor,maxDistance:35});
-  if(sentOut<1)for(const g of gates){
+  const protectedDoor=guardDoor({consist,train,trainD,state,view,eye,playerDoor,gates});
+  const alternatives=gates.filter(g=>!playerGate(g,protectedDoor));
+  // Actual E/keyboard crossing is exclusive. For a merely likely exit,
+  // let the requested dwell proceed if there is literally no other door.
+  // With alternatives, never fall back to the player's nearest gate just
+  // because its berth happened to be the easiest for the crowd.
+  const eligible=alternatives.length||protectedDoor?.active?alternatives:gates;
+  if(sentOut<1)for(const g of eligible){
    if(tryStart({kind:'leave',state,consist,g,X,now:time,eye,view})){sentOut++;break;}
   }
-  if(takenIn<1&&time-since>.74)for(const g of gates){
-   if(tryStart({kind:'enter',state,consist,g,X,now:time,eye,view})){takenIn++;break;}
+  if(takenIn<1&&time-since>.74){
+   for(const g of eligible)if(tryStart({kind:'enter',state,consist,g,X,now:time,eye,view})){takenIn++;break;}
+   if(takenIn===0)approachAlternate(eligible,state,X,eye);
   }
  }
  function takeOnboard(consist){

@@ -38,6 +38,14 @@ const wet=mix({route:'Green-E',speed:12,curve:1/25,wet:1});
 assert.equal(straight.squeal,0);assert.ok(curve.squeal>wet.squeal&&wet.squeal>.4);
 assert.ok(mix({speed:14,acceleration:1.3}).driveGain>mix({speed:14,acceleration:0}).driveGain);
 assert.ok(mix({speed:3,acceleration:-1}).brake>mix({speed:3,acceleration:.5}).brake);
+const pullAway={route:'Red',variant:'red',view:'platform',speed:3,acceleration:1.01,door:0};
+assert.ok(mix(pullAway).launch>.7);
+for (const excluded of [
+  {view:'passenger'},{view:'cab'},{variant:'red18'},{variant:'red17'},{route:'Orange'},{route:'Blue'},
+  {route:'Green-C'},{speed:0},{speed:12},{acceleration:0},{acceleration:-1}
+])assert.equal(mix({...pullAway,...excluded}).launch,0,JSON.stringify(excluded));
+assert.ok(mix({...pullAway,door:1}).launch<.05);
+
 assert.ok(mix({speed:12,tunnel:1,view:'exterior'}).tunnelWet>mix({speed:12,tunnel:1,view:'cab'}).tunnelWet);
 assert.deepEqual(pa({route:'Red',kind:'approach',station:'Park Street',side:0}).keys,['approach:Park Street','both','parkElevator','xgreen']);
 assert.deepEqual(pa({route:'Green-B',kind:'approach',station:'Park Street',side:0}).keys,['approach:Park Street','both','parkElevatorLight','xred']);

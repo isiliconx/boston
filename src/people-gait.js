@@ -123,7 +123,7 @@ export function attachGait(visual,rig,height){
   // Keep a naturally extended support leg on flat decks. The older
   // 6–7% drop was intended for stair contact, but made slow walkers squat
   // even with both feet on the same platform tile.
-  let y=walk?(onTreads?H*.933-.022*Math.cos(cycle*a*2):H*.994-.009*Math.cos(cycle*a*2)):
+  let y=walk?(onTreads?H*.933-.022*Math.cos(cycle*a*2):H*.974-.007*Math.cos(cycle*a*2)):
    H*1.012-.004*Math.cos(phase*.37);
   const z=walk?.023+.010*Math.sin(cycle*a*2):.009;
   for(const l of limbs){

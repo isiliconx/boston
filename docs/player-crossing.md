@@ -2,6 +2,8 @@
 
 The train and platform stay in their real route frames. **E** selects and approaches a usable doorway. Walking directly into the open doorway still works. If the doors are closed, the character can use the vestibule but cannot cross the edge of a recessed stairwell. Platform free walking remains bounded by its walking spans and does not permit entry into a rail or traffic lane.
 
+Automatic turns aim a stride ahead along the path instead of snapping ninety degrees at the last waypoint. The camera turns at no more than 2.65 radians per simulated second (152°/s), with acceleration limited to 12 radians/s². Dragging takes over the view without stopping the assisted walk. These limits are in the walking controller. Free look and turning with the train itself do not use them.
+
 Door traversal uses one car-to-platform path, replayed in reverse when boarding. It samples the same car-local treads as the doorwell meshes: three on Type 7, two on the raised Type 8 entrance, and two on PCC. Low-floor Type 8/9 and heavy-rail doors keep their normal near-level path. The interior Type 8/9 eye-height transitions follow the shared lower deck, any intermediate tread, and upper landing, with a continuous view-height change.
 
 The flagged Huntington Avenue curb stops use a distinct street traversal: leave the car steps, drop to the modeled asphalt surface, cross the curbside lane, then step up to the sidewalk. The same ground stages are used when boarding. This is a controlled door action, not permission for free walking out into traffic. Scheduled incoming boarding requires enough published dwell to complete the path and commit before closure.

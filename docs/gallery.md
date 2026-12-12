@@ -58,6 +58,19 @@ A Red Line marker selected in **Timetable** mode. The vehicle count belongs to t
 
 [![Headway's interactive map of Boston with a selected Braintree-bound train](../media/09-Boston-Map.jpg)](../media/09-Boston-Map.jpg)
 
+## Film the Kendall walk-off
+
+The Platform Life development preview includes a separate reproducible camera test. This one uses the actual passenger path rather than an orbit or an exterior camera rail. A scripted **E** at four seconds walks the passenger to an available door. A short forward input carries them onto the platform. The camera then looks back at the car as the train closes up and leaves. The train never receives a wait or departure instruction from the capture. This is simulated service, with unrelated cross-traffic isolated for the sound check. It isn't video of the real station or of a live V3 vehicle.
+
+```sh
+node tools/build.mjs --qa
+node tools/doorway-film.mjs --probe
+W=1280 node tools/doorway-film.mjs --film
+python3 tools/doorway-export.py
+```
+
+Use `CHROMIUM` to point to Chromium, or set `HEADWAY_CPU=1` to use software WebGL when there is no GPU. Each stage records the simulator build hash, camera positions, door commands, PA events, crowd clearance and frame-locked audio inputs. `--probe` runs the complete 408-step movement but saves only keyframes. `--film` renders every frame separately. The exporter accepts only a complete render, checks images, motion and stream lengths, renders the game’s sound at 48 kHz stereo, and writes `qa/motion/doorway-film/Headway-Kendall-Departure.mp4`. Use the same `STAGE` environment variable for both film and export to give a fresh render its own output directory. The 24 fps film is rendered offline, not a hardware benchmark.
+
 ## Rebuild the media
 
 The game does not require the following steps. To regenerate the material for this guide, install the locked dependencies, a Playwright-compatible Chromium, FFmpeg with FFprobe, Python 3 and Poppler. The base atlas needs only Node and the installed project fonts. For the PDF set `CHROMIUM_PATH` to a Chromium executable, or use Playwright's installed Chromium.

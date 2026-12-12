@@ -75,7 +75,7 @@ Scanned PBR maps downsampled and converted to WebP from **Poly Haven**, [CC0](ht
 | `station_iron` | [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) |
 | `station_timber` | [Wood Planks](https://polyhaven.com/a/wood_planks) |
 
-The Kendall wall uses an original arrangement of four independently sourced historical photographs/map scans, excerpted in black and white to suit the platform’s enamel-panel aesthetic. The archive captions are original. This is not a replica of the station's installed artwork.
+The Kendall wall uses an original arrangement of four independently sourced historical photographs/map scans, excerpted in black and white to suit the platform’s enamel-panel aesthetic. The archive captions are original. Short interpretive texts also draw on [MIT Libraries’ 1916 move exhibit](https://libraries.mit.edu/exhibits/exhibit/the-great-stride-mit-moves-to-cambridge/) and [MassDOT’s Longfellow Bridge project history](https://www.mass.gov/info-details/massachusetts-department-of-transportation-completed-projects). This is not a replica of the station's installed artwork.
 
 | Runtime asset | Public-domain archive |
 | --- | --- |

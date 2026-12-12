@@ -436,7 +436,12 @@ export class World{
     const consist=incoming?.train||(visible?train:null);
     this.platformSigns.update({station:near?stop:null,navigation:near?this.stationNav(stop):null,eye,info:platform?platformInfo:null,time,
        mode:platformInfo?.mode,now:Date.now()/1000});
-    this.platformPeople.update({time,view:mode,eye,night,reduced:this.reduced,door:active.door,station:near?stop:null,
+    const reserved=a.active&&consist&&(a.cross?.train??a.target?.train??a.frameState?.train)===consist?
+      (a.cross?.door??(!a.target?.islandWalk?a.target?.door??a.closest?.door:null)):null;
+    const playerDoor=reserved?{consist,car:reserved.car,z:reserved.z0??reserved.z,side:reserved.side,
+      d:reserved.d,active:!!(a.cross||a.target),
+      landing:!platform&&run.docked&&run.commandOpen&&(a.cross||a.target?.alight)?reserved.landing:null}:null;
+    this.platformPeople.update({time,view:mode,eye,night,reduced:this.reduced,playerDoor,door:active.door,station:near?stop:null,
       navigation:near?this.stationNav(stop):null,consist,trainD:active.d,trainState:incoming?
         {commandOpen:active.phase==='boarding',speed:active.speed,dwell:active.remainingDwell}:run});
     const nearby=this.opposing.update(fleet,eye,night,mode,camera,{eyeD:pose.eyeD,time,speed:platform?0:run.speed,

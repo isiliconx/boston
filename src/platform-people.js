@@ -2,7 +2,7 @@ import {carryChoice} from './people-bags.js';
 import * as T from 'three';
 import {createPedestrian,pedestrianStyles,crowdRandom,hashPeople,riderLight,clothingSimilarity} from './people-rig.js';
 import {FLEET,normalizeRoute,sideDoors} from './trainSpec.js';
-import {createRiderExchange} from './boarding.js';
+import {berthDoors,createRiderExchange} from './boarding.js';
 
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -130,7 +130,11 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
    const candidate=pedestrianStyles[j];
    return friends.reduce((m,[style,distance])=>{
     const f=Math.max(0,1-distance/14.7);
-    return m+f*(style?.id===candidate.id?12:0)+f*clothingSimilarity(style,candidate)*(style===candidate?37:8);
+    const same=style?.id===candidate.id;
+    // The ponytail, shoulder silhouette and profile make Maya variants
+    // read as the same person when two of them are near the same doorway.
+    const maya=same&&candidate.id==='maya'?Math.max(0,9.7-distance)*5.3:0;
+    return m+maya+f*(same?12:0)+f*clothingSimilarity(style,candidate)*(style===candidate?37:8);
    },0);
   };
   let low=clash(n),choice=n;
@@ -150,7 +154,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
     pauseUntil:moving?state.now+rand()*1.2:Infinity,locked:false};
   place(a,state);state.people.push(a);return a;
  }
- function init(state,anchor,actual){
+ function init(state,anchor,actual,trainD,playerDoor){
   const {nav,people,rand}=state,s=nav.preferredSide, L=nav.length;
   const long=L>100, cap=q===2?long?15:10:q===1?long?11:7:long?7:5;
   const moves=Math.max(2,Math.floor(cap*.45));
@@ -171,17 +175,26 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   // come to rest. Those are real persistent people, not dwell-triggered spawns.
   let fromLead=((actual??train)?.total??stock.reduce((l,c)=>l+c.length,0))*.5;
   const facade=[];
+  const docked=actual&&Number.isFinite(trainD)&&Math.abs(trainD-state.station.d)<3.22;
+  const centerD=docked?trainD:state.station.d;
   for(const [i,car]of stock.entries()){
-   const center=state.station.d+fromLead-car.length*.5;fromLead-=car.length;
+   const center=centerD+fromLead-car.length*.5;fromLead-=car.length;
    for(const z of sideDoors(car.profile,s)){
     const d=center-z;
     if(d<nav.start+1.2||d>nav.end-1.2||Math.abs(d-anchor)>36)continue;
     facade.push({d,i,z});
    }
   }
-  facade.sort((a,b)=>Math.abs(a.d-anchor)-Math.abs(b.d-anchor));
+  // At a stopped train, people gather at its actual measured door/deck
+  // matches. The published station marker alone can be metres from a
+  // car's current open threshold.
+  const drawn=docked?berthDoors({train:actual,trainD,run,station:state.station,nav,platformPosition:passengerLocation,anchor,maxDistance:36})
+   .map(g=>({d:g.d,i:g.index,z:g.z})):null;
+  const queue=drawn?.length?drawn:facade;
+  const isPrimary=f=>playerDoor?.consist===actual&&f.i===playerDoor?.car&&Math.abs(f.z-playerDoor.z)<.55;
+  queue.sort((a,b)=>Number(isPrimary(a))-Number(isPrimary(b))||Math.abs(a.d-anchor)-Math.abs(b.d-anchor));
   const reserved=[];
-  for(const f of facade){
+  for(const f of queue){
    if(reserved.length>=(q===2?4:q===1?3:2))break;
    if(reserved.some(d=>Math.abs(d-f.d)<3.7))continue;
    const a=spawn(state,nearestAvailable(nav,f.d+(rand()-.5)*.42,s,.97+rand()*.23,people,.54),{role:'waiting'});
@@ -253,7 +266,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
     if(dist<.064){a.stepAside=null;a.pauseUntil=now+.44;}
    }else if(a.moving&&!reduced&&now>=a.pauseUntil){
     const neighbors=people.filter(u=>u!==a&&!u.locked&&u.side===a.side&&Math.abs(a.d-u.d)<9.5)
-     .map(u=>({d:u.d,x:u.x,margin:u.velocity>.15?.63:.74}));
+         .map(u=>({d:u.d,x:u.x,margin:a.actor.style?.id==='maya'&&u.actor.style?.id==='maya'?1.40:u.velocity>.15?.63:.74}));
     if(player?.side===a.side&&metric(a,player)>1.32)neighbors.push({...player,margin:1.20});
     if(!a.path.length){
      const dist=7+rand()*9.5;
@@ -299,9 +312,9 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   if(root.visible)a.actor.animate(dt,{ground,pose:a.velocity>.12?(a.reading?'carry':'walk'):a.reading&&a.actor.style?.id!=='jordan'?'phone':'idle',speed:a.velocity,
     reduced,lookYaw:yawAt,lookDown:a.reading?.17:.025+.054*Math.max(0,Math.sin(now*.31+a.phase)),
     lighting:state.lighting,quality:range<(q===2?17:q===1?12:0)?'near':'far',shortStep:!!step});
-  if(root.visible)a.actor.fadeNear?.(eye,{inner:.55,outer:1.32});
+  if(root.visible)a.actor.fadeNear?.(eye);
  }
- function update({time=0,door=0,station,view,night=0,reduced=false,eye,navigation,consist,trainD,trainState}={}){
+ function update({time=0,door=0,station,view,night=0,reduced=false,eye,navigation,consist,trainD,trainState,playerDoor}={}){
   if(disposed||!Number.isFinite(time))return;
   group.visible=activeView(view);
   const key=station&&navigation?(station.id??station.name)+'@'+Number(station.d).toFixed(2):null;
@@ -319,6 +332,14 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
    }
    state.now=time;state.last=time;state.lighting=riderLight(run.path,state.station.d,{night});
    state.player=null;
+   // A waiting passenger sees someone approaching the open gate long
+   // before the camera physically reaches the platform. Reserve the landing
+   // early enough for a turn and a real step aside, never an instant warp.
+   const exit=playerDoor?.landing;
+   if(view==='passenger'&&exit&&playerDoor.consist===consist&&playerDoor.active){
+    const side=playerDoor.side;
+    state.player={d:exit.d,x:exit.x+side*.32,side,leaving:true};
+   }
    if(view==='platform'&&eye?.isVector3){
     const loc=state.nav.sample(currAnchor.d,state.nav.preferredSide);
     if(loc?.inBounds){
@@ -330,10 +351,10 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
     }
    }
    const active=key?consist??(consist===undefined?train:null):null;
-   if(!state.initialized)init(state,currAnchor.d,active);
+   if(!state.initialized)init(state,currAnchor.d,active,trainD,playerDoor);
    const d=Number.isFinite(trainD)?trainD:active===train?run.d:null;
    const ts=trainState??(active===train?run:null);
-   exchange.update({state,consist:active,trainD:d,time,door,stateOfTrain:ts,dt,reduced,eye,view,anchor:currAnchor.d});
+   exchange.update({state,consist:active,trainD:d,time,door,stateOfTrain:ts,dt,reduced,eye,view,playerDoor,anchor:currAnchor.d});
    for(const a of state.people)move(a,state,dt,reduced,eye);
   }
   for(const [k,S]of all){

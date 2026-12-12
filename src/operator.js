@@ -79,7 +79,7 @@ export function createOperator(train,quality='medium'){
  if(!car||quality==='low'||typeof document==='undefined')return {update:idle,dispose:idle};
  const cab=cabinLayout(car,train.cab.x),parent=car.sections[0]??car.group;
  const appearance=hashPeople(car.serial+'operator')%3===1?5:1;
- const actor=createPedestrian({style:appearance,lod:'near',shadow:false,bag:false,initialPose:'sit'});
+ const actor=createPedestrian({style:appearance,lod:'near',shadow:false,bag:false,wear:false,initialPose:'sit'});
  const root=actor.root, owned=new Map();
  root.name='Simulated lead-cab operator';
  root.position.set(cab.x,cab.F,cab.z);root.rotation.y=Math.PI;

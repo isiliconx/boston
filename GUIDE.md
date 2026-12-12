@@ -66,6 +66,7 @@ In **Settings**, change the weather, set the light with the time slider, acceler
 | --- | --- |
 | `node tools/build.mjs --preview` | Isolated production-style build in `qa/preview/` |
 | `python3 tools/package.py --preview` | Package that isolated build as verified standalone, static and source ZIPs |
+| `node tools/doorway-film.mjs --probe` | After the QA build, sample the [Kendall/MIT walk-off](docs/gallery.md#film-the-kendall-walk-off) in the real game camera and check door timing and clearance |
 | `npm run build` | Writes `dist/` and `release/Headway-Boston.html` |
 | `npm run preview` | Serves a previously built static release |
 | `npm run verify` | Physics, stop timing, vehicles, audio, city, transit, bridge and platform checks |

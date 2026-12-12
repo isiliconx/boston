@@ -269,7 +269,7 @@ export class Experience{
   show('caption',activeCaption);if(activeCaption)setText('caption',cue.text);
   const prev=r.path.stops[r.next-1];
   setText('nextCaption',r.ended?'Terminus':r.docked||r.commandOpen?'At station':'Next station');
-  setText('distance',r.commandOpen?'Doors open':r.docked?'Stopped':r.remaining<0?'Overshot':formatDistance(r.remaining));
+  setText('distance',r.doorLabel||(r.docked?'Stopped':r.remaining<0?'Overshot':formatDistance(r.remaining)));
   setText('nextName',r.stop.name);
   const f=prev?clamp(1-r.remaining/Math.max(1,r.stop.d-prev.d),0,1):1;
   $('stopLine').firstElementChild.style.width=(f*100).toFixed(2)+'%';

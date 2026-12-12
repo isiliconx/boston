@@ -42,10 +42,11 @@ try{
   results.push({style,pace,planted,samples,hMin,hMax,leftSteps,rightSteps});console.log(results.at(-1));
  }
  const focus=await p.evaluate(()=>window.focusFade());
- assert.equal(focus[0].min,1);assert.ok(focus[1].min>0&&focus[1].min<1);
- assert.ok(focus[2].min<focus[1].min);assert.equal(focus[3].visible,false);
- assert.ok(focus[4].visible&&focus[4].min>.98);
- console.log('PASS personal-space visual fade',focus);
+ assert.ok(focus.every(f=>!f.depthChanges),'the near-camera effect may not change depth writes');
+ assert.ok([0,1,5].every(i=>focus[i].visible&&!focus[i].masked),'normal distances preserve the authored material');
+ assert.ok([2,3].every(i=>focus[i].visible&&focus[i].masked>0),'partial coverage at the body boundary');
+ assert.equal(focus[4].visible,false,'avoid eye/camera intersections');
+ console.log('PASS personal-space coverage',focus);
  await writeFile(dir+'walk-summary.json',JSON.stringify(results,null,2));
  await writeFile(dir+'walk-trace.json',JSON.stringify(traces));
 }finally{await browser.close();host.close();}

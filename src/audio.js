@@ -5,6 +5,7 @@ import {wiperEnvelope} from './audio-wipers.js';
 
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const step=(a,b,x)=>{const y=clamp((x-a)/(b-a)); return y*y*(3-2*y)};
+const exteriorLaunchToneDuck=[.57,.48,.44,.65,.55,.46,.36];
 const profiles={
   red:{motor:'ac',rpm:7.75,carrier:488,base:64,weight:.93,door:'crrc',road:'red-roll',hiss:1},
   orange:{motor:'ac',rpm:7.95,carrier:505,base:65,weight:.97,door:'crrc',road:'orange-roll',hiss:1},
@@ -38,6 +39,11 @@ export function railAcoustics({speed,acceleration,curve,tunnel,wet,door,route,vi
   const mechanicalLoad=clamp(a/1.16);
   const controlLoad=Number.isFinite(throttle)&&gear!=='N'?clamp(throttle):0;
   const load=Math.max(mechanicalLoad,controlLoad*.74)*(open>.02?.04:1);
+  // Nearby 1900-series drive motors are only one part of a pull-away heard from
+  // the platform. Constrain the extra undercarriage texture to slow starts;
+  // the calibrated interior, other stock and high-speed running keep their mix.
+  const exterior1900=p===profiles.red&&ext&&/^red$/i.test(route??'');
+  const launch=exterior1900?load*step(.045,.74,v)*(1-step(5.75,9.75,v)):0;
   const regen=Math.max(clamp(-a/1.34),Number.isFinite(throttle)?clamp(-throttle)*.81:0)*step(.8,7,v), running=step(.08,2.8,v);
   const nearTight=green&&/boylston/i.test(station ?? '')&&t>.5;
   const radius=Math.abs(curve)||0;
@@ -52,7 +58,7 @@ export function railAcoustics({speed,acceleration,curve,tunnel,wet,door,route,vi
   const asynchronous=p.motor==='ac';
   const stages=asynchronous?1+Math.round(step(.3,7,v)*3):1;
   return {
-    p,v,w,t,open,ext,cab,street,bridge,load,regen,brake,roll,squeal,nearTight,
+    p,v,w,t,open,ext,cab,street,bridge,load,launch,exterior1900,regen,brake,roll,squeal,nearTight,
     shaft,carrier:p.carrier*(asynchronous?[1,1,.79,1.15,.94][stages]:1)+(asynchronous?shaft*.39:0),
     pulse:p.motor==='dc'?28+v*2.5:38+v*3.9,
     driveGain:(.156*load+.131*regen+.010*running)*face*(.34+.66*step(0,2.1,v)),
@@ -414,7 +420,10 @@ export function createAudio({context=null,destination=null}={}){
         });
       }
     }
-    const layer=s.p===profiles.blue?'blue-traction':s.p===profiles.pcc?'pcc-traction':
+    const {exterior1900}=s;
+    // Real Red wheel bed + a related CRRC family underframe recording.
+    // The secondary sample is filtered running texture, not a claim of an exact 1900 recording.
+    const layer=exterior1900?'red1900-underframe':s.p===profiles.blue?'blue-traction':s.p===profiles.pcc?'pcc-traction':
       s.p===profiles.type7||s.p===profiles.type8?'green-traction':
       /^red/.test(String(lastState?.route||'').toLowerCase())&&!s.ext?'red-cabin-roll':'';
     if(recordedKey!==layer){
@@ -425,7 +434,7 @@ export function createAudio({context=null,destination=null}={}){
         retired.v.stop(c.currentTime+.49);
         retired.v.onended=()=>{retired.v.disconnect();retired.g.disconnect()};
       }
-      if(layer)sample(layer).then(b=>{
+      if(layer)sample(exterior1900?'orange-roll':layer).then(b=>{
         if(!usable()||recordedKey!==layer||recordedMotor||!b)return;
         const v=c.createBufferSource(),g=makeGain(c,graph.track);
         v.buffer=b;v.loop=true;v.connect(g);v.start(c.currentTime+.011,b.duration*.24);
@@ -434,12 +443,13 @@ export function createAudio({context=null,destination=null}={}){
     }
     if(recordedMotor){
       const inRed=layer==='red-cabin-roll';
-      const applied=inRed?(.076+s.roll*.37)*(!s.ext?(s.cab?.83:1):0):s.load*.24+s.regen*.09+s.roll*.095;
+      const applied=exterior1900?s.launch*(.40+s.roll*.17):
+        inRed?(.076+s.roll*.37)*(!s.ext?(s.cab?.83:1):0):s.load*.24+s.regen*.09+s.roll*.095;
       param(recordedMotor.g.gain,applied,t,.15);
-      param(recordedMotor.v.playbackRate,clamp((inRed?.67+s.v*.026:.66+s.v*.037)*selectedDoppler,.53,1.54),t,.13);
+      param(recordedMotor.v.playbackRate,clamp((exterior1900?.79+s.v*.034:inRed?.67+s.v*.026:.66+s.v*.037)*selectedDoppler,.53,1.54),t,.13);
     }
     if(loopA){
-      param(loopA.g.gain,s.roadGain,t,.17);
+      param(loopA.g.gain,s.roadGain*(1+1.15*s.launch),t,.17);
       const r=s.p.road==='red-roll'?14.5:10.5;
       param(loopA.s.playbackRate,clamp((.57+(s.v/r)*.38)*selectedDoppler,.46,1.58),t,.14);
     }
@@ -716,9 +726,9 @@ export function createAudio({context=null,destination=null}={}){
       graph.motorOsc.forEach(([o,g],i)=>{
         const [pitch,amp]=sched[i];
         param(o.frequency,pitch*selectedDoppler,t,i===3?.064:.089);
-        param(g.gain,s.driveGain*amp,t,.11);
+        param(g.gain,s.driveGain*amp*(1-exteriorLaunchToneDuck[i]*s.launch),t,.11);
       });
-      const levels=[s.filteredNoise,s.filteredNoise*.42,s.windGain,s.rainGain,s.bodyNoise,s.brake*.155];
+      const levels=[s.filteredNoise+s.launch*.063,s.filteredNoise*.42+s.launch*.043,s.windGain,s.rainGain,s.bodyNoise,s.brake*.155];
       graph.noiseLanes.forEach(([,eq,g],i)=>{
         param(g.gain,levels[i],t,.12);
         if(i===0)param(eq.frequency,340+s.v*20,t,.11);

@@ -189,7 +189,9 @@ test('A stale STOPPED_AT cannot open the doors, even after the tab sleeps or a s
   assert.equal(stale.liveReportAge,64);assert.equal(stale.confirmedLiveBerth,false);assert.equal(stale.commandOpen,false);
   stale.advance(.2);assert.equal(stale.commandOpen,false);
   const recent=new Run(path,frame,{...seed,updated:now-2},'ride');
+  assert.equal(recent.doorLabel,'Doors opening');
   recent.advance(1.7);assert.ok(recent.commandOpen&&recent.confirmedLiveBerth);
+  assert.equal(recent.doorLabel,'Doors open');
   t.mock.timers.setTime(EPOCH+53000);
   assert.equal(recent.liveReportAge,55);assert.ok(!recent.confirmedLiveBerth);
   recent.advance(.15);assert.ok(!recent.commandOpen);assert.equal(recent.stop.id,dorchester.id);

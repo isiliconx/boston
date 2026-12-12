@@ -2,6 +2,7 @@ import * as T from 'three';
 import {sharePoseMatrices} from './skin-budget.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {makeWornBag} from './people-bags.js';
+import {faceAccessory,fitAccessory} from './rider-wear.js';
 import {attachGait} from './people-gait.js';
 import {attachCabinArms} from './people-arms.js';
 import {peopleModels,whenPeopleReady} from './people-assets.js';
@@ -111,6 +112,7 @@ function materialFor(m,style,i){
   c.roughness=Math.max(.63,c.roughness);c.envMapIntensity=.51;
  }
  if(/hair roots|short01|ponytail|afro01/.test(n)&&style.hair)c.color.multiply(new T.Color(style.hair));
+ if(n.endsWith('afro01'))c.alphaTest=.135;
  if(/top|bottom|casualsuit|elegantsuit/.test(n))c.envMapIntensity=.60;
  c.needsUpdate=true;tuned.set(key,c);return c;
 }
@@ -159,6 +161,26 @@ function localLightMaterial(base,mode){
  };
  m.customProgramCacheKey=()=>'headway-people-diffuser-v3';
  m.needsUpdate=true;localSurfaces.set(key,m);return m;
+}
+// Never alpha-blend the shells of a rig independently. At arm's length
+// that reveals layers below the face or clothes when transparent triangles
+// sort in a different order. This screen-space mask is identical for *all*
+// the rig's submeshes, preserving normal depth testing, alpha cutouts, and
+// the original light model at every retained fragment.
+export function riderCoverageMaterial(source,coverage){
+ const m=source.clone();
+ m.onBeforeCompile=(shader,renderer)=>{
+  source.onBeforeCompile(shader,renderer);
+  shader.uniforms.riderCoverage=coverage;
+  shader.fragmentShader=shader.fragmentShader
+   .replace('#include <common>',`#include <common>
+    uniform float riderCoverage;`)
+   .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
+    float riderMask = fract(52.982 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056,.00583715))));
+    if(riderMask >= riderCoverage) discard;`);
+ };
+ m.customProgramCacheKey=()=>source.customProgramCacheKey()+'/rider-coverage-1';
+ return m;
 }
 function restBounds(model){
  model.updateMatrixWorld(true);
@@ -222,8 +244,9 @@ function headGaze(head,spine,visual){
   head.quaternion.copy(head.parent.getWorldQuaternion(chest).invert().multiply(world));
  };
 }
-export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=true,initialPose='idle'}={}){
+export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=true,initialPose='idle',wear='auto'}={}){
  const i=((style%pool.length)+pool.length)%pool.length, look=pool[i];
+ const accessory=wear==='auto'?faceAccessory(look.id,i,phase):wear;
  const carried=bag===true?(look.id==='maya'?'sling':'daypack'):bag;
  const root=new T.Group(), visual=new T.Group(), bodyScale=new T.Group();
  root.add(visual);visual.add(bodyScale);
@@ -231,7 +254,18 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
  const isBrowser=typeof document!=='undefined';
  let disposed=false, rig=null,mixer=null,head=null, pelvis=null,skinActors=[],last=0,ready=false,mode=initialPose,active=null, sat=false, bagGroup=null, baseHeight=look.height;
  let gaitSign=1,spine=null,phone=null,gaitIK=()=>{},armsIK=()=>null,focusAlpha=1,currentLight='outdoor',gripContact=null,feet=[];
- const fades=new Map();
+ const fades=new Map(),coverage={value:1};
+ function restoreMaterials(){
+  visual.traverse(o=>{
+   if(!o.userData.npcFadeBase)return;
+   o.material=o.userData.npcFadeBase;delete o.userData.npcFadeBase;
+  });
+  focusAlpha=coverage.value=1;
+ }
+ function masked(m){
+  if(!fades.has(m.uuid))fades.set(m.uuid,riderCoverageMaterial(m,coverage));
+  return fades.get(m.uuid);
+ }
  const worldAt=V();
  const actions={};
  let crossed=null,layers=null,gaze=()=>{};
@@ -272,6 +306,7 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
   poses=sharePoseMatrices(rig);
   bodyScale.add(rig);head=rig.getObjectByName('head');pelvis=rig.getObjectByName('pelvis');
   spine=rig.getObjectByName('spine_03');phone=rig.getObjectByName('Phone');
+  fitAccessory(root,head,look,accessory,which);
   // These donor briefcases have no matched grip in our seated, walking or
   // transfer poses. Their original bind location can put a floating black
   // polygon directly in the aisle. Only the phone has a verified carrying pose.
@@ -325,7 +360,8 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
   if(mode!==pose||!active)setMode(pose,reduced?0:.21);
   if(!ready)return;
   if(currentLight!==lighting){
-   currentLight=lighting;focusAlpha=1;
+   currentLight=lighting;
+   if(focusAlpha!==1)restoreMaterials();
    rig.traverse(o=>{
     if(!o.isMesh)return;
     const natural=o.userData.crowdDayMaterial??=o.userData.npcFadeBase??o.material;
@@ -375,32 +411,30 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
    side:phase%1>.5?1:-1,phase});
 
  }
- function fadeNear(eye,{inner=.48,outer=1.08}={}){
+ function fadeNear(eye){
   if(!ready||!eye?.isVector3)return;
   root.getWorldPosition(worldAt);
-  const dd=Math.hypot(worldAt.x-eye.x,worldAt.z-eye.z);
-  if(Math.abs(eye.y-worldAt.y)>2.24)return;
-  const a=clamp((dd-inner)/(outer-inner),0,1);
-  const alpha=a*a*(3-2*a);
-  if(alpha===0){root.visible=false;return;}
-  if(Math.abs(alpha-focusAlpha)<.012&&alpha!==1)return;
-  if(alpha===1&&focusAlpha===1)return;
-  focusAlpha=alpha;
-  visual.traverse(o=>{
-   if(!o.isMesh||Array.isArray(o.material))return;
-   if(alpha===1){
-    if(o.userData.npcFadeBase){o.material=o.userData.npcFadeBase;delete o.userData.npcFadeBase;}
-    return;
-   }
-   if(!o.userData.npcFadeBase)o.userData.npcFadeBase=o.material;
-   const m=o.userData.npcFadeBase;
-   let f=fades.get(m.uuid);
-   if(!f){
-    f=m.clone();f.onBeforeCompile=m.onBeforeCompile;f.customProgramCacheKey=m.customProgramCacheKey;
-    f.transparent=true;f.depthWrite=false;fades.set(m.uuid,f);
-   }
-   o.material=f;f.opacity=alpha*m.opacity;
-  });
+  let dd=Math.hypot(worldAt.x-eye.x,worldAt.z-eye.z);
+  if(Math.abs(eye.y-worldAt.y)>2.24)dd=Infinity;
+  // A seated, reading or nodding head can lie forward of the waist.
+  // Only test the joint at close range. Normal arm's-length conversations
+  // and riders in an adjacent seat remain completely opaque.
+  if(dd<1.1&&head){
+   head.getWorldPosition(worldAt);
+   const dz=Math.max(0,Math.abs(eye.y-worldAt.y)-.17);
+   dd=Math.min(dd,Math.hypot(worldAt.x-eye.x,dz,worldAt.z-eye.z));
+  }
+  if(dd>=.57){if(focusAlpha!==1)restoreMaterials();return}
+  const a=clamp((dd-.26)/.31,0,1);
+  if(a===0){root.visible=false;return}
+  if(focusAlpha===1){
+   visual.traverse(o=>{
+    if(!o.isMesh||!o.material)return;
+    o.userData.npcFadeBase=o.material;
+    o.material=Array.isArray(o.material)?o.material.map(masked):masked(o.material);
+   });
+  }
+  focusAlpha=coverage.value=a*a*(3-2*a);
  }
  function dispose(){
   if(disposed)return;disposed=true;stopListening();

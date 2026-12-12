@@ -12,7 +12,7 @@ The tour is a local simulation. To try a live interchange, start from **Live onl
 | Move | WASD or arrows | Move relative to the view. Hold Shift for a brisk pace. On a touchscreen drag the thumbstick. |
 | Look | Drag | Turn your head. Pinch or scroll to change the field of view. |
 | Sit / Stand | Y | Move into a nearby empty seat and back to a clear aisle |
-| Step off / Board train | E | Walk toward a usable doorway and cross if it's open. Walk through manually if you prefer. |
+| Step off / Board train | E | Walk toward a usable doorway and cross if it's open. Drag to look independently, or walk through manually. |
 | Face track | R | Face the train from the platform |
 | Opposite track | I | Walk across the same island at **Assembly** or **Malden Center** only |
 | Skip to approach | Button | Jump through a long **simulated** wait. There is no skip or pause on a live platform. |

@@ -146,14 +146,19 @@ function kendallArchive(b,deck,begin,end,y){
       c.fillStyle='#b9b7af';c.font='19px Arial';c.fillText(desc,26,h-32);
     },.18,{roughness:.28,clearcoat:.62,clearcoatRoughness:.21});
   });
-  const text=textureSign(480,480,(c,w,h)=>{
+  const history=[
+    ['Cambridge','1912','When the subway opened, streetcars','looped around the Kendall headhouse.','Below ground, trains linked Harvard','Square with downtown Boston.'],
+    ['Kendall Square','1903','The Bromley atlas records the blocks','and buildings of Kendall Square nine','years before the first subway trains','ran beneath Main Street.'],
+    ['The crossing','1907','From the portal at Main Street, trains','cross the Charles on a steel and granite','bridge. In 1927 it took the name of','poet Henry Wadsworth Longfellow.'],
+    ['The Institute','1916','MIT moved from Boston to Cambridge','in 1916. Nine years later, this aerial','photograph captured the Institute','beside the Charles River.']
+  ].map(([title,date,...lines])=>textureSign(480,480,(c,w,h)=>{
     c.fillStyle='#181a18';c.fillRect(0,0,w,h);
-    c.fillStyle='#e4ded1';c.font='bold 40px Arial';c.fillText('Cambridge',30,75);
+    c.fillStyle='#e4ded1';c.font='bold 40px Arial';c.fillText(title,30,75);
     c.fillStyle='#b5b4a8';c.font='22px Arial';
-    ['The Cambridge subway opened in 1912.','Its route linked Harvard Square with','downtown Boston via Kendall Square','and the bridge over the Charles.'].forEach((s,j)=>c.fillText(s,30,151+j*34,w-49));
+    lines.forEach((s,j)=>c.fillText(s,30,151+j*34,w-55));
     c.strokeStyle='#6e6b60';c.beginPath();c.moveTo(32,315);c.lineTo(w-32,315);c.stroke();
-    c.fillStyle='#ada99f';c.font='19px Arial';c.fillText('HISTORIC CAMBRIDGE ARCHIVE',31,371);
-  },.16,{roughness:.32,clearcoat:.59});
+    c.fillStyle='#ada99f';c.font='19px Arial';c.fillText(date+'    /    CAMBRIDGE, MASSACHUSETTS',31,371);
+  },.16,{roughness:.32,clearcoat:.59}));
   const yaw=-side*Math.PI/2;
   const put=(m,d,mid,w,h)=>{
     const s=b.frameAt(d).spacing??4.35;b.sign(m,board(d,s)-side*.009,y+mid,d,w,h,yaw);
@@ -161,9 +166,10 @@ function kendallArchive(b,deck,begin,end,y){
   let i=0;
   for(let d=begin+3.1;d<end-3.1;d+=7.36,i++){
     put(topSign,d-.52,2.263,1.985,.413);put(footSign,d-.52,.631,1.705,.216);
-    put(text,d-2.44,1.35,1.09,1.09);
-    put(imageCards[i%4],d-.38,1.393,1.83,1.205);
-    put(imageCards[(i+1)%4],d+1.57,1.487,1.79,1.14);
+    const n=i%4,a=[0,2,1,3][n],other=[1,3,0,2][n];
+    put(history[n],d-2.44,1.35,1.09,1.09);
+    put(imageCards[a],d-.38,1.393,1.83,1.205);
+    put(imageCards[other],d+1.57,1.487,1.79,1.14);
   }
   for(let d=begin+.42;d<end;d+=1.829){
     const s=b.frameAt(d).spacing??4.35;

@@ -221,6 +221,48 @@ export function samplePlayerCrossing(path,seconds){
 const eligible=s=>!!(s?.valid&&s.train&&s.nav&&s.door>=DOOR_OPEN&&s.speed<.08);
 const angleDiff=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 
+// Look a stride ahead along the real walk path. At corners the aim point
+// moves onto the next segment *before* the feet get there. At a gate it
+// continues through the opening, rather than snapping ninety degrees as
+// soon as the last waypoint in the aisle is removed.
+function walkAim(person,target){
+  const door=target.door,out=person.outside;
+  const across=(door.across?-door.side:door.side)*(out?-1:1);
+  let remaining=1.27,x=person.x,z=out?person.d:-person.z;
+  const start=z;
+  for(const p of target.path){
+    const tx=p.x,tz=out?p.d:-p.z;
+    const n=Math.hypot(tx-x,tz-z);
+    if(n>remaining){
+      const f=remaining/n;
+      x+=(tx-x)*f;z+=(tz-z)*f;
+      remaining=0;break;
+    }
+    x=tx;z=tz;remaining-=n;
+  }
+  x+=across*remaining;
+  return Math.atan2(person.x-x,z-start);
+}
+function easeHead(state,from,to,dt){
+  // Pointer / touch input always wins over an assisted walk, even in
+  // mid-crossing. Free movement and manual pressure crossings have no aim.
+  if(state==null||state.free)return from;
+  if(state.last!=null&&Math.abs(angleDiff(state.last,from))>.0001){
+    state.free=true;return from;
+  }
+  let v=state.velocity||0;
+  const n=Math.max(1,Math.ceil(dt*120)),h=dt/n;
+  for(let i=0;i<n;i++){
+    const delta=angleDiff(from,to);
+    const desired=clamp(6.3*delta,-2.65,2.65);
+    v+=clamp(desired-v,-12*h,12*h);
+    from+=v*h;
+  }
+  state.velocity=v;
+  state.last=from;
+  return from;
+}
+
 export class Traveler{
   constructor(){
     this.since=0;this.distance=0;this.speed=0;this.location='car';this.active=false;
@@ -307,7 +349,8 @@ export class Traveler{
     const path=this.durationFor(door,car,floor),out=this.outside;
     if(!path||path.duration+.91>this.availableTime(s))return false;
     if(out&&actual&&!door.across&&!clear(s.nav,floor,{d:door.d,x:door.edge+door.side*(BODY+.024)},door.side))return false;
-    this.target=null;this.cross={from:out?floor:car,to:out?car:floor,door,
+    const aim=actual?null:this.target?.aim;
+    this.target=null;this.cross={from:out?floor:car,to:out?car:floor,door,aim,
       train:s.train,state:s,elapsed:0,duration:path.duration,path,reverse:out,interrupt:null};
     return true;
   }
@@ -355,6 +398,8 @@ export class Traveler{
     let length=0,outcome=null,turn=pan;
     if(this.cross){
       const c=this.cross,before=c.elapsed;
+      const side=c.door.across?-c.door.side:c.door.side;
+      turn=easeHead(c.aim,turn,side*(c.reverse?1:-1)*Math.PI/2,dt);
       const open=eligible(s)&&s.train===c.train;
       if(!open&&!c.interrupt){
         const canonical=c.reverse?c.duration-c.elapsed:c.elapsed;
@@ -393,8 +438,7 @@ export class Traveler{
       }else{
         const p=t.path[0],dx=p.x-this.x,dd=this.outside?p.d-this.d:this.z-p.z;
         const q=Math.hypot(dx,dd),step=clamp(dt*1.95/Math.max(q,.001),0,1);
-        const desired=Math.atan2(-dx,dd);
-        turn+=angleDiff(turn,q>.12&&t.path.length>1?desired:(door.across?-door.side:door.side)*(this.outside?1:-1)*Math.PI/2)*(1-Math.exp(-dt*6.4));
+        turn=easeHead(t.aim??={},turn,walkAim(this,t),dt);
         length=this.move(dx*step,dd*step,false);
         if(q<.039||length+.006>=q){
           // The short anti-backstep hold prevents accidental pressure

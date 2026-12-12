@@ -118,6 +118,7 @@ export class Run{
   get docked(){return this.speed<.055&&Math.abs(this.remaining)<=this.tolerance}
   get automatic(){return this.mode==='ride'}
   get movingDoors(){return this.door>0&&this.door<1}
+  get doorLabel(){return this.commandOpen?(this.door<1?'Doors opening':'Doors open'):this.door>0?'Doors closing':''}
   get brakingDistance(){return this.speed*this.speed/(this.light?1.52:1.72)+this.speed*.66}
   get interlock(){return this.door>0||this.commandOpen}
   get liveReportAge(){
@@ -144,8 +145,8 @@ export class Run{
   get holdingBrakeNotch(){return clamp(Math.ceil(4*(.025-rollingDrag(this.speed)-this.gradeLoad())/this.brakeFull),1,4)}
   get message(){
     if(this.ended)return 'End of the line';
-    if(this.commandOpen)return (this.door<1?'Doors opening':this.terminal?'Terminus · doors open':'Doors open')+(this.automatic&&!this.live&&!this.terminal?' · '+Math.ceil(this.dwell)+' s':'');
-    if(this.door>0)return 'Doors closing';
+    if(this.commandOpen)return (this.terminal&&this.door===1?'Terminus · doors open':this.doorLabel)+(this.automatic&&!this.live&&!this.terminal?' · '+Math.ceil(this.dwell)+' s':'');
+    if(this.door>0)return this.doorLabel;
     if(this.lever===-5)return 'Emergency brake';
     if(!this.automatic){
       if(this.speed<.055&&this.lever>0&&this.lever<this.launchNotch)return 'Uphill grade · use P'+this.launchNotch;

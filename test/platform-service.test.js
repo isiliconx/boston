@@ -90,10 +90,13 @@ test('scheduled boardRun transfers the opened berth and honors the same departur
   assert.equal(event.departure,base+55);
   run.advance(event.closeAt-run.serviceTime-.15);
   assert.equal(run.commandOpen,true);
+  assert.equal(run.doorLabel,'Doors open');
   run.advance(.30);
   assert.equal(run.commandOpen,false);
+  assert.equal(run.doorLabel,'Doors closing');
   assert.equal(run.speed,0);
   run.advance(4);
+  assert.equal(run.doorLabel,'');
   assert(run.speed>0);
 });
 test('live wait cannot use the demo, skips stale or wrong-direction observations, waits for actual berth',()=>{

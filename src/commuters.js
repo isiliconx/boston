@@ -4,7 +4,7 @@ import { Batch, clamp, mix } from './trainGeo.js';
 import { bodyHalf, cabOffset } from './trainBody.js';
 import {trainStair} from './train-stairs.js';
 import { insideFloor, sideDoors } from './trainSpec.js';
-import {createBoarding,boardableStation} from './boarding.js';
+import {createBoarding,boardableStation,startRiderCirculation,walkRiderBerth} from './boarding.js';
 import {crowdRandom,createPedestrian,hashPeople,pedestrianStyles,riderLight,clothingSimilarity} from './people-rig.js';
 
 const palette=[
@@ -612,6 +612,11 @@ export function createCommuters(options={}){
  const key=hashPeople((run?.vehicle?.id??train.cars[0].serial)+'|'+run?.path?.id),rand=crowdRandom(key);
  const q=qualityValue(quality);
  let frozen=false,last=null;
+ const knownBerthSeats=new WeakMap();
+ function berthSeats(car,index){
+  if(!knownBerthSeats.has(car))knownBerthSeats.set(car,seatAnchors(car,index===0).seated);
+  return knownBerthSeats.get(car);
+ }
  function make(car,index,seat,n,phase){
   const styles=pedestrianStyles;
   const pref=(index*5+n*7+(key%styles.length))%styles.length;
@@ -654,9 +659,11 @@ export function createCommuters(options={}){
   if(stand)slots.push(stand);
   for(const inheritedRider of inherited){
    const actor=inheritedRider.actor,root=actor.root,p0=root.position;
-   const seat={x:p0.x,y:p0.y,z:p0.z,s:Math.sign(p0.x)||s,section:Number(p.articulated&&p0.z>0),angle:root.rotation.y,stance:'standing'};
+   const settled=inheritedRider.circulation?.path.end??p0;
+   const seat={x:settled.x,y:settled.y,z:settled.z,s:Math.sign(settled.x)||s,section:Number(p.articulated&&p0.z>0),angle:root.rotation.y,stance:'standing'};
    const pose=actor.style.id!=='jordan'&&rand()>.42?'phone':'idle';
-   people.push({...actor,actor,car,index,seat,phase:rand()*7,pose,claimed:false,isNew:inheritedRider.adopted===true,boardedAtD:run?.d});
+   people.push({...actor,actor,car,index,seat,phase:rand()*7,pose,claimed:false,isNew:inheritedRider.adopted===true,
+    circulation:inheritedRider.circulation,boardedAtD:run?.d});
   }
   for(const [k,x]of slots.entries())people.push(make(car,index,x,k,rand()*8.2));
  }
@@ -674,8 +681,13 @@ export function createCommuters(options={}){
    const distance=p.root.getWorldPosition(scratch).distanceTo(anchor);
    const interior=view==='passenger';
    p.root.visible=distance<max&&(view!=='cab'||distance<15)&&p.car.group.visible;
-   if(!p.root.visible)continue;
    const quality=distance<(q>1?14:q>0?8.5:4.2)&&q>0?'near':'far';
+   if(p.circulation){
+    walkRiderBerth(p,dt,{eye,animate:p.root.visible,lighting,quality,reduced:reduced||mono?.matches});
+    if(p.root.visible&&(view==='passenger'||view==='platform'))p.actor.fadeNear?.(eye);
+    continue;
+   }
+   if(!p.root.visible)continue;
    const turn=Math.sin(time*.48+p.phase)*.105+(p.pose==='sit'?Math.sin(p.phase*2.1)*.21:0);
    const nod=p.reader?.27+.043*Math.sin(time*.44+p.phase):p.pose==='sit'?.055+.061*Math.sin(p.phase*2)**2:
      p.pose==='phone'?.24:.035+.046*Math.sin(time*.91+p.phase);
@@ -683,11 +695,11 @@ export function createCommuters(options={}){
    if(g){const sec=p.car.sections?.[p.seat.section]??p.car.group;grip=sec.localToWorld(handle.set(g.x,g.y,g.z));}
    p.animate(dt,{pose:p.pose,reduced:reduced||mono?.matches,quality,cabin:true,lighting,lookYaw:turn,lookDown:nod,
     grip,lap:p.lap&&distance<21,reader:p.reader,sway:Math.sin(time*1.57+p.phase)*Math.min(.009,(run?.speed??0)*.0004)*(interior?1:.85)});
-   if(view==='passenger'||view==='platform')p.actor.fadeNear?.(eye,{inner:.43,outer:1.11});
+   if(view==='passenger'||view==='platform')p.actor.fadeNear?.(eye);
   }
  }
  function pickExit({car,index,side,z,standing=false}){
-  const pool=people.filter(p=>!p.claimed&&(!p.isNew||Number.isFinite(p.boardedAtD)&&(run.d-p.boardedAtD)>230)&&p.car===car&&p.actor.ready&&(!standing||p.pose!=='sit'))
+  const pool=people.filter(p=>!p.claimed&&!p.circulation&&(!p.isNew||Number.isFinite(p.boardedAtD)&&(run.d-p.boardedAtD)>230)&&p.car===car&&p.actor.ready&&(!standing||p.pose!=='sit'))
    .map(p=>[p,(p.pose==='sit'?4.3:0)+Math.abs(p.root.position.z-z)+(p.seat.s===side?0:3.7)]).sort((a,b)=>a[1]-b[1]);
   const best=pool[0];
   if(!best||best[1]>(best[0].pose==='sit'?6.2:5.0))return null;
@@ -700,19 +712,20 @@ export function createCommuters(options={}){
  function forget(p){
   const i=people.indexOf(p);if(i>=0)people.splice(i,1);
  }
- function adopt(rider,{car,index,side,z,x,angle,stance='standing'}){
+ function adopt(rider,{car,index,side,z,x,angle,stance='standing',circulation}){
   if(!(rider?.actor?.root??rider?.root)||!car||frozen)return false;
   const v=rider.actor??rider, old=people.find(t=>t.actor===v)||rider;
   const section=Number(car.profile.articulated&&z>0),g=car.sections?.[section]??car.group;
   g.attach(v.root);v.root.position.set(x,insideFloor(car.profile,z)+.003,z);
   v.root.rotation.set(0,angle,0);
-  const seat={s:side,x,z,y:v.root.position.y,section,angle,stance};
+  const berth=circulation?.end??v.root.position;
+  const seat={s:Math.sign(berth.x)||side,x:berth.x,z:berth.z,y:berth.y,section,angle,stance};
   const phase=old.phase??rand()*9;
   if(!people.includes(old))people.push(Object.assign(old,{...v,actor:v}));
-  Object.assign(old,{actor:v,car,index,seat,phase,pose:stance==='seated'?'sit':v.style.id!=='jordan'?'phone':'idle',claimed:false,isNew:true,boardedAtD:run?.d});
+  Object.assign(old,{actor:v,car,index,seat,phase,pose:stance==='seated'?'sit':v.style.id!=='jordan'?'phone':'idle',claimed:false,isNew:true,boardedAtD:run?.d,circulation:startRiderCirculation(circulation)});
   return true;
  }
  function returnRider(p){if(p&&people.includes(p))p.claimed=false;}
  function dispose(){if(frozen)return;frozen=true;for(const p of people)p.dispose();people.length=0;}
- return {people,update,dispose,pickExit,release,forget,adopt,returnRider};
+ return {people,update,dispose,pickExit,release,forget,adopt,returnRider,berthSeats};
 }

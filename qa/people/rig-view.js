@@ -91,13 +91,19 @@ window.walkFrame=(time,render=true)=>{
 };
 window.focusFade=()=>{
  const a=motion.actor, results=[];
- for(const dist of [1.40,1.00,.70,.40,1.30]){
+ const origin=a.root.getWorldPosition(new T.Vector3()),away=origin.clone().sub(a.bones.head.getWorldPosition(new T.Vector3()));
+ away.y=0;if(away.length()<1e-4)away.set(0,0,1);else away.normalize();
+ for(const dist of [1.40,.64,.47,.37,.20,1.30]){
   a.root.visible=true;
-  const eye=a.root.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,1.63,dist));
-  a.fadeNear(eye,{inner:.55,outer:1.32});
-  const m=[];
-  a.rig.traverse(o=>{if(o.isMesh&&o.visible)m.push(o.material.opacity);});
-  results.push({dist,visible:a.root.visible,min:Math.min(...m)});
+  const eye=origin.clone().addScaledVector(away,dist);eye.y+=1.63;
+  a.fadeNear(eye);
+  let masked=0,depthChanges=0;
+  a.rig.traverse(o=>{
+   if(!o.isMesh||!o.visible)return;
+   const source=o.userData.npcFadeBase;
+   if(source){masked++;if(o.material.depthWrite!==source.depthWrite)depthChanges++;}
+  });
+  results.push({dist,visible:a.root.visible,masked,depthChanges});
  }
  return results;
 };

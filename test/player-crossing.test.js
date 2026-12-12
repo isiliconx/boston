@@ -115,6 +115,47 @@ function justStart(f,door,board,source='own'){
   assert.ok(a.crossing(door));
   return {a,state};
 }
+test('Assisted aisle turns anticipate the sill, stay bounded at several frame rates, and yield to a drag',()=>{
+  const f=fixture('Red-3-0','red','Kendall/MIT'),state=f.state;
+  const delta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
+  let checked=0,maxRate=0,maxAccel=0;
+  for(const board of [false,true])for(const fps of [10,24,60,144])for(const offset of [-1.1,0,1.1]){
+    const door=f.doors.find(q=>q.car===1&&Math.abs(q.z)<4);
+    assert.ok(door);
+    const a=new Traveler();
+    a.stand(state.train,door.car,0,door.z+offset);
+    if(board){
+      a.accept({kind:'alight',door,state});
+      const at=state.nav.clamp(door.d+offset,door.landing.x+door.side*.28,{side:door.side,radius:BODY});
+      assert.ok(at);Object.assign(a,at);
+    }
+    a.sync(state);
+    assert.equal(a.interact(),'crossing');
+    let pan=0,prev=0,complete=null;
+    for(let k=0;k<6*fps;k++){
+      const r=a.go(1/fps,{pan}),v=delta(pan,r.pan)*fps;
+      maxRate=Math.max(maxRate,Math.abs(v));
+      maxAccel=Math.max(maxAccel,Math.abs(v-prev)*fps);
+      pan=r.pan;prev=v;
+      if(r.outcome){complete=r.outcome;break}
+    }
+    assert.equal(complete?.kind,board?'board':'alight');
+    const wanted=(board?1:-1)*door.side*Math.PI/2;
+    assert.ok(Math.abs(delta(pan,wanted))<.11,'finish facing through the opening');
+    checked++;
+  }
+  assert.ok(maxRate<2.651&&maxAccel<12.1);
+  console.log('assisted walks',checked,'peak yaw °/s',Math.round(maxRate*180/Math.PI));
+  const a=new Traveler();
+  a.stand(state.train,0,0,0); a.sync(state); a.interact();
+  let pan=a.go(.05,{pan:0}).pan+.37;
+  for(let k=0;k<90;k++){
+    const r=a.go(1/30,{pan});
+    assert.equal(r.pan,pan,'drag relinquishes camera assistance until the next E');
+    if(r.outcome){assert.equal(r.outcome.kind,'alight');return}
+  }
+  assert.fail('drag should not stop walking');
+});
 test('Closed stairwells are bounded. E and walking pressure still start open-gate travel',()=>{
   for(const [id,key,name]of [['Green-C-832-1','type7','Coolidge Corner'],['Mattapan-_-0','pcc','Cedar Grove']]){
     const f=fixture(id,key,name),door=f.doors.find(d=>d.car===0&&d.stair);
