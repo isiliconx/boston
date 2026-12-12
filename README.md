@@ -1,6 +1,6 @@
-[![Headway · Boston rail simulator. A Red Line train crosses the Charles River on the Longfellow Bridge between Kendall/MIT and Charles/MGH.](media/cover.jpg)](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4)
+[![Headway · Boston rail simulator. A Red Line train crosses the Charles River on the Longfellow Bridge between Kendall/MIT and Charles/MGH.](media/cover.jpg)](https://isiliconx.github.io/boston/)
 
-**[Download and play · 17 MB](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip)** &nbsp; / &nbsp; [Watch with sound · 19 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4) &nbsp; / &nbsp; [Controls](GUIDE.md#controls) &nbsp; / &nbsp; [Print the atlas](media/atlas.pdf) &nbsp; / &nbsp; [Gallery](docs/gallery.md)
+**[Play in your browser](https://isiliconx.github.io/boston/)** &nbsp; / &nbsp; [Offline ZIP · 17 MB](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) &nbsp; / &nbsp; [Watch with sound · 19 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4) &nbsp; / &nbsp; [Controls](GUIDE.md#controls) &nbsp; / &nbsp; [Print the atlas](media/atlas.pdf) &nbsp; / &nbsp; [Gallery](docs/gallery.md)
 
 # Headway · Boston
 
@@ -17,7 +17,7 @@ Pick a train on the map. Take a window seat, step into the cab, or watch from th
 
 ## Your first stop
 
-Unzip **Headway-Play.zip**, then open **Headway-Boston.html** in a browser with WebGL 2 and hardware acceleration. No install or API key. The trains run offline. Connect to the internet for MBTA reports, service alerts and optional Boston weather.
+[Open Headway](https://isiliconx.github.io/boston/) in a browser with WebGL 2 and hardware acceleration. No install or API key. For offline play, unzip **Headway-Play.zip** and open **Headway-Boston.html**. MBTA reports, service alerts and optional Boston weather need an internet connection.
 
 **For the view**, choose **Scenic rides → Across the Charles**. Drag to orbit the train, then press **1** for the cab. Change the weather to rain and watch the bridge towers pass the windshield.
 

@@ -1,8 +1,12 @@
 # Hosting Headway
 
+**[Open the public game on GitHub Pages](https://isiliconx.github.io/boston/)**
+
+This repository publishes the root of the [gh-pages branch](https://github.com/isiliconx/boston/tree/gh-pages). It contains the eight files from the tested build plus a .nojekyll marker. Changes to main do not replace the public game until a new build is promoted to gh-pages. This keeps experiments separate from the playable version.
+
 The web build is static. A deployment needs **eight files**: the [index](../dist/index.html), one script and six binary packs. No server process, secret, or database is required. The source archive, QA tools, footage and offline player do not belong in the site's public document root.
 
-## Build from a branch
+## Build from a branch on another host
 
 | Setting | Value |
 | :--- | :--- |
@@ -31,4 +35,4 @@ For a quick preview without rebuilding, extract [Headway-Static.zip](https://git
 3. Try a passenger and cab view with sound enabled. Return to the map and test a second route. Hardware acceleration and WebGL 2 matter far more for 3D frame rate than the choice of web host.
 4. Deploy the full folder together and revalidate filenames on updates. The asset names do not have content hashes. Avoid marking them permanently immutable across builds.
 
-These are deployment instructions. The repository does not activate a hosting provider, create a domain, or upload user settings.
+The live game uses the default GitHub Pages address. No additional hosting account or custom domain is needed.
