@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {knitMaterial} from './rider-knit.js';
+import {riderEyes,riderFocus} from './rider-gaze.js';
 import {sharePoseMatrices} from './skin-budget.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {tailorMaterial} from './rider-weave.js';
@@ -105,6 +107,7 @@ function materialFor(m,style,i){
  let c=m.clone();const n=(m.name||'').toLowerCase();
  if(style.id==='maya'&&!c.map&&/satin full-length|tailored trousers/.test(n))c.map=mayaFabricAtlas(m.name);
  if(n.includes('original tailored'))tailorMaterial(c,style);
+ if(n.includes('original top')&&style.id==='sam')knitMaterial(c,i);
  if((n.includes('original top')||n.includes('satin full-length'))&&style.top)c.color.setHex(style.top);
  if(n.includes('satin full-length')){
   if(c.map){c.map=textileMap(c.map,style.textile);c.color.multiplyScalar(style.textile?1.39:1.08);}
@@ -118,11 +121,29 @@ function materialFor(m,style,i){
  }
  if(/hair roots|short01|ponytail|afro01/.test(n)&&style.hair)c.color.multiply(new T.Color(style.hair));
  if(n.endsWith('afro01'))c.alphaTest=.135;
+ if(style.id==='jordan'&&/hair roots|afro01/.test(n)){
+  c.color.multiplyScalar(.72);c.roughness=.975;c.envMapIntensity=.36;c.specularIntensity=.037;
+  c.onBeforeCompile=shader=>{
+   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+   diffuseColor.rgb = vec3(.0136,.0092,.0077)+min(diffuseColor.rgb,vec3(.017))*.46;`)
+   .replace('#include <opaque_fragment>',`
+    float tuft = smoothstep(.25,1.,max(0.,dot(normal,normalize(vViewPosition))));
+    outgoingLight = mix(outgoingLight, vec3(.013,.009,.007)*(.88+.24*tuft),.61);
+    #include <opaque_fragment>`);
+  };c.customProgramCacheKey=()=>'curl-bounce-1';
+ }
+ if(n.includes('.eyebrow')||n.includes('.eyelashes')){
+  // These two single-sheet hair cards encode individual hair coverage in
+  // alpha. A binary cut erased eyebrows and fused eyelashes at a distance.
+  c.transparent=true;c.depthWrite=false;c.forceSinglePass=true;
+  c.alphaTest=.046;c.opacity=n.includes('.eyebrow')?.91:.735;c.roughness=.91;
+ }
+ if(n.endsWith('.low-poly'))riderEyes(c,i);
  if(/top|bottom|casualsuit|elegantsuit/.test(n))c.envMapIntensity=.60;
  c.needsUpdate=true;tuned.set(key,c);return c;
 }
-// The platform and carriage illumination only applies to people. The outdoor
-// materials retain the normal scene daylight and reflection response.
+// Fill for the platform and carriage only applies to people. Under daylight
+// give skin a small reflected fill and leave clothing on the regular shader.
 function localLightMaterial(base,mode){
  const key=base.uuid+'/'+mode;
  if(localSurfaces.has(key))return localSurfaces.get(key);
@@ -134,9 +155,9 @@ function localLightMaterial(base,mode){
  const cabin=mode.startsWith('cabin'), confined=mode==='cabin-tunnel'||mode==='platform-tunnel';
  const cool=mode==='platform-tunnel';
  const gain=skin?.35:hair?.23:shoes?.21:cloth?.29:0;
- const highlight=skin?.019:hair?.061:shoes?.022:.028;
+ const highlight=skin?.019:hair?(n.includes('jordan')?.009:.041):shoes?.022:.028;
  const softness=hair?3.8:skin?5.1:7.0;
- const amplitude=confined?1:mode==='platform-night'?.54:cabin?.31:.20;
+ const amplitude=confined?1:mode==='platform-night'?.61:cabin?.39:skin?.28:.20;
  const lightGain={value:new T.Vector3(gain*amplitude,highlight*amplitude,softness)};
  const lightTint={value:new T.Vector3(1,cool?1.018:.945,cool?1.045:.864)};
  m.envMapIntensity=Math.max(m.envMapIntensity??.5,skin?.64:hair?.78:shoes?.71:.77);
@@ -259,7 +280,7 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
  root.name='Rider · '+look.name;
  const isBrowser=typeof document!=='undefined';
  let disposed=false, rig=null,mixer=null,head=null, pelvis=null,skinActors=[],last=0,ready=false,mode=initialPose,active=null, sat=false, bagGroup=null, baseHeight=look.height;
- let gaitSign=1,spine=null,phone=null,gaitIK=()=>{},armsIK=()=>null,focusAlpha=1,currentLight='outdoor',gripContact=null,feet=[];
+ let gaitSign=1,spine=null,phone=null,gaitIK=()=>{},armsIK=()=>null,focusAlpha=1,currentLight=null,gripContact=null,feet=[];
  const fades=new Map(),coverage={value:1};
  function restoreMaterials(){
   visual.traverse(o=>{
@@ -274,7 +295,7 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
  }
  const worldAt=V();
  const actions={};
- let crossed=null,layers=null,gaze=()=>{};
+ let crossed=null,layers=null,gaze=()=>{},focus=()=>{};
  let poses=new Set();
  function releasePalettes(){for(const s of poses)s.dispose();poses.clear()}
  const shadowGeo=shadow&&isBrowser?new T.PlaneGeometry(.85,.75):null;
@@ -296,7 +317,7 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
   if(!p || rig?.userData.model===p)return;
   const fallbackMode=mode;
   if(rig){releasePalettes();mixer?.stopAllAction();mixer?.uncacheRoot(rig);bodyScale.remove(rig);}
-  for(const m of fades.values())m.dispose();fades.clear();focusAlpha=1;currentLight='outdoor';
+  for(const m of fades.values())m.dispose();fades.clear();focusAlpha=1;currentLight=null;
   rig=clone(p.scene);rig.userData.model=p;rig.rotation.y=p.facing==='-Z'?Math.PI:0;
   gaitSign=p.facing==='-Z'?-1:1;
   const f=modelFit(p.id+'/'+p.lod,p.scene);
@@ -325,6 +346,7 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
   bagGroup=makeWornBag(visual,spine,rig,look,carried);
   gaitIK=attachGait(visual,rig,look.height);
   layers=poseLayers(rig);gaze=headGaze(head,spine??pelvis,visual);
+  focus=riderFocus(rig,phase+.271*i);
   armsIK=attachCabinArms(rig,visual);feet=['l','r'].map(s=>rig.getObjectByName('foot_'+s));
   mixer=new T.AnimationMixer(rig);
   for(const k of Object.keys(actions))delete actions[k];
@@ -371,7 +393,7 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
    rig.traverse(o=>{
     if(!o.isMesh)return;
     const natural=o.userData.crowdDayMaterial??=o.userData.npcFadeBase??o.material;
-    const surface=m=>lighting==='outdoor'?m:localLightMaterial(m,lighting);
+    const surface=m=>lighting==='outdoor'&&!m.name.toLowerCase().endsWith('.body')?m:localLightMaterial(m,lighting);
     o.material=Array.isArray(natural)?natural.map(surface):surface(natural);
     delete o.userData.npcFadeBase;
    });
@@ -412,6 +434,7 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
    }
   }
   const f=reduced?0:Math.sin(last*.79+phase)*.036;
+  focus(last,reduced,reader||pose==='phone'||pose==='carry',lookDown,lookYaw);
   gaze({yaw:lookYaw+f,pitch:lookDown+(reduced?0:.024*Math.sin(last*.52+phase)),seated:sat});
   bagGroup?.update({seated:sat,floor:pose==='sit'&&cabin&&bagGroup.kind!=='sling'&&phase%3.1<.79,
    side:phase%1>.5?1:-1,phase});

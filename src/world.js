@@ -1,3 +1,4 @@
+import {drawingSize} from './drawing-size.js';
 import {PeopleFrustum} from './skin-budget.js';
 import {WindowReflection} from './rail-glass.js';
 import {createPlatformSigns} from './platform-signs.js';
@@ -169,11 +170,12 @@ export class World{
     this.windowSide=0;
     this.resize();
   }
-  resize(){
-    const canvas=this.canvas,quality=this.quality;
-    const pixelRatio=Math.min(devicePixelRatio,quality==='high'?1.85:quality==='low'?1:1.36)*this.resolution;
-    const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
-    const r=Math.min(pixelRatio,Math.sqrt((quality==='high'?3300000:quality==='low'?790000:1900000)/(w*h)));
+  frameSize(shutter=false){
+    const c=this.canvas;
+    return drawingSize(c.clientWidth,c.clientHeight,devicePixelRatio,this.quality,this.resolution,shutter);
+  }
+  resize(shutter=false){
+    const {w,h,r}=this.frameSize(shutter);
     this.renderer.setPixelRatio(r);this.renderer.setSize(w,h,false);
     this.camera.aspect=w/h;this.camera.updateProjectionMatrix();
   }

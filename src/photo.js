@@ -5,7 +5,7 @@ import {$,show,setText,toast} from './common.js';
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 
 export class Viewfinder {
- constructor(game){this.g=game;this.lens=null;this.pending=false;this.busy=false}
+ constructor(game){this.g=game;this.lens=null;this.pending=false;this.busy=false;this.restore=false}
  toggle(){
   const {g}=this,w=g.world;
   if(this.lens){this.close();return}
@@ -17,6 +17,7 @@ export class Viewfinder {
   this.events=new AbortController();
   const {signal}=this.events,c=w.canvas;
   document.addEventListener('pointerdown',()=>{this.tabbed=false},{signal,capture:true});
+  window.addEventListener('resize',()=>this.changed(),{signal});
   let start=null;
   c.addEventListener('pointerdown',e=>{
    start=e.isPrimary&&e.button===0?{x:e.clientX,y:e.clientY,id:e.pointerId}:null;
@@ -33,6 +34,7 @@ export class Viewfinder {
   g.renderStatic();this.changed();
  }
  close(reset=false){
+  if(reset)this.restore=false;
   if(!this.lens)return;
   const {g}=this;
   this.events.abort();this.events=null;
@@ -51,6 +53,8 @@ export class Viewfinder {
   setText('photoEV',(l.ev>0?'+':'')+l.ev.toFixed(1)+' EV');
   $('darker').disabled=l.ev<=-1.5;$('lighter').disabled=l.ev>=1.5;
   $('shutter').disabled=this.busy||this.pending;
+  const output=g.world.frameSize(true);
+  $('shutter').title='Save PNG · '+output.width+' × '+output.height+' (Enter)';
   $('meter').style.left=l.x*100+'%';$('meter').style.top=(1-l.y)*100+'%';
   show('meter',!!l.depth);
   setText('lensNote',(depth?'Tap to focus · ':'')+'Drag to look · '+(g.paused?'Paused':g.journey.live?'Live service continues':g.run.automatic?'Train keeps moving':'Driving · controls still active'));
@@ -67,6 +71,22 @@ export class Viewfinder {
    this.changed();
   }else return false;
   return true;
+ }
+ // The shutter draws one frame at full detail, not an enlargement of
+ // a reduced preview. Restore just before the next draw: resizing directly
+ // after toBlob clears the canvas before the browser can present the photo.
+ beforeDraw(){
+  const {g}=this,w=g.world;
+  if(this.pending){
+   const target=w.frameSize(true);
+   if(w.canvas.width!==target.width||w.canvas.height!==target.height){
+    w.resize(true);this.restore=true;
+   }
+   if(this.restore)g.dirty=true;
+   return true;
+  }
+  if(!this.restore)return false;
+  this.restore=false;w.resize();return true;
  }
  // Call synchronously after renderer.render. WebGL discards its default
  // buffer after presentation; a later screen read can otherwise save black.

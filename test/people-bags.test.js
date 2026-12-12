@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Bone,Group} from 'three';
-import {carryChoice,makeWornBag} from '../src/people-bags.js';
+import {carryChoice,makeWornBag,bagHarness} from '../src/people-bags.js';
 
 test('nearby riders do not form a row of identical bags',()=>{
  assert.equal(carryChoice(.12),'daypack');
@@ -35,5 +35,27 @@ test('worn bags use one mesh, carry straps forward, and swap to a strapless stow
   bag.update();
   assert.equal(bag.mesh.geometry,wear);
   assert.equal(makeWornBag(visual,spine,rig,style,kind).mesh.geometry,wear);
+ }
+});
+
+
+test('the shoulder band clears the measured crests and returns around the lower ribs',()=>{
+ // Surface readings in normalized chest space, sampled from the actual
+ // Copper sweatshirt and Camel jacket assets (near and far).
+ for(const [id,crest] of [['sam',.322],['harper',.301]]){
+  for(const [kind,count] of [['daypack',2],['campus',2],['sling',1]]){
+   const paths=bagHarness(kind,id);assert.equal(paths.length,count);
+   for(const points of paths){
+    const cap=points.find(p=>Math.abs(p[2]-.006)<1e-5&&p[1]>.25);assert.ok(cap);
+    assert.ok(cap[1]>=crest+.010&&cap[1]<=crest+.027);
+    const tail=points.slice(-4);
+    assert.ok(tail.some(([x,y,z])=>Math.abs(x)>.16&&y<-.085&&z>0));
+    assert.ok(tail.at(-1)[2]<-.048);
+    for(let i=1;i<tail.length;i++){
+     const [a,b]=[tail[i-1],tail[i]];
+     assert.ok(Math.hypot(...b.map((v,k)=>v-a[k]))<.114,'the return must be continuous around the waist');
+    }
+   }
+  }
  }
 });

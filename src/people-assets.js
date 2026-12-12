@@ -1,3 +1,5 @@
+import {fitShoulders} from './rider-knit.js';
+import {fitRiderGaze} from './rider-gaze.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 
@@ -40,6 +42,8 @@ export async function preparePeople(buffer){
    const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
    const buffer=e.data.buffer.slice(e.data.byteOffset,e.data.byteOffset+e.data.byteLength);
    const gltf=await loader.parseAsync(buffer,'');
+   if(e.lod==='near')fitRiderGaze(gltf.scene,e.id);
+   if(e.lod==='near')fitShoulders(gltf.scene,e.id);
    gltf.scene.traverse(o=>{
     if(!o.isMesh)return;
     o.frustumCulled=false;

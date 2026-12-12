@@ -10,15 +10,34 @@ const skins={
  campus:{color:0x7a634b,web:0x695c4d,pocket:0x665448,seam:0x9c896d},
  sling:{color:0x50636d,web:0x576473,pocket:0x384b53,seam:0x84919a},
 };
-// Depths sampled against the four existing garment meshes at the strap
-// centerline, in the same normalized chest coordinate system. They keep
-// webbing against the cloth (not buried in a lapel or hovering off the body).
+// Normalized garment contacts measured against the existing near/far
+// meshes: the shoulder crest runs nearly 6 cm above the old flat strap
+// bridge, and each chest panel needs a different path around the ribs.
 const profile={
- maya:{pack:[.060,.134,.164,.136,.057],sling:[.159,.173,.168,.151,.070]},
- sam:{pack:[.096,.107,.155,.149,.093],sling:[.166,.188,.181,.173,.089]},
- harper:{pack:[.086,.105,.149,.174,.119],sling:[.142,.184,.190,.173,.125]},
- jordan:{pack:[.097,.102,.149,.153,.125],sling:[.158,.183,.194,.177,.122]},
+ maya:{shoulder:[.266,.312,.292,.249],front:[.064,.128,.161,.153,.143,.133],sling:[.158,.176,.166,.150,.074]},
+ sam:{shoulder:[.244,.333,.324,.277],front:[.088,.126,.154,.162,.161,.151],sling:[.169,.188,.184,.174,.092]},
+ harper:{shoulder:[.274,.319,.307,.257],front:[.071,.114,.144,.165,.152,.142],sling:[.143,.185,.190,.174,.126]},
+ jordan:{shoulder:[.269,.333,.324,.271],front:[.095,.123,.151,.156,.150,.142],sling:[.159,.184,.194,.178,.125]},
 };
+export function bagHarness(kind,id){
+ const fit=profile[id]??profile.sam,{shoulder:s,front:f,sling:g}=fit;
+ // One unbroken padded crown, from the upper bag seam and back of the
+ // shoulder to the inside of the upper arm. Only the final return
+ // disappears under the arm as real webbing would.
+ const crown=[[.112,s[0],-.068],[.119,s[1],.006],[.119,s[2],.051],[.117,s[3],.083]];
+ if(kind==='sling')return [[
+  [-.244,-.121,-.053],[-.146,-.052,-.117],[.015,.066,-.133],[.104,.190,-.098],...crown,
+  [.114,.199,.108],[.102,.148,g[0]],[.052,.088,g[1]],[.006,.041,g[2]],[-.085,-.019,g[3]],
+  [-.146,-.046,g[4]],[-.179,-.087,.095],[-.218,-.117,.050],[-.244,-.129,-.010],[-.244,-.121,-.053]
+ ]];
+ const one=[
+  [.094,.132,-.168],[.108,.196,-.118],...crown,
+  [.118,.223,f[0]+.025],[.119,.174,f[1]],[.120,.127,f[2]],[.121,.087,f[3]],
+  [.122,.031,f[4]],[.131,-.050,f[5]],[.155,-.102,.124],[.180,-.139,.079],
+  [.178,-.158,-.009],[.150,-.165,-.075],[.111,-.155,-.142],
+ ];
+ return [-1,1].map(k=>one.map(([x,y,z])=>[k*x,y,z]));
+}
 const matte=new T.MeshStandardMaterial({name:'Rider · canvas, nylon and webbing',roughness:.89,metalness:.025,vertexColors:true});
 
 // One visible mesh per carrier. Body, trim, seam and straps are original
@@ -58,14 +77,16 @@ function piping(meshes,c,points,r=.004){
  add(meshes,new T.TubeGeometry(curve,Math.max(8,points.length*2),r,5,false),c);
 }
 function web(meshes,c,points,width){
- const curve=new T.CatmullRomCurve3(points.map(p=>V(...p))),N=18,data=[],ids=[];
+ const curve=new T.CatmullRomCurve3(points.map(p=>V(...p))),N=23,data=[],ids=[];
  for(let i=0;i<=N;i++){
   const t=i/N,a=curve.getPoint(t),u=curve.getTangent(t);
   const w=V(.97,-.19,0).addScaledVector(u,-u.dot(V(.97,-.19,0))).normalize();
-  let v=V().crossVectors(u,w).normalize();
-  const half=width*.5*(.82+.18*Math.sin(Math.PI*t));
+  const v=V().crossVectors(u,w).normalize();
+  const pad=clamp((a.y-.174)/.101,0,1)*clamp((.154-a.z)/.071,0,1);
+  const half=width*.5*(.79+.18*Math.sin(Math.PI*t)+.23*pad);
+  const edge=.0021+.0039*pad;
   for(const j of [-1,1])for(const k of [-1,1]){
-   const b=a.clone().addScaledVector(w,half*j).addScaledVector(v,k*.0026);data.push(...b.toArray());
+   const b=a.clone().addScaledVector(w,half*j).addScaledVector(v,k*edge);data.push(...b.toArray());
   }
   if(i)for(const [j,k]of [[0,2],[2,3],[3,1],[1,0]]){
    const p=(i-1)*4,q=i*4;ids.push(p+j,p+k,q+j,p+k,q+k,q+j);
@@ -83,11 +104,8 @@ function mount(kind,style){
   shell(body,tone,[[-.267,.056,.018,-.030,-.179],[-.245,.097,.047,-.054,-.184],[-.094,.112,.056,-.065,-.188],[-.050,.098,.043,-.063,-.182],[-.027,.065,.024,-.059,-.176]]);
   soft(body,pocket,-.185,-.158,-.116,.175,.134,.025,.022,.08);
   piping(body,seam,[[-.268,-.105,-.133],[-.186,-.095,-.137],[-.098,-.109,-.126]],.0024);
-  const f=fit.sling;
-  web(straps,webColor,[[-.265,-.120,-.054],[-.155,-.055,-.116],[.020,.055,-.129],[.107,.190,-.092],[.112,.257,-.032],
-   [.112,.260,.042],[.110,.238,.091],[.102,.148,f[0]],[.052,.088,f[1]],[.006,.041,f[2]],
-   [-.085,-.019,f[3]],[-.146,-.046,f[4]],[-.214,-.112,.022]],.032);
-  soft(straps,seam,.032,.068,f[1]+.007,.028,.013,.006,.003,-.85);
+  web(straps,webColor,bagHarness(kind,style.id)[0],.033);
+  soft(straps,seam,.048,.081,fit.sling[1]+.005,.027,.011,.006,.003,-.85);
  }else{
   const tall=kind==='daypack',w=tall?.151:.141,h=tall?.205:.175;
   shell(body,tone,[[-h,.089,.020,-.155],[-h+.023,.121,.048,-.172],[-h+.065,w,.071,-.178],
@@ -97,14 +115,8 @@ function mount(kind,style){
   piping(body,seam,[[-w*.73,-.058,-.272],[-w*.38,-.043,-.278],[w*.43,-.046,-.277],[w*.72,-.066,-.269]],.0021);
   piping(body,webColor,[[-.041,h-.010,-.145],[-.030,h+.032,-.152],[.028,h+.034,-.153],[.041,h-.009,-.148]],.007);
   soft(body,0xc0ab8b,.048,-.050,-.279,.011,.021,.005,.002,.24);
-  for(const k of [-1,1]){
-   const f=fit.pack;
-   web(straps,webColor,[[k*.096,.129,-.166],[k*.109,.188,-.114],[k*.121,.254,-.065],
-     [k*.122,.255,.025],[k*.122,.244,f[0]],[k*.121,.184,f[1]],[k*.124,.126,f[2]],
-     [k*.129,.075,f[3]],[k*.146,-.027,f[4]],[k*.156,-.104,.046],
-     [k*.146,-.145,-.037],[k*.109,-.155,-.141]],.038);
-   soft(straps,seam,k*.128,.087,f[3]+.009,.036,.012,.008,.003,k*.08);
-  }
+  for(const points of bagHarness(kind,style.id))web(straps,webColor,points,.036);
+  for(const k of [-1,1])soft(straps,seam,k*.121,.087,fit.front[3]+.005,.036,.011,.007,.003,k*.08);
  }
  const visible=mergeGeometries([...body,...straps]),stowed=mergeGeometries(body);
  for(const g of [...body,...straps])g.dispose();

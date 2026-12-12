@@ -317,9 +317,10 @@ export class Experience{
   }
   this.dirty=false;
   const env=this.params();
+  const cameraFrame=this.photo.beforeDraw();
   w.render(env);this.photo.frame();this.audioTick();this.updateHUD();
   if(!this.summaryShown&&this.run.ended&&!this.journey.outside&&!this.journey.running){this.summaryShown=true;this.summary()}
-  if(!this.paused&&ts-this.lastResize>4300&&this.settings.quality!=='high'){
+  if(!cameraFrame&&!this.paused&&ts-this.lastResize>4300&&this.settings.quality!=='high'){
    this.monitorFrames.push(raw);
    if(this.monitorFrames.length>=39){
     const median=this.monitorFrames.sort((a,b)=>a-b)[19];this.monitorFrames=[];

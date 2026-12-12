@@ -28,7 +28,8 @@ try{
   traffic.jump(16*3600+28*60);
   await g.start({id:'qa-Red-3-0',label:'QA',manual:true,fleet:'red',route:path.route,pathId:path.id,d:stop.d,stationId:stop.parentId,stopId:stop.id,status:'STOPPED_AT',speed:0},'ride');
   if(!g.active)throw Error(document.querySelector('#modal')?.textContent||'No active game');
-  g.world.resolution=1;g.world.resize();
+  // Reproduce the lower preview resolution used by the adaptive renderer.
+  g.world.resolution=.61;g.world.resize();
   g.journey.advance(1.91);g.world.zoom=.82;g.world.pan=-.23;
  },quality);
  const tap=selector=>mobile?page.locator(selector).tap():page.locator(selector).click();
@@ -46,7 +47,8 @@ try{
   if(!(g.run.clock>dt))throw Error('The game no longer advances');
   g.freeze(true);
   const tools=document.querySelector('#photoTools').getBoundingClientRect();
-  return {left:tools.left,right:tools.right,top:tools.top,bottom:tools.bottom,quality:g.world.quality,depth:!!g.world.optics};
+  return {left:tools.left,right:tools.right,top:tools.top,bottom:tools.bottom,quality:g.world.quality,depth:!!g.world.optics,
+   preview:[g.world.canvas.width,g.world.canvas.height],target:g.world.frameSize(true)};
  });
  assert.ok(state.left>=0&&state.right<=size.width&&state.bottom<=size.height);
  console.log('controls',state);
@@ -65,7 +67,16 @@ try{
   const file=output+name+'.png';
   await download.saveAs(file);
   const bytes=readFileSync(file);
-  assert.equal(bytes.readUInt32BE(16),size.width);assert.equal(bytes.readUInt32BE(20),size.height);
+  assert.equal(bytes.readUInt32BE(16),state.target.width);assert.equal(bytes.readUInt32BE(20),state.target.height);
+  assert.ok(state.target.width>state.preview[0]&&state.target.height>state.preview[1]);
+  const restored=await page.evaluate(()=>{
+   const {game:g}=window.__railTest;
+   if(g.world.canvas.width!==g.world.frameSize(true).width)throw Error('Shutter did not render a full frame');
+   const t=g.run.clock;window.rafStep(performance.now());
+   if(g.run.clock!==t||g.photo.restore)throw Error('Paused shutter disturbed the simulation or left an outstanding resize');
+   return [g.world.canvas.width,g.world.canvas.height];
+  });
+  assert.deepEqual(restored,state.preview);
   const result=await page.evaluate(async src=>{
    const f=await createImageBitmap(new Blob([Uint8Array.from(atob(src),c=>c.charCodeAt(0))],{type:'image/png'}));
    const c=document.createElement('canvas');c.width=f.width;c.height=f.height;
@@ -100,6 +111,14 @@ try{
  if(await page.locator('#unhide').isVisible())await tap('#unhide');
  assert.equal(await page.locator('#hud').isVisible(),true);
  await page.keyboard.press('o');assert.equal(await page.locator('#viewfinder').isVisible(),true);
+ const firstSize=await page.locator('#shutter').getAttribute('title');
+ await page.setViewportSize({width:size.width+23,height:size.height+15});
+ await page.waitForFunction(old=>{
+  const g=window.__railTest.game;
+  const next=document.querySelector('#shutter').title;
+  const {width,height}=g.world.frameSize(true);
+  return old!==next&&next.includes(width+' × '+height);
+ },firstSize);
  await page.keyboard.press('o');assert.equal(await page.locator('#hud').isVisible(),true);
  assert.deepEqual(errors,[]);
  console.log('PASS');

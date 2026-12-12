@@ -20,7 +20,7 @@ const {outputFiles:[bundle]}=await build({stdin:{resolveDir:process.cwd(),conten
   const square=new T.Mesh(new T.PlaneGeometry(2,2));
   scene.add(square);
   const gl=renderer.getContext(),pixels=new Uint8Array(W*W*4);
-  const swatches=[[80,190],[137,451],[238,46],[245,83],[381,260],[550,494],[565,570]];
+  const swatches=[[80,190],[137,451],[238,46],[245,83],[381,260],[550,494],[565,570],[288,96]];
   const read=(m)=>{
    square.material=m;
    renderer.render(scene,camera);
@@ -85,7 +85,7 @@ try{
   const {i,quality,lighting,samples,untouched}=row;
   assert.deepEqual(samples,row.covered,'mismatch on masked '+[i,quality,lighting]);
   if(lighting==='outdoor'){
-   for(const j of [5,6])assert.ok(delta(samples[j],samples[0])<11,'sleeves should match the coat '+[i,j,quality,samples[j],samples[0]]);
+   for(const j of [5,6,7])assert.ok(delta(samples[j],samples[0])<11,'sleeves and shoulder should match the coat '+[i,j,quality,samples[j],samples[0]]);
    for(let j=2;j<5;j++)assert.ok(delta(samples[j],untouched[j])<6,'button, tie or shirt stained '+[i,j,quality,samples[j],untouched[j]]);
   }
   for(const other of rows){

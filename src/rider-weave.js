@@ -25,7 +25,11 @@ export function tailorMaterial(m,style){
       // Exclude the tie, shirt-front and hardware packed between the
       // jacket panels. Most of the lower atlas is for the trousers,
       // but the lower-right UV island is the underside of the sleeves.
-      if(tailoringUV.y<.18 && tailoringUV.x>.348 && tailoringUV.x<.48) tailoringMask = 0.;
+      // The collar's lower boundary is diagonal. A rectangular cut-out
+      // left a black epaulette on just one shoulder, despite both
+      // under-sleeve swatches below matching the rest of the coat.
+      float collar = .183-.954*max(0.,tailoringUV.x-.364);
+      if(tailoringUV.y<collar && tailoringUV.x>.348 && tailoringUV.x<.482) tailoringMask = 0.;
       float sleeve = step(.750,tailoringUV.x)*step(.696,tailoringUV.y);
       if(tailoringUV.y>.46 && tailoringUV.y<.696 && tailoringUV.x>.742) tailoringMask = 0.;
       float lowerSuit = smoothstep(.46,.48,tailoringUV.y)*(1.-sleeve);
@@ -42,6 +46,6 @@ export function tailorMaterial(m,style){
       diffuseColor.rgb = mix(diffuseColor.rgb, suitDye*woolRelief*threadLuma,tailoringMask);
      #endif`);
  };
- m.customProgramCacheKey=()=>'headway-woven-cloth-1';
+ m.customProgramCacheKey=()=>'headway-woven-cloth-2';
  return m;
 }

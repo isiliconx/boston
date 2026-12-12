@@ -50,7 +50,7 @@ Reference studies: [MBTA Red mock-up](https://www.mbta.com/news/2018-08-14/baker
 
 Press **O** or use the camera icon. On a narrow screen, hide the HUD to reveal the camera next to the restore button. Look around, zoom and tap a subject. The focus spot uses scene depth; **All sharp** returns the entire cabin to focus. Depth effects require the Balanced or High graphics path with floating-point render targets. Exposure changes in half stops.
 
-**Save PNG** or **Enter** downloads the actual image from the render buffer, not a pre-produced image or screenshot of the controls. Resolution is the game’s current drawing-buffer size. The viewfinder never freezes service; the physical desk is disabled for touch-to-focus while the keyboard remains active. Close with **O** or **Esc**.
+**Save PNG** or **Enter** downloads the actual image from the render buffer, not a pre-produced image or screenshot of the controls. The shutter draws a fresh frame at the selected graphics setting’s full resolution, even if the moving preview adapted downward. This is not an enlargement. The limits are 0.79 megapixels in Performance, 1.9 in Balanced and 3.3 in High detail, subject to the window size. On desktop, hover over the shutter to see the output dimensions. The viewfinder never freezes service; the physical desk is disabled for touch-to-focus while the keyboard remains active. Close with **O** or **Esc**.
 
 ## Rebuilding the scene
 
