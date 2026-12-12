@@ -11,5 +11,6 @@ export const tours=[
  {poster:'Mattapan',id:'Mattapan-_-0',at:'Milton',view:'exterior',cam:{orbitYaw:-.401,orbitPitch:.073,orbitRadius:9.3},name:'A ride on the PCC',desc:'Neponset Valley · Heritage trolley',hour:14.2,weather:'clear'},
  {poster:'Green',id:'Green-B-812-0',at:'Boston University Central',view:'exterior',name:'Commonwealth Avenue',desc:'Green Line B · Evening light',hour:15.78,weather:'clear',fleet:'type9'},
  {poster:'Riverside',id:'Green-D-855-0',at:'Brookline Hills',view:'exterior',cam:{orbitYaw:-.71,orbitPitch:.088,orbitRadius:13.55},name:'Out toward Riverside',desc:'Green Line D · Snow on the branch',hour:12.2,weather:'snow'},
+ {poster:'Esplanade',id:'Red-3-1',at:'Charles/MGH',view:'passenger',cam:{carIndex:4,walk:-7.29,walkGoal:-7.29,side:.823,pan:-1.47,tilt:-.141,zoom:.803},name:'Esplanade after dark',desc:'Red Line · Night windows to Kendall/MIT',hour:20.83,weather:'clear',fleet:'red'},
  {poster:'Red18',id:'Red-1-0',at:'Kendall/MIT',view:'passenger',name:'The older Red Line',desc:'01800 series · To Ashmont',hour:18.3,weather:'rain',fleet:'red18'}
 ];

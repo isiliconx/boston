@@ -1,3 +1,4 @@
+import {CANOPY_HALF,CHARLES_HALF} from './charles-layout.js';
 // Station-specific visual references and known geometry caveats are linked in docs/stations.md.
 export const routeColor = {Red:'#c92b36',Orange:'#ea8334',Blue:'#1786bc',Mattapan:'#bb202d'};
 export function lineColor(route) {return routeColor[route]??'#18865c'}
@@ -15,7 +16,7 @@ const known=new Map([
   ['davis',s('#c38864','#9d7467','#9b6957','brick',{wallTex:'brick',floorTex:'paver',roof:5.4})],
   ['central',s('#ccc1a8','#867f73','#5a594d','old',{wallTex:'glaze',floorTex:'paver'})],
   ['kendallmit',s('#ddd5c4','#aa9e8b','#ab3a31','kendall',{wallTex:'glaze',floorTex:'paver',feature:'band',roof:5.23,width:4.34,floorU:1.26,floorD:1.26})],
-  ['charlesmgh',s('#c4ac87','#a6a397','#55595b','charles',{shelter:'taper',roof:4.8,canopy:.47})],
+  ['charlesmgh',s('#c4ac87','#a6a397','#55595b','charles',{shelter:'cantilever',roof:4.26,canopy:CANOPY_HALF/CHARLES_HALF})],
   ['parkstreet-red',s('#c6c5b7','#8b8376','#ba493e','old',{wallTex:'smalltile',floorTex:'paver',roof:5.1,extra:true})],
   ['parkstreet-green',s('#c9c7ba','#a39b91','#939d99','park',{wallTex:'glaze',floorTex:'brick',floorU:1.72,floorD:1.16,roof:5.55,extra:true,stair:true})],
   ['downtowncrossing-red',s('#c7bda8','#827971','#b96e62','old',{wallTex:'smalltile',floorTex:'paver',roof:5.5,extra:true,stair:true})],
@@ -94,7 +95,7 @@ export function profile(route,stop,type,direction,headsign='') {
 export function platformHalfLength(route,stop) {
   const n=sourceKey(stop);
   if(route==='Mattapan')return /ashmont|mattapan/.test(n)?15:10.5;
-  if(route==='Red')return n==='harvard'?69:67;
+  if(route==='Red')return n==='harvard'?69:n==='charlesmgh'?CHARLES_HALF:67;
   if(route==='Orange')return 63;
   if(route==='Blue')return 48;
   if(/parkstreet|governmentcenter|kenmore|lechmere|unionsquare|tufts|station|gilmansquare|magounsquare|ballsquare|eastsomerville/.test(n))return 39;

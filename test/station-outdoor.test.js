@@ -58,6 +58,24 @@ test('exposed poured decks preserve navigation and bound their structure shadows
         rays++;
       }
     }
+    if(name==='Charles/MGH'){
+      // Cast across each deck toward the printed bands, from track
+      // side at sign height. A misplaced bench once cut through the lettering.
+      for(const label of ['Charles/MGH · Esplanade exits','Charles/MGH · assistance']){
+        const signs=group.children.filter(m=>m.isInstancedMesh&&m.material?.name===label);
+        assert.equal(signs.reduce((n,m)=>n+m.count,0),4,label+' visible on both decks at both canopy ends');
+        for(const m of signs)for(let i=0;i<m.count;i++){
+          const matrix=new T.Matrix4();m.getMatrixAt(i,matrix);matrix.premultiply(m.matrixWorld);
+          const normal=new T.Vector3(0,0,1).transformDirection(matrix);
+          for(const u of [-.38,0,.38]){
+            const center=new T.Vector3(u,0,0).applyMatrix4(matrix);
+            const ray=new T.Raycaster(center.clone().addScaledVector(normal,2.66),normal.clone().negate(),.001,2.67);
+            const hit=ray.intersectObject(group,true)[0];
+            assert.equal(hit?.object.material.name,label,'straight sightline '+[quality,label,i,u]);
+          }
+        }
+      }
+    }
     if(name==='Assembly'){
       // Top rail's instanced extent projected back into each end's track frame.
       const rail=group.children.find(m=>m.isInstancedMesh&&m.material?.color?.getHexString()==='65716e');

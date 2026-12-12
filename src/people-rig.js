@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {sharePoseMatrices} from './skin-budget.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
+import {tailorMaterial} from './rider-weave.js';
 import {makeWornBag} from './people-bags.js';
 import {faceAccessory,fitAccessory} from './rider-wear.js';
 import {attachGait} from './people-gait.js';
@@ -12,16 +13,16 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pool=[
  {id:'maya',name:'Wine sleeveless top',top:0x855565,bottom:0x2e353a,bag:0x68695a,height:1.67},
  {id:'sam',name:'Pine field shirt',top:0x546f5f,bottom:0x29394b,bag:0x46413a,height:1.77},
- {id:'harper',name:'Slate business suit',bag:0x504142,height:1.69},
+ {id:'harper',name:'Slate check blazer',top:0x626c75,bottom:0x2b343f,cloth:[.13,.11],bag:0x504142,height:1.69},
  {id:'maya',name:'Taupe rib-knit shell',textile:'rib',top:0xa29683,bottom:0x24394d,skin:0x8c725b,hair:0x282c2c,bag:0x333e4a,height:1.72,width:.96},
  {id:'sam',name:'Copper sweatshirt',top:0x915b45,bottom:0x333839,skin:0x786450,hair:0x282622,bag:0x303436,height:1.83,width:1.015},
- {id:'harper',name:'Navy suit',top:0x889aae,hair:0x51483e,skin:0xbc9f85,bag:0x303838,height:1.66,width:.99},
+ {id:'harper',name:'Claret wool jacket',top:0x683848,bottom:0x3e3839,cloth:[.06,0],hair:0x51483e,skin:0xbc9f85,bag:0x303838,height:1.66,width:.99},
  {id:'maya',name:'Blue marled shell',textile:'marle',top:0x72949d,bottom:0x594f42,skin:0xb79979,hair:0x6a5141,bag:0x584536,height:1.71,width:1.035},
  {id:'sam',name:'Ash heather sweater',top:0x59636b,bottom:0x424039,hair:0x4e4a46,bag:0x54504a,height:1.71,width:.985},
- {id:'harper',name:'Brown wool and tote',top:0xa2978c,hair:0x3c3330,skin:0xa38b71,bag:0x594d43,height:1.75,width:1.065},
- {id:'jordan',name:'Indigo two-piece',top:0x9aa5b3,bag:0x423d34,height:1.85,width:1.03},
- {id:'jordan',name:'Grey tailored jacket',top:0xb1aca1,skin:0xc39877,bag:0x4f5657,height:1.79,width:.98},
- {id:'jordan',name:'Dark linen suit',top:0x948b7b,bag:0x303a3d,height:1.87,width:1.06},
+ {id:'harper',name:'Camel wool and tote',top:0x927557,bottom:0x4d4238,cloth:[.095,.09],hair:0x3c3330,skin:0xa38b71,bag:0x594d43,height:1.75,width:1.065},
+ {id:'jordan',name:'Indigo two-piece',top:0x243750,bottom:0x263448,cloth:[.19,0],bag:0x423d34,height:1.85,width:1.03},
+ {id:'jordan',name:'Flax windowpane jacket',top:0x98928a,bottom:0x383739,cloth:[-.145,-.09],skin:0xc39877,bag:0x4f5657,height:1.79,width:.98},
+ {id:'jordan',name:'Fir twill jacket',top:0x285149,bottom:0x4e493d,cloth:[.06,0],bag:0x303a3d,height:1.87,width:1.06},
 ];
 export const pedestrianStyles=pool;
 export const hashPeople=s=>{let t=0x9e3779b9;for(const c of String(s))t=Math.imul(t^c.charCodeAt(0),0x85ebca6b);return t>>>0;};
@@ -30,7 +31,7 @@ export const hashPeople=s=>{let t=0x9e3779b9;for(const c of String(s))t=Math.imu
 export function riderLight(path,d,{cabin=false,night=0}={}){
  const section=Number.isFinite(d)?path?.sections?.find(s=>d<s.end):null;
  const confined=section?.type==='tunnel';
- return cabin?(confined||night>.69?'cabin-tunnel':'cabin'):confined?'platform-tunnel':'outdoor';
+ return cabin?(confined||night>.69?'cabin-tunnel':'cabin'):confined?'platform-tunnel':night>.69?'platform-night':'outdoor';
 }
 const shades=pool.map(x=>new T.Color(x.top??(x.id==='harper'?0x586574:0x424a54)));
 export function clothingSimilarity(a,b){
@@ -49,7 +50,10 @@ function texShadow(){
  if(shadowTexture||typeof document==='undefined')return shadowTexture;
  const c=document.createElement('canvas');c.width=c.height=64;
  const q=c.getContext('2d'), g=q.createRadialGradient(32,32,5,32,32,31);
- g.addColorStop(0,'rgba(8,10,14,0.4)');g.addColorStop(.52,'rgba(7,9,12,0.17)');g.addColorStop(1,'rgba(8,10,14,0)');
+ // One broad ambient penumbra and two much tighter articulated shoe
+ // contacts. Keep the dark core under the sole as the heel lifts.
+ g.addColorStop(0,'rgba(9,10,14,.75)');g.addColorStop(.36,'rgba(9,10,14,.54)');
+ g.addColorStop(.70,'rgba(7,9,12,.16)');g.addColorStop(1,'rgba(8,10,14,0)');
  q.fillStyle=g;q.fillRect(0,0,64,64);
  shadowTexture=new T.CanvasTexture(c);return shadowTexture;
 }
@@ -100,7 +104,8 @@ function materialFor(m,style,i){
  if(tuned.has(key))return tuned.get(key);
  let c=m.clone();const n=(m.name||'').toLowerCase();
  if(style.id==='maya'&&!c.map&&/satin full-length|tailored trousers/.test(n))c.map=mayaFabricAtlas(m.name);
- if((n.includes('original top')||n.includes('satin full-length')||n.includes('original tailored'))&&style.top)c.color.setHex(style.top);
+ if(n.includes('original tailored'))tailorMaterial(c,style);
+ if((n.includes('original top')||n.includes('satin full-length'))&&style.top)c.color.setHex(style.top);
  if(n.includes('satin full-length')){
   if(c.map){c.map=textileMap(c.map,style.textile);c.color.multiplyScalar(style.textile?1.39:1.08);}
   c.roughness=Math.max(style.textile?.88:.74,c.roughness);
@@ -131,14 +136,15 @@ function localLightMaterial(base,mode){
  const gain=skin?.35:hair?.23:shoes?.21:cloth?.29:0;
  const highlight=skin?.019:hair?.061:shoes?.022:.028;
  const softness=hair?3.8:skin?5.1:7.0;
- const amplitude=confined?1:cabin?.31:.20;
+ const amplitude=confined?1:mode==='platform-night'?.54:cabin?.31:.20;
  const lightGain={value:new T.Vector3(gain*amplitude,highlight*amplitude,softness)};
  const lightTint={value:new T.Vector3(1,cool?1.018:.945,cool?1.045:.864)};
  m.envMapIntensity=Math.max(m.envMapIntensity??.5,skin?.64:hair?.78:shoes?.71:.77);
  // Fill behaves like a broad diffuser rather than glow paint: conserve
  // texture/complexion, favor upward-facing surfaces and shoulder/hair rims,
  // and roll off when a roof opening or daylight already lights the subject.
- m.onBeforeCompile=shader=>{
+ m.onBeforeCompile=(shader,renderer)=>{
+  base.onBeforeCompile(shader,renderer);
   shader.uniforms.headwayPeopleGain=lightGain;
   shader.uniforms.headwayPeopleTint=lightTint;
   shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
@@ -159,7 +165,7 @@ function localLightMaterial(base,mode){
     outgoingLight += (npcBase*npcSmudge*headwayPeopleGain.x + npcSpec) * headwayPeopleTint * npcAir;
     #include <opaque_fragment>`);
  };
- m.customProgramCacheKey=()=>'headway-people-diffuser-v3';
+ m.customProgramCacheKey=()=>base.customProgramCacheKey()+'/headway-people-diffuser-v3';
  m.needsUpdate=true;localSurfaces.set(key,m);return m;
 }
 // Never alpha-blend the shells of a rig independently. At arm's length
@@ -271,14 +277,14 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
  let crossed=null,layers=null,gaze=()=>{};
  let poses=new Set();
  function releasePalettes(){for(const s of poses)s.dispose();poses.clear()}
- const shadowGeo=shadow&&isBrowser?new T.PlaneGeometry(.59,.51):null;
+ const shadowGeo=shadow&&isBrowser?new T.PlaneGeometry(.85,.75):null;
  let shadowMesh;const soles=[];
  if(shadowGeo){
   const mat=new T.MeshBasicMaterial({map:texShadow(),transparent:true,depthWrite:false,color:0xffffff,polygonOffset:true,polygonOffsetFactor:-2});
   shadowMesh=new T.Mesh(shadowGeo,mat);
   shadowMesh.visible=false;shadowMesh.position.y=.008;shadowMesh.rotation.x=-Math.PI*.5;root.add(shadowMesh);
   for(let i=0;i<2;i++){
-   const contact=new T.Mesh(shadowGeo,mat.clone());contact.visible=false;contact.rotation.x=-Math.PI*.5;contact.scale.set(.30,.66,1);
+   const contact=new T.Mesh(shadowGeo,mat.clone());contact.visible=false;contact.rotation.x=-Math.PI*.5;contact.scale.set(.297,.552,1);
    contact.material.opacity=.70;root.add(contact);soles.push(contact);
   }
  }
@@ -396,13 +402,13 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
    (pose==='idle'||pose==='walk'||pose==='brisk'||(!phone&&(pose==='phone'||pose==='carry')));
   gripContact=grip||lap||relaxed?armsIK({grip,lap,relaxed,walking,seated:sat,phase:last+phase,reduced}):null;
   if(shadowMesh){
-   shadowMesh.material.opacity=(cabin?.68:lighting==='platform-tunnel'?.89:.71)*focusAlpha;
+   shadowMesh.material.opacity=(cabin?.36:lighting==='platform-tunnel'?.50:.45)*focusAlpha;
    for(const [i,sole]of soles.entries()){
     const joint=feet[i];sole.visible=!!joint&&!absoluteFeet&&quality==='near';
     if(!sole.visible)continue;
     const pos=root.worldToLocal(joint.getWorldPosition(worldAt));
     sole.position.set(pos.x,.011,pos.z+.048);
-    sole.material.opacity=(cabin?.84:lighting==='platform-tunnel'?.78:.67)*focusAlpha*(1-clamp((pos.y-.10)*4.15,0,.94));
+    sole.material.opacity=(cabin?.83:lighting==='platform-tunnel'?.90:.85)*focusAlpha*(1-clamp((pos.y-.10)*4.15,0,.94));
    }
   }
   const f=reduced?0:Math.sin(last*.79+phase)*.036;

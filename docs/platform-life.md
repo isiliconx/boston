@@ -2,7 +2,9 @@
 
 **Try it:** Open **Scenic rides → Step off at Kendall/MIT**. Turn toward the windows and look past the reflections at the history panels. Select **Walk**. If you're beside an unoccupied seat, choose **Sit**. **Stand** brings you back to the aisle. Before the train leaves, use **Step off**. The next train can have a different destination.
 
-The tour is a local simulation. To try a live interchange, start from **Live only**, choose a moving vehicle and press **Ride**. Doors open for boarding only with recent evidence that a train actually stopped at the correct platform. The simulator is not a source of travel information.
+For a night ride, try **Esplanade after dark**. Look past the reflection at the Charles/MGH exit sign. The covered section opens onto the bridge as the train pulls away.
+
+These tours are local simulations. To try a live interchange, start from **Live only**, choose a moving vehicle and press **Ride**. Doors open for boarding only with recent evidence that a train actually stopped at the correct platform. The simulator is not a source of travel information.
 
 ## Passenger actions
 

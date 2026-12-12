@@ -13,14 +13,14 @@ const reflectionState=()=>({
   matrix:{value:new T.Matrix4()},frame:{value:null},strength:{value:0},side:{value:1},exterior:{value:0}
 });
 export function fitGlazing(m,p){
- const state=reflectionState(),wet={value:0},time={value:0},sweep={value:0};
+ const state=reflectionState(),cabTint={value:0},wet={value:0},time={value:0},sweep={value:0};
  const anchors=windshieldWipers(p).map(a=>new T.Vector4(a.x,a.y,a.w*.50,a.h*.89));
  while(anchors.length<4)anchors.push(new T.Vector4(16,16,1,1));
- Object.assign(m.userData,{wet,time,sweep,reflection:state});
- m.customProgramCacheKey=()=>'laminated-glazing-v9';
+ Object.assign(m.userData,{wet,time,sweep,cabTint,reflection:state});
+ m.customProgramCacheKey=()=>'laminated-glazing-v10';
  m.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,{cabinProject:state.matrix,cabinImage:state.frame,cabinReflect:state.strength,
-   cabinSide:state.side,trainWet:wet,trainSeconds:time,swept:sweep,arms:{value:anchors}});
+   cabinSide:state.side,cabTint,trainWet:wet,trainSeconds:time,swept:sweep,arms:{value:anchors}});
   shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
     uniform mat4 cabinProject;
     varying vec4 vCarReflection;
@@ -33,7 +33,7 @@ export function fitGlazing(m,p){
    varying vec3 vCarPane;
    ${mirrorRadiance}
    uniform sampler2D cabinImage;
-   uniform float cabinReflect,cabinSide,trainWet,trainSeconds,swept;
+   uniform float cabinReflect,cabinSide,cabTint,trainWet,trainSeconds,swept;
    uniform vec4 arms[4];
    float paneRand(vec2 p){
     vec3 t=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -79,6 +79,11 @@ export function fitGlazing(m,p){
     float alpha=.159+.11*cabFace+.31*skim+smudge*.145+drops*.38+trail*.095;
     vec3 coating=outgoingLight*.59+vec3(.036,.043,.042)*(.53+cloud)
       +vec3(.40,.47,.49)*(smudge*.32+drops*.44+trail*.13);
+    // Outside in daylight, the bright sky reflected in the cab glass
+    // masks the white inner partitions. Never obscure a driver's own view.
+    float screenTone = cabTint*cabFace;
+    alpha += .41*screenTone;
+    coating = mix(coating,coating*.43+vec3(.007,.017,.023),screenTone);
     vec3 reflected=vec3(0.);
     if(cabinReflect>.001 && sidePane && point.x*cabinSide>0. && vCarReflection.w>0.){
       vec2 uv=vCarReflection.xy/vCarReflection.w;

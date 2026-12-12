@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cabinSlots,cabinStandingAnchor} from '../src/commuters.js';
+import {cabinSlots,cabinStandingAnchor,clearOfWindow} from '../src/commuters.js';
 import {FLEET,sideDoors} from '../src/trainSpec.js';
 import {trainStair} from '../src/train-stairs.js';
 import {crowdRandom,hashPeople} from '../src/people-rig.js';
@@ -26,6 +26,21 @@ test('A station saloon has real bench assignments, unobstructed aisle and room a
    assert.ok(a.s*a.x>.68);
    if(a.s===stand.s)assert.ok(Math.abs(a.z-stand.z)>=.855,'seated rider overlaps grip stance');
    for(const b of seats.slice(i+1))if(a.s===b.s)assert.ok(Math.abs(a.z-b.z)>=.875,'two riders use effectively the same seat');
+  }
+ }
+});
+
+test('A window camera has a clear place in the selected car before the game applies any near fade',()=>{
+ for(const s of [-1,1])for(const z of [-3.74,-2.65,2.70,3.52]){
+  const windowEye={x:.81*s,z};
+  assert.equal(clearOfWindow(windowEye,windowEye),false);
+  assert.equal(clearOfWindow({x:.78*s,z:z+.31},windowEye),false);
+  assert.equal(clearOfWindow({x:-s*.78,z},windowEye),true);
+  assert.equal(clearOfWindow(windowEye,null),true);
+  for(let i=0;i<14;i++){
+   const seats=cabinSlots({profile:FLEET.red},{windowEye,lead:false,eye:3.1,count:5,rand:crowdRandom(i+3471)});
+   assert.equal(seats.length,5);
+   for(const a of seats)assert.ok(Math.hypot(a.x-windowEye.x,a.z-windowEye.z)>.87);
   }
  }
 });

@@ -1,3 +1,4 @@
+import {charlesWidth,charlesLayout} from './charles-layout.js';
 import {gaugeEnvelope,lightRail,platformHalfLength,profile} from './station-profiles.js';
 const limit=(v,a,b)=>Math.min(b,Math.max(a,v));
 const between=(a,b,k)=>a+(b-a)*k;
@@ -26,6 +27,8 @@ export function platformSpecs(frame,d0,edge,side,p,route){
     }
     if(side<=0)platforms.push({side:-1,edge:pos(0,true),back:pos(1,true),inside:true});
   }
+  if(p.kind==='charles')for(const deck of platforms)
+    deck.back=(d,s)=>deck.edge(d,s)+deck.side*charlesWidth(d-d0);
   const radius=2.135;
   const walls=(d,s)=>{
     const xs=platforms.flatMap(p=>[p.edge(d,s),p.back(d,s)]);
@@ -55,6 +58,11 @@ function deckFixtures(frame,deck,p,stop,type,begin,end,y){
     obstacles.push({id:kind+'-'+obstacles.length,kind,side,opposite:!!deck.opposite,
       minD:d-l*.5,maxD:d+l*.5,minX:x-w*.5,maxX:x+w*.5,yMin:y,yMax:y+h});
   };
+  if(!inside&&p.kind==='charles'){
+    const {fixtures}=charlesLayout(mid,side);
+    for(const [kind,d,inset,w,l,h] of fixtures)put(kind,d,dims(d)[1]-side*inset,w,l,h);
+    return obstacles;
+  }
   if(inside){
     if(!['aquarium','kendall','atrium','south'].includes(p.kind)||deck.inside&&p.kind==='south')
       for(let d=begin+4.1;d<end-1;d+=columnStep(p)){
@@ -81,10 +89,6 @@ function deckFixtures(frame,deck,p,stop,type,begin,end,y){
         const x=deck.inside?c:c+side*Math.min(1.24,(w*t-2*inset)*.32);
         put('canopy column',d,x,.48,.52,4);
       }
-      if(p.kind==='charles'){
-        const low=canBeg,high=canEnd;
-        for(let d=low+1.8;d<high;d+=3.6){const [,z]=dims(d);put('glass screen',d,z-side*.18,.14,3.77,3.5)}
-      }
     }
   }
   if(p.street){
@@ -99,7 +103,7 @@ function deckFixtures(frame,deck,p,stop,type,begin,end,y){
       if(!deck.inside||w>3.18)put('bench',d+2.5,x+side*.078,.64,2.28,1.1);
       put('bin',d+4.3,x,.47,.47,.98);
     }
-    if(!inside&&p.kind!=='charles'){
+    if(!inside){
       const x=z-side*.12,g=Math.min(3.24,L*.32);
       for(const k of [-.33,.33])put('sign pole',d+g*k,x,.09,.11,2.64);
     }
@@ -125,18 +129,6 @@ function deckFixtures(frame,deck,p,stop,type,begin,end,y){
     const [,,w,c]=dims(d);
     if(w>=2.9&&(Math.abs(d-mid+L*.16)<5.6||Math.abs(d-mid-L*.33)<2.4))
       put('wind screen',d,c+side,.15,3.11,2.34);
-  }
-  if(!inside&&p.kind==='charles'){
-    const d=mid+L*.12;
-    const [a,back,w,c]=dims(d),x=back-side*.45;
-    const e=d-7.75-4.4,z=e+2.83;
-    put('exit backboard',e,dims(e)[1]-side*.216,.15,6.34,2.37);
-    put('assistance cabinet',z,dims(z)[1]-side*.41,.37,.58,1.74);
-    for(const k of [-1,1]){
-      // Only the part of the glass end wall that intersects the deck.
-      const edges=[x-1.77,x+1.77].map(v=>limit(v,Math.min(a,back),Math.max(a,back)));
-      put('headhouse wall',d+k*7.75,(edges[0]+edges[1])*.5,edges[1]-edges[0],.16,4.3);
-    }
   }
   return obstacles;
 }

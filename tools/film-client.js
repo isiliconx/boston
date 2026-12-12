@@ -32,7 +32,7 @@ async function init(){
   events=[];frameNumber=0;
   run=new Run(path,frame,v,shot.mode||'ride',e=>events.push(e));
   if(world)world.dispose();
-  world=new World({canvas,run,network,data,sky,quality});
+  world=new World({canvas,run,network,data,sky,quality,openingCam:view==='passenger'?shot.cam:null});
   world.setView(view);Object.assign(world,shot.cam||{});
   if(shot.desk)world.driver.focus=true;
   for(let j=0;j<(shot.warm??6);j++){

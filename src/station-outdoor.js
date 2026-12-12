@@ -25,7 +25,7 @@ function floorContact(p,deck,b,d,x,begin,end) {
     const j=Math.round((d-lo-1.7)/step),pole=lo+1.7+step*j;
     const taper=p.shelter==='taper'?1-.2*Math.pow(Math.abs(pole-mid)/span*2,2):1;
     const cx=(edge+back)*.5+(deck.inside?0:s*Math.min(1.24,(w*taper-.42)*.32));
-    if(pole>=lo&&pole<hi-1)contact-=.229*Math.exp(-Math.pow((x-cx)/.62,2)-Math.pow((d-pole)/.77,2));
+    if(p.kind!=='charles'&&pole>=lo&&pole<hi-1)contact-=.229*Math.exp(-Math.pow((x-cx)/.62,2)-Math.pow((d-pole)/.77,2));
     if(!deck.inside&&p.kind==='charles')contact-=.085*Math.exp(-Math.pow((back-x)/.47,2));
   }
   const cap=Math.min(d-begin,end-d);

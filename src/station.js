@@ -1,3 +1,4 @@
+import {charlesPlatform} from './charles-platform.js';
 import * as T from 'three';
 import {surface,glow,transparentGlass} from './station-materials.js';
 import {maker} from './station-geometry.js';
@@ -87,13 +88,6 @@ function largeShelter(b,deck,begin,end,p,bright,y,maxD,quality) {
   const cr=pts.map(k=>(d,s)=>{const [a,z]=bounds(d,s);return [T.MathUtils.lerp(a,z,k),setY(k)]});
   b.strip(begin,end,cr,roof,{tileU:2.8,tileD:4.8});
   for(const k of [0,1])b.strip(begin,end,[(d,s)=>{const [a,z]=bounds(d,s);return [k?z:a,setY(k)-.17]},cr[k?cr.length-1:0]],flashed);
-  if(p.kind==='charles') {
-    const glass=transparentGlass('#a2bdb5');
-    const screen=(d,s)=>deck.back(d,s)-side*.18;
-    b.strip(begin,end,[(d,s)=>[screen(d,s),y+.90],(d,s)=>[screen(d,s),ceil-.25]],glass);
-    b.strip(begin,end,[(d,s)=>[screen(d,s),y+.025],(d,s)=>[screen(d,s),y+.106]],flashed);
-    for(let d=begin;d<end;d+=1.55)b.box(steel,screen(d,b.frameAt(d).spacing??4.35),y+(ceil-y)*.5,d,.061,ceil-y,.074);
-  }
   const center=(d,s)=>(deck.edge(d,s)+deck.back(d,s))*.5;
   for(let d=begin+1.7;d<end-1.1;d+=(p.kind==='glx'?7.6:8.8)){
     const s=b.frameAt(d).spacing??4.35,[a,z]=bounds(d,s),centerX=center(d,s);
@@ -296,6 +290,7 @@ function addPlatformDeck(b,p,deck,stop,begin,end,y,inside,bright,quality){
 }
 function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality){
   const {side,edge,back}=deck,L=end-begin,mid=(begin+end)*.5;
+  if(!inside&&p.kind==='charles')return charlesPlatform(b,deck,begin,end,y,kit,quality);
   const meta=surface('steel',p.kind==='historic'?'#426753':'#505b58',bright);
   const benchModern=['aquarium','gov','glx','modern','canopy','north','charles'].includes(p.kind);
   const wall=surface('plain','#1d2828',bright*.3);
@@ -348,13 +343,13 @@ function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality){
     const [a,z,w,xc]=dims(d);
     const planeX=deck.inside?a+side*Math.min(.64,w*.35):z-side*(inside?.06:.12);
     const h=inside?y+2.31:y+2.23,g=inside?3.64:Math.min(3.24,L*.32);
-    if((!inside||deck.inside)&&p.kind!=='charles'){
+    if(!inside||deck.inside){
       b.box(meta,planeX,h,d,.07,.61,g);
-      if(!inside&&p.kind!=='charles'){
+      if(!inside){
         for(const m of [-.33,.33])b.box(meta,planeX,y+1.16,d+g*m,.078,2.32,.086);
       }
     }
-    if(p.kind!=='kendall'&&p.kind!=='charles')b.sign(inside&&p.kind!=='state'&&!deck.inside?kit.plaque:kit.sign,planeX-side*.057,h,d,g-.04,.57,-side*Math.PI*.5);
+    if(p.kind!=='kendall')b.sign(inside&&p.kind!=='state'&&!deck.inside?kit.plaque:kit.sign,planeX-side*.057,h,d,g-.04,.57,-side*Math.PI*.5);
     if(w>=1.68&&!deck.opposite&&p.feature!=='band'&&p.kind!=='atrium'){
       const cx=z-side*.44;
       if(!deck.inside||w>3.18)bench(b,cx,y,d+2.5,side,{modern:benchModern,bright});
@@ -424,11 +419,11 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
     }
   }
   if(quality!=='low'){
-    const white=p.kind==='atrium'?'#fff0d2':p.kind==='historic'?'#fff2dc':'#eaf0f6';
-    for(const offset of inside?[-hl*.64,0,hl*.64]:p.street?[]:[-hl*.21,hl*.22]){
+    const white=p.kind==='charles'?'#fff0d4':p.kind==='atrium'?'#fff0d2':p.kind==='historic'?'#fff2dc':'#eaf0f6';
+    for(const offset of inside?[-hl*.64,0,hl*.64]:p.street?[]:p.kind==='charles'?[-28.76,0,28.76]:[-hl*.21,hl*.22]){
       const z=d+offset,s=b.frameAt(z).spacing??4.35;
-      const x=active.edge(z,s)+active.side*.71;
-      lamps.push(b.light(white,inside?(p.kind==='aquarium'?20.5:15.4):0,inside?14.5:10.5,x,inside?roof-.75:3.37,z));
+      const x=active.edge(z,s)+active.side*(p.kind==='charles'?2.08:.71);
+      lamps.push(b.light(white,inside?(p.kind==='aquarium'?20.5:15.4):0,inside?14.5:10.5,x,inside?roof-.75:p.kind==='charles'?y+2.34:3.37,z));
     }
     if(inside){
       const ly=p.kind==='atrium'?Math.min(roof-.71,5.29):p.kind==='aquarium'?roof-1.45:roof-.38;
@@ -448,7 +443,7 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
   const qLamp=new T.Quaternion().setFromEuler(new T.Euler(-Math.PI*.5,0,0));
   result.update=({night=0,d:viewerD=stop.d,hour,time}={})=>{
     for(const setClock of clocks)setClock({hour,time});
-    if(!inside)for(const l of lamps)l.intensity=(p.canopy??.31)>0?Math.max(0,night-.36)*24:0;
+    if(!inside)for(const l of lamps)l.intensity=(p.canopy??.31)>0?Math.max(0,night-.36)*(p.kind==='charles'?27:24):0;
     for(const a of areas){
       const z=T.MathUtils.clamp(viewerD+a.slot*11.6,begin+2.45,end-2.45),f=frame(z),s=f.spacing??4.35;
       const x=active.edge(z,s)+active.side*.85;

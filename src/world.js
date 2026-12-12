@@ -26,7 +26,7 @@ const tunnelAmount=(p,d)=>{
   return smooth(-1,38,Math.min(s.start===0?1e3:d-s.start,s.end>=p.length-.1?1e3:s.end-d));
 };
 export class World{
-  constructor({canvas,run,network,data,sky,quality='medium',reduced=false}){
+  constructor({canvas,run,network,data,sky,quality='medium',reduced=false,openingCam=null}){
     this.canvas=canvas;this.run=run;this.network=network;this.quality=quality;this.reduced=reduced;
     const scene=this.scene=new T.Scene(),frame=run.frame;
     const context=canvas.getContext('webgl2',{antialias:quality!=='low',alpha:false,powerPreference:'high-performance',preserveDrawingBuffer:false});
@@ -45,7 +45,7 @@ export class World{
     this.cabinet=createCabinet(this.train,run);
     this.rail=new RailScene(scene,run.path,frame,quality);
     this.bridge=createBridgeTraffic({scene,path:run.path,frame,quality});
-    this.commuters=createCommuters({train:this.train,run,quality});
+    this.commuters=createCommuters({train:this.train,run,quality,openingCam});
     this.platformSigns=createPlatformSigns({scene,run,quality});
     this.platformPeople=createPlatformPeople({scene,run,train:this.train,quality,commuters:this.commuters});
     this.city=createCity({scene,data,path:run.path,frame,project,unproject});
@@ -400,6 +400,8 @@ export class World{
         speed:state.speed,door:state.door,lever:(state.lever||0)/4});
       for(const car of consist.cars){
         const u=car.materials.deck.userData;
+        car.glass.userData.cabTint.value=(mode==='exterior'||mode==='trackside'||mode==='platform')
+          ?(1-night)*(1-tunnel):0;
         u.railEnv.value.set(tunnel,night,pose.platform,state.door||0);
         if(u.suspension)u.suspension.value.set(time,life.x,life.z,
           this.reduced?0:Math.min(1,Math.abs(life.z)*16+Math.abs(state.speed)*.30));

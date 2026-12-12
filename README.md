@@ -31,6 +31,8 @@ For this revision, open **Headway-Boston.html** in a browser with WebGL 2 and ha
 
 **For a photograph**, press **O** on board or at a platform. Tap to focus on a pole beside you or the train outside, adjust exposure and save a clean PNG straight from the renderer. On a phone, hide the HUD to find the camera. Focus needs Balanced or High graphics and a compatible GPU.
 
+**For the view through the glass**, open **Scenic rides → Esplanade after dark**. The view starts at Charles/MGH. Watch the reflection change as the station wall gives way to open railings and the river.
+
 **For the view**, choose **Scenic rides → Across the Charles**. Drag to orbit the train, then press **1** for the cab. Change the weather to rain and watch the bridge towers pass the windshield.
 
 **To drive one stop**, select **Kendall/MIT → Braintree → Drive**. Let the doors finish opening. Tap **D** to close them. When the interlock clears, tap **W** for power. Coast with **X**, brake with **S** and stop at the Charles/MGH platform marker. Press **D** again for the doors.

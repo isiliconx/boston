@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Bone, Group, Vector3, MeshStandardMaterial} from 'three';
+import {Bone, Group, Vector3, MeshStandardMaterial, Texture} from 'three';
 import {fitAccessory,faceAccessory} from '../src/rider-wear.js';
-import {pedestrianStyles,riderCoverageMaterial} from '../src/people-rig.js';
+import {tailorMaterial} from '../src/rider-weave.js';
+import {pedestrianStyles,riderCoverageMaterial,riderLight} from '../src/people-rig.js';
 
 test('Body-fitted accessories keep their rest scale and follow the animated head in both detail levels',()=>{
  let checked=0;
@@ -75,4 +76,36 @@ test('Close-camera coverage preserves source material depth, cutouts and relight
   assert.match(shader.fragmentShader,/discard/);
   assert.notEqual(masked.customProgramCacheKey(),src.customProgramCacheKey());
  }
+});
+
+test('Six tailored looks share the original atlas and shader while keeping distinct dyes',()=>{
+ const atlas=new Texture(),seen=new Set(),programs=new Set();
+ const source=new MeshStandardMaterial({map:atlas,color:0x62686f});
+ for(const profile of pedestrianStyles.filter(p=>p.cloth)){
+  const m=tailorMaterial(source.clone(),profile);
+  assert.equal(m.map,atlas);
+  assert.equal(m.color.getHex(),0xffffff);
+  programs.add(m.customProgramCacheKey());
+  const masked=riderCoverageMaterial(m,{value:.7});
+  const sample={uniforms:{},fragmentShader:'#include <common>\n#include <clipping_planes_fragment>\n#include <map_fragment>'};
+  masked.onBeforeCompile(sample);
+  const {headwayPants,headwayCoat,headwayChecks}=sample.uniforms;
+  assert.equal(headwayPants.value.getHex(),profile.bottom);
+  assert.equal(headwayCoat.value.getHex(),profile.top);
+  assert.deepEqual(headwayChecks.value.toArray(),profile.cloth);
+  assert.match(sample.fragmentShader,/fwidth\(threadUV\)/);
+  assert.match(sample.fragmentShader,/riderCoverage/);
+  seen.add(headwayCoat.value.getHex());
+ }
+ assert.equal(source.color.getHex(),0x62686f);
+ assert.equal(seen.size,6);
+ assert.equal(programs.size,1);
+});
+
+test('Nighttime platform lighting is distinct from both tunnel and full sun',()=>{
+ const path={sections:[{end:55,type:'bridge'},{end:80,type:'tunnel'}]};
+ assert.equal(riderLight(path,10,{night:.11}),'outdoor');
+ assert.equal(riderLight(path,10,{night:.92}),'platform-night');
+ assert.equal(riderLight(path,67,{night:.08}),'platform-tunnel');
+ assert.equal(riderLight(path,10,{night:.92,cabin:true}),'cabin-tunnel');
 });

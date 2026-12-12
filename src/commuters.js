@@ -569,7 +569,13 @@ export function cabinStandingAnchor(car,side,z,phase){
  }else angle=s*Math.PI*(.39+phase*.26);
  return {x:walkX,z:standZ,y,s,angle,grip,section:Number(p.articulated&&standZ>0),stance:'standing'};
 }
-export function cabinSlots(car,{lead=false,eye=0,count=6,standing=null,rand=Math.random}={}){
+// A scenic camera can start at a window rather than in the aisle. Leave
+// that space empty when casting, instead of starting inside a seated rider
+// and relying on the close-range fade to erase part of a head.
+export function clearOfWindow(slot,windowEye){
+ return !windowEye||!slot||Math.hypot(slot.x-windowEye.x,slot.z-windowEye.z)>.87;
+}
+export function cabinSlots(car,{lead=false,eye=0,count=6,standing=null,windowEye=null,rand=Math.random}={}){
  const p=car.profile,all=seatAnchors(car,lead);
  const selected=[],avail=all.seated.map(x=>({...x,rank:rand()}));
  const preferences=lead?[
@@ -580,6 +586,7 @@ export function cabinSlots(car,{lead=false,eye=0,count=6,standing=null,rand=Math
   if(selected.length>=count)break;
   let option=-1,best=Infinity;
   for(const [i,slot]of avail.entries()){
+   if(!clearOfWindow(slot,windowEye))continue;
    const z=slot.z;
    if(selected.some(a=>a.s===slot.s&&Math.abs(a.z-z)<(p.heritage?.88:.88)))continue;
    if(standing&&standing.s===slot.s&&Math.abs(standing.z-z)<.86)continue;
@@ -605,7 +612,7 @@ function carSeatPoint(seat){
  return p;
 }
 export function createCommuters(options={}){
- const {train,run,quality='medium',existing=[]}=options;
+ const {train,run,quality='medium',existing=[],openingCam}=options;
  if(typeof document==='undefined')return proceduralCommuters(options);
  const people=[];
  if(!train?.cars?.length)return {people,update(){},dispose(){},pickExit(){return null;},adopt(){return false;}};
@@ -653,9 +660,12 @@ export function createCommuters(options={}){
   const inherited=existing.filter(r=>r.car===car);
   const s=run?.stop?.side<0?-1:1;
   const z=sideDoors(p,s).slice().sort((a,b)=>Math.abs(a-(index===0?eye-4.1:0))-Math.abs(b-(index===0?eye-4.1:0)))[0];
-  const stand=!inherited.length&&Number.isFinite(z)&&(q>=1||index===0)&&(p.width>2.58||p.heritage)?cabinStandingAnchor(car,s,z,rand()):null;
+  const windowEye=(openingCam?.carIndex??0)===index&&Math.abs(openingCam?.side??0)>.45?
+   {x:openingCam.side,z:train.passenger.z+(openingCam.walk??0)}:null;
+  let stand=!inherited.length&&Number.isFinite(z)&&(q>=1||index===0)&&(p.width>2.58||p.heritage)?cabinStandingAnchor(car,s,z,rand()):null;
+  if(!clearOfWindow(stand,windowEye))stand=null;
   const count=Math.max(2,n-(stand?1:0)-Math.min(2,inherited.length));
-  const slots=cabinSlots(car,{lead:index===0,eye,count,standing:stand,rand});
+  const slots=cabinSlots(car,{lead:index===0,eye,count,standing:stand,windowEye,rand});
   if(stand)slots.push(stand);
   for(const inheritedRider of inherited){
    const actor=inheritedRider.actor,root=actor.root,p0=root.position;

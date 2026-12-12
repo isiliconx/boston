@@ -106,7 +106,8 @@ export class Experience{
    setText('loadingDetail','Preparing lights, reflections and cabin sound');
    await nextPaint();if(serial!==this.generation)return;
    const canvas=freshScreen();
-   const world=this.world=new World({canvas,network:this.network,run,data:{...city,terrain,alignment,ground},sky,quality:this.settings.quality,reduced:this.settings.reduced});
+   const world=this.world=new World({canvas,network:this.network,run,data:{...city,terrain,alignment,ground},sky,quality:this.settings.quality,reduced:this.settings.reduced,
+    openingCam:custom.view==='passenger'?custom.cam:null});
    const gl=world.renderer.getContext();
    const debug=gl.getExtension('WEBGL_debug_renderer_info');
    const software=debug&&/swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL));

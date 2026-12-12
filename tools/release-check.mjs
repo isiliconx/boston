@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 const url=process.env.APP_URL||pathToFileURL('release/Headway-Boston.html').href;
 const mobile=process.argv.includes('--mobile'),mapOnly=process.argv.includes('--map-only');
 const drive=process.argv.includes('--drive'),isFile=url.startsWith('file:');
-const name=[isFile?'file':'hosted',mobile?'touch':'desktop',mapOnly?'map':drive?'drive':'ride'].join('-');
+const tourKey=process.env.TOUR||'',index=tourKey?tours.findIndex(t=>t.poster===tourKey):0;
+assert.ok(index>=0&&(!tourKey||!drive&&!mapOnly&&tours[index].mode!=='drive'),'TOUR must name a valid passenger or exterior preset');
+const name=[isFile?'file':'hosted',mobile?'touch':'desktop',mapOnly?'map':drive?'drive':tourKey||'ride'].join('-');
 const dir='qa/release/'+name+'/';mkdirSync(dir,{recursive:true});
 const browser=await chromium.launch({executablePath:process.env.CHROME||(existsSync('/tmp/chromium')?'/tmp/chromium':undefined),args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage','--ignore-gpu-blocklist']});
 const page=await browser.newPage({viewport:mobile?{width:390,height:844}:mapOnly?{width:1440,height:900}:{width:963,height:600},deviceScaleFactor:1,hasTouch:mobile,isMobile:mobile});
@@ -53,7 +55,7 @@ try{
    });
    assert.deepEqual(photos,{unique:tours.length,valid:true});
    log('Tour cards',photos);await shot('rides');
-   await click('#modal [data-do=tour][data-id="0"]');
+   await click('#modal [data-do=tour][data-id="'+index+'"]');
   }
   await page.waitForFunction(()=>!document.querySelector('#loading').hidden||!document.querySelector('#ride').hidden);
   await page.waitForFunction(()=>document.querySelector('#loading').hidden||document.querySelector('#modal[open][data-topic=graphics]'));
@@ -61,7 +63,7 @@ try{
   assert(!err,err);
   await page.keyboard.press('p');await el('#pauseSign').waitFor({state:'visible'});
   const state=await page.evaluate(()=>({view:document.querySelector('#views [aria-pressed=true]')?.dataset.view,mode:document.querySelector('#driveType').textContent,heading:document.querySelector('#routeBox').innerText,display:document.querySelector('#warning').textContent,canvas:[document.querySelector('#screen').width,document.querySelector('#screen').height]}));
-  assert.equal(state.view,drive?'cab':'exterior');assert.equal(state.mode,drive?'MANUAL':'AUTO');
+  assert.equal(state.view,drive?'cab':tours[index].view);assert.equal(state.mode,drive?'MANUAL':'AUTO');
   assert(state.canvas[0]>=100&&state.canvas[1]>=100);
   log('Entered 3D',state);await shot('game');
   await page.keyboard.press('2');await el('#views [data-view=passenger][aria-pressed=true]').waitFor();

@@ -4,6 +4,8 @@
 
 To move through a train yourself, start **Scenic rides → Step off at Kendall/MIT**. Select **Walk** and drag to look around. Walk up to an empty cushion, tap **Sit** and then **Stand**, or use **Step off** at an open door. You can walk along the platform and board the next train. At Assembly and Malden Center you can also cross the island to change direction. See [Platform Life](docs/platform-life.md) for the full sequence and limits.
 
+For a night ride, try **Scenic rides → Esplanade after dark**. Face the side window at Charles/MGH. Press **O** to frame the station sign or capture the bridge as you leave.
+
 The fastest way to explore is **Scenic rides → Across the Charles**. The Red Line emerges into daylight on the Longfellow Bridge. Drag around the train, switch to the cab, or listen from the first car. For the tight Green Line turn, choose **The Boylston curve** and use headphones.
 
 ## Play
