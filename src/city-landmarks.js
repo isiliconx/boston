@@ -70,9 +70,27 @@ export function landmarks(world,project,terrain){
  frame=M({color:0x697278,roughness:.7,metalness:.33}),brick=M({color:0x704743,roughness:.9});
  const aviation=M({color:0xb32421,emissive:0xff1e0b,emissiveIntensity:.22}),
  icy=M({color:0x709db7,emissive:0x426fa1,emissiveIntensity:0}),
+ skywalk=M({color:0xc7c3c0,emissive:0x9a8bc6,emissiveIntensity:0,roughness:.46}),
+ crownLight=M({color:0x8c8c85,emissive:0xc7bb9f,emissiveIntensity:0,roughness:.43}),
+ crownGlass=M({color:0x65717c,metalness:.37,roughness:.29,emissive:0x918a7c,emissiveIntensity:0}),
  engineGold=M({color:0xcb932e,metalness:.53,roughness:.32,emissive:0x4b280a,emissiveIntensity:.07});
- const prud=slot(-71.08251886,42.34715752,'Prudential Tower crown',.35);
- place(prud,cuboid(31.2,5.3,35),concrete,0,225.4,0);
+ const prud=slot(-71.08251886,42.34715752,'Prudential Tower crown',.346);
+ place(prud,cuboid(36.4,3.4,45.8),crownGlass,0,226.15,0);
+ for(let j=0;j<3;j++){
+  const height=225.22+j*.98,w=38.5-j*.49,d=47.2-j*.41;
+  // The Skywalk/Top of the Hub crown reads as narrow continuous lines, not a luminous slab.
+  for(const side of [-1,1]){
+   place(prud,cuboid(w,.39,.31),skywalk,0,height,side*d*.5);
+   place(prud,cuboid(.31,.39,d),skywalk,side*w*.5,height,0);
+  }
+ }
+ for(const side of [-1,1]){
+  for(let n=0;n<15;n++){
+   place(prud,cuboid(.19,2.98,.15),frame,-18.35+n*2.62,225.98,side*22.93);
+   if(n<12)place(prud,cuboid(.15,2.98,.19),frame,side*18.25,225.98,-21.5+n*3.9);
+  }
+ }
+ place(prud,cuboid(36.9,.43,46.1),concrete,0,227.83,0);
  place(prud,cuboid(39.1,1.7,40),frame,0,222.31,0);
  place(prud,cuboid(23.8,2.65,24),metal,0,229.3,0);
  place(prud,cuboid(6.8,7,7.3,4),metal,4,232.7,0);
@@ -87,6 +105,78 @@ export function landmarks(world,project,terrain){
   place(prud,new T.SphereGeometry(.42,6,4),aviation,4,y,0);
  }
  merge(prud);
+ const hun=slot(-71.0815288,42.346466,'111 Huntington Avenue · open crown',.347);
+ const ellipsePoint=(a,y,r)=>[Math.sin(a)*r,y,Math.cos(a)*r];
+ for(let k=0;k<8;k++){
+  const a=k*Math.PI*.25;
+  let last=ellipsePoint(a,158.6,17.1);
+  for(let j=1;j<=7;j++){
+   const ang=j/7*Math.PI*.5,next=ellipsePoint(a,158.6+Math.sin(ang)*13.51,Math.cos(ang)*17.1+1.35*Math.sin(ang));
+   beam(hun,lightStone,last,next,.68,.62);
+   const h=next[1]-.21;
+   if(j>2)tube(hun,crownLight,[last[0],last[1]-.11,last[2]],[next[0],h,next[2]],.103);
+   last=next;
+  }
+ }
+ for(const [radius,height] of [[15.4,161.7],[12.3,165.93],[8.9,169.80]]){
+  const top=new T.TorusGeometry(radius,.156,6,32);top.rotateX(Math.PI/2);
+  place(hun,top,frame,0,height,0);
+ }
+ place(hun,new T.SphereGeometry(.245,7,5),aviation,0,172.22,0);
+ merge(hun);
+ const treehouse=slot(-71.096905,42.336639,'MassArt Tree House · Huntington Avenue',-.435);
+ const campusMetal=M({color:0xffffff,vertexColors:true,roughness:.52,metalness:.46,side:T.DoubleSide});
+ const campusGlass=M({color:0x5b666d,roughness:.23,metalness:.51,emissive:0xddcc99,emissiveIntensity:0});
+ const campusLit=M({color:0x5c6463,roughness:.25,metalness:.48,emissive:0xe7cc91,emissiveIntensity:0});
+ const campusConcrete=M({color:0x8d877d,roughness:.91});
+ const campusPanel=new T.BufferGeometry(),verts=[],normals=[],palette=[];
+ const canopyColors=[0x51483c,0x6c5b46,0x9a815d,0xad9771,0xb1a082];
+ const facades=[
+  {len:38.5,dx:0,dz:1,x:7.45,z:-19.25,nx:1,nz:0,yaw:Math.PI*.5},
+  {len:38.5,dx:0,dz:-1,x:-7.45,z:19.25,nx:-1,nz:0,yaw:-Math.PI*.5},
+  {len:14.9,dx:1,dz:0,x:-7.45,z:19.25,nx:0,nz:1,yaw:0},
+  {len:14.9,dx:-1,dz:0,x:7.45,z:-19.25,nx:0,nz:-1,yaw:Math.PI}
+ ];
+ const rand=n=>{const x=Math.sin(n*37.1738)*461217.321;return x-Math.floor(x);};
+ function skin(f,u,v,a,b,k,col){
+  for(const [x,y] of [[u,a],[v,a],[v,b],[u,a],[v,b],[u,b]]){
+   verts.push(f.x+f.dx*x+f.nx*k,y,f.z+f.dz*x+f.nz*k);
+   normals.push(f.nx,0,f.nz);palette.push(col.r,col.g,col.b);
+  }
+ }
+ place(treehouse,cuboid(15.13,5.18,39.1),campusGlass,0,2.67,0);
+ place(treehouse,cuboid(15.38,.31,39.41),campusConcrete,0,5.39,0);
+ place(treehouse,cuboid(14.78,2.2,37.3),campusConcrete,0,83.91,0);
+ for(const f of facades)for(let level=0;level<20;level++){
+  const y=5.51+level*3.866;
+  const row=canopyColors[Math.min(4,Math.floor(1+level*.18))];
+  const n=Math.floor(f.len/1.03);
+  for(let i=0;i<n;i++){
+   const u=f.len*i/n,v=f.len*(i+1)/n;
+   const r=rand(i*991+level*71+f.x*10),k=.014+.063*Math.floor(r*4);
+   const col=new T.Color(row).lerp(new T.Color(canopyColors[Math.min(4,Math.floor(r*5))]),.32+.36*r);
+   if((i+level*3)%5===1&&level<19){
+    const mw=.22+.22*r,trim=.028;
+    skin(f,u+trim,u+mw,y+.04,y+3.82,k,col);
+    skin(f,u+mw,v-trim,y+.04,y+.75+r*.45,k,col);
+    skin(f,u+mw,v-trim,y+2.81+r*.23,y+3.82,k,col);
+    const y0=y+.75+r*.45,y1=y+2.81+r*.23,center=(u+mw+v-trim)*.5;
+    const g=new T.PlaneGeometry(v-u-mw-trim,y1-y0);
+    place(treehouse,g,r>.56?campusLit:campusGlass,f.x+f.dx*center+f.nx*k*.89,(y0+y1)*.5,f.z+f.dz*center+f.nz*k*.89,f.yaw);
+    if(r>.83)skin(f,u+mw,v-trim,y+.03,y+.24,k+.022,new T.Color(0x737c54));
+   }else skin(f,u+.011,v-.011,y+.018,y+3.848,k,col);
+  }
+ }
+ campusPanel.setAttribute('position',new T.Float32BufferAttribute(verts,3));
+ campusPanel.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+ campusPanel.setAttribute('color',new T.Float32BufferAttribute(palette,3));
+ campusPanel.computeBoundingSphere();
+ for(const f of facades){
+  const trim=.19,fw=f.x+f.dx*f.len*.5,fz=f.z+f.dz*f.len*.5;
+  place(treehouse,cuboid(f.len+.16,1.4,trim),campusConcrete,fw,84.62,fz,f.yaw);
+ }
+ merge(treehouse);
+ const panels=new T.Mesh(campusPanel,campusMetal);panels.receiveShadow=true;panels.castShadow=true;treehouse.add(panels);
  const dome=slot(-71.063801,42.35877,'Massachusetts State House',-.096);
  const dm=11.1;
  place(dome,new T.CylinderGeometry(dm,dm,5.5,32),lightStone,0,19.5,0);
@@ -231,6 +321,8 @@ export function landmarks(world,project,terrain){
   });
 
   cm.emissiveIntensity=night*.8;sm.emissiveIntensity=.105+.62*night;
+  skywalk.emissiveIntensity=.015+night*3.21;crownLight.emissiveIntensity=night*.81;crownGlass.emissiveIntensity=night*.24;
+  campusLit.emissiveIntensity=night*.56;campusGlass.emissiveIntensity=night*.05;
   icy.emissiveIntensity=.08+night*1.07;aviation.emissiveIntensity=(.14+.95*night)*(.3+.7*Math.pow(Math.max(0,Math.cos(t*2.62)),4));
   engineGold.emissiveIntensity=.065+night*.28;
  },dispose(){

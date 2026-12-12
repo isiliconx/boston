@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {MeshBatch,polygon,boundsOf,unpack,Y} from './city-geometry.js';
 import {hash} from './city-materials.js';
+import {createShore} from './city-shore.js';
 
 // This pass contains only a batched GIS silhouette. It never renders the
 // main scene recursively (no trains, particles, shadows or post-processing).
@@ -21,9 +22,10 @@ function hull(batch,rings,y,top,base,id){
   batch.quad([b[0],y,b[1]],[a[0],y,a[1]],[a[0],top,a[1]],[b[0],top,b[1]],normal,[[u,v],[u+cols,v],[u+cols,v+stories],[u,v+stories]],c);
  }
 }
-export function createReflection(data,ground,resource,sourceScene){
+export function createReflection(data,ground,resource,sourceScene,path,frame,shoreRoot){
  const projection=new T.PerspectiveCamera();
  const caster=new T.Scene();
+ const shores=createShore(data,ground,shoreRoot,caster);
  const fill=new T.MeshBasicMaterial({vertexColors:true,toneMapped:false,side:T.DoubleSide});
  const frameLight={value:1},frameNight={value:0},reflection={value:null},reflectionMatrix={value:new T.Matrix4()},enabled={value:0};
  let framebuffer=null, built=false, ticking=false,last=-Infinity, previous=new T.Vector3(Infinity,0,0);
@@ -68,6 +70,28 @@ export function createReflection(data,ground,resource,sourceScene){
    }
   }
   for(const batch of batches.values())if(batch.size)caster.add(new T.Mesh(batch.geometry(),fill));
+  const bridge=path?.route==='Red'&&path.sections.find(s=>s.type==='bridge'&&s.end-s.start>325);
+  if(bridge&&frame){
+   const deck=new MeshBatch(),stone=new T.Color(0x5e6060),steel=new T.Color(0x434746);
+   for(let d=bridge.start;d<bridge.end;d+=22){
+    const end=Math.min(d+22,bridge.end),fa=frame(d),fb=frame(end);
+    const corner=(f,x,y)=>new T.Vector3(x-f.spacing*.5,y,0).applyQuaternion(f.quaternion).add(f.position).toArray();
+    for(const side of [-1,1]){
+     const x=side*(side===1?13.8:10.3);
+     deck.quad(corner(fa,x,-1.7),corner(fb,x,-1.7),corner(fb,x,-.25),corner(fa,x,-.25),[side,0,0],null,steel);
+    }
+    if(Math.floor((d-bridge.start)/22)%3===1){
+     const at=frame((d+end)*.5),mat=stone.clone().multiplyScalar(.91+.10*Math.sin(d));
+     for(const side of [-1,1]){
+      const x=side*(side===1?12.9:9.5);
+      const a=corner(fa,x,Y.water-fa.position.y-.05),b=corner(fb,x,Y.water-fb.position.y-.05);
+      const h=a.map((v,i)=>i===1?v:(v+at.position.getComponent(i))*.5),j=b.map((v,i)=>i===1?v:(v+at.position.getComponent(i))*.5);
+      deck.quad(h,j,corner(fb,x,-1.48),corner(fa,x,-1.48),[side,0,0],null,mat);
+     }
+    }
+   }
+   if(deck.size)caster.add(new T.Mesh(deck.geometry(),fill));
+  }
   built=true;
  }
  function moveLight(){
@@ -78,7 +102,12 @@ export function createReflection(data,ground,resource,sourceScene){
   }
  }
  function update(p,q,n,w,hidden){
-  quality=q;night=n;wet=w;moveLight();
+  quality=q;night=n;wet=w;moveLight();shores.update(night,!hidden);
+  const sky=sourceScene.userData.citySky;
+  resource.skyMap.value=sky?.panorama.value??null;resource.skyEnabled.value=Number(!!resource.skyMap.value);
+  resource.skyHaze.value.copy(sky?.haze.value??resource.skyHaze.value);
+  resource.skyWeather.value=sky?.weather.value??0;
+  resource.skyTwilight.value=sky?.twilight.value??0;
   frameLight.value=(.67-.31*w)*(1-.84*n);frameNight.value=n*(1-.36*w);
   // The Charles and the harbor fill most exposed water views. Suburban
   // ponds do not pay for, or incorrectly receive, the downtown probe.
@@ -134,7 +163,7 @@ export function createReflection(data,ground,resource,sourceScene){
  }
  Object.assign(resource,{reflection,reflectionMatrix,reflectionEnabled:enabled,sunUniform,sunStrength});
  return {update,before,stats:()=>({reflectionRenders:draws,reflectionTriangles:lastTriangles,reflectionCalls:lastCalls}),dispose(){
-  framebuffer?.dispose();for(const mesh of caster.children)mesh.geometry.dispose();
+  framebuffer?.dispose();shores.dispose();for(const mesh of caster.children)mesh.geometry.dispose();
   caster.clear();fill.dispose();
  }};
 }

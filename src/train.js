@@ -1,5 +1,7 @@
+import {fitBodyImage} from './body-image.js';
+import {electronicSigns} from './saloon.js';
 import * as T from 'three';
-import { Batch, clamp, mix } from './trainGeo.js';
+import { Batch, clamp } from './trainGeo.js';
 import { FLEET, normalizeRoute, chooseFleet, serialFor, insideFloor, carSideX } from './trainSpec.js';
 import { trainMaterials, trainAtlas, releaseTrainPatterns } from './trainPaint.js';
 import { bodyHalf,cabOffset,roofY,bogie,overheadEquipment,sectionBody,underside } from './trainBody.js';
@@ -59,9 +61,9 @@ function tinyUndercarriage(b,m,p,center){
     b.rod(m.wheel,[s*.64,y,z],[s*.92,y,z],p.wheel,10);
   }
 }
-function makeTemplate(p,serial,headsign,branch,role,detail) {
+function makeTemplate(p,serial,headsign,branch,role,detail,path) {
   const high=detail==='high', low=detail==='low';
-  const m=trainMaterials(p),at=trainAtlas(p,serial,headsign,branch);
+  const m=trainMaterials(p),at=trainAtlas(p,serial,headsign,branch,low?.25:high?1:.50,path);
   const root=new T.Group(), B=bodyHalf(p), outer=B-p.nose;
   const cabFront=role==='lead'||p.heritage||p.articulated,cabBack=(!p.heritage&&role==='tail')||p.articulated;
   const doorNames=[];
@@ -70,16 +72,11 @@ function makeTemplate(p,serial,headsign,branch,role,detail) {
     const g=new T.Group(), batch=new Batch();g.name='body-segment-'+j;
     const doors=[];
     const f=j===0&&cabFront,tail=j===ranges.length-1&&cabBack;
-    sectionBody({staticBatch:batch,m,p,atlas:at,doors,lo,hi,cabFront:f,cabBack:tail});
+    sectionBody({detail:low?'low':high?'high':'medium',staticBatch:batch,m,p,atlas:at,doors,lo,hi,cabFront:f,cabBack:tail});
     if(!low) {
       sectionInterior({b:batch,m,p,atlas:at,lo,hi,cabFront:f,cabBack:tail,detail:high});
       if(f) {
-        const controls=cabin({b:batch,m,p,atlas:at,front:true,detail:high});
-        if(controls) {
-          controls.needle.name='speed-needle';
-          controls.lever.name='traction-lever';
-          g.add(controls.needle,controls.lever);
-        }
+        cabin({b:batch,m,p,atlas:at,front:true,detail:high});
       }
       if(tail)cabin({b:batch,m,p,atlas:at,front:false,detail:false});
     }
@@ -96,11 +93,11 @@ function makeTemplate(p,serial,headsign,branch,role,detail) {
     if(!low)underside(batch,m,p,lo,hi);
     if(j===0){
       noseRoof(batch,m,p,-1);
-      endFace({b:batch,p,m,atlas:at,front:true,operating:cabFront,lights:role==='lead'?'lead':'off'});
+      endFace({detail:low?'low':high?'high':'medium',b:batch,p,m,atlas:at,front:true,operating:cabFront,lights:role==='lead'?'lead':'off'});
     }
     if(j===ranges.length-1) {
       noseRoof(batch,m,p,1);
-      endFace({b:batch,p,m,atlas:at,front:false,operating:cabBack,lights:role==='tail'||p.heritage?'tail':'off'});
+      endFace({detail:low?'low':high?'high':'medium',b:batch,p,m,atlas:at,front:false,operating:cabBack,lights:role==='tail'||p.heritage?'tail':'off'});
     }
     overheadEquipment(batch,m,p,lo,hi);
     if(j===0) {
@@ -132,8 +129,9 @@ function makeTemplate(p,serial,headsign,branch,role,detail) {
     if(low)tinyUndercarriage(b,m,p,0);else bogie(b,m,p,0,true);
     b.finish(bellows);root.add(bellows);
   }
+  if(!low)fitBodyImage(m,p);
   root.name=p.series+' / '+serial;
-  return {root,doorNames,m,at,refs:0};
+  return {root,doorNames,m,at,refs:0,serial};
 }
 function disposeTemplate(template) {
   template.root.traverse(o=>{if(o.isMesh)o.geometry.dispose();});
@@ -163,21 +161,25 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
     const serial=serialFor(profile,options.detail==='low'?'':label,i);
     const role=i===0?'lead':i===count-1?'tail':'middle';
     const useDetail=options.detail==='low'?'low':i===0?'high':'mid';
-    const key=JSON.stringify([classId,serial,String(headsign),branch,role,useDetail]);
+    // Geometry is identical on non-driving intermediate cars of the same
+    // type. Keep shell batches shared; only the printed car number changes.
+    const key=JSON.stringify([classId,role==='middle'?serialFor(profile,label,0):serial,String(headsign),branch,role,useDetail,options.path?.id]);
     let template=templates.get(key);
     if(!template) {
-      template=makeTemplate(profile,serial,headsign,branch,role,useDetail);
+      template=makeTemplate(profile,serial,headsign,branch,role,useDetail,options.path);
       templates.set(key,template);
     }
     template.refs++;
     const group=template.root.clone(true),sections=profile.articulated?[group.getObjectByName('body-segment-0'),group.getObjectByName('body-segment-1')]:[];
+    const markings=template.serial===serial?null:trainAtlas(profile,serial,headsign,branch,useDetail==='low'?.25:.5,options.path);
+    if(markings)group.traverse(o=>{if(o.isMesh&&o.material===template.at.material)o.material=markings.material});
     const doors=template.doorNames.map(d=>{
       const assembly=group.getObjectByName(d.name);
       return {...d,group:assembly,outer:d.fold?assembly.getObjectByName('fold-outer'):null,inner:d.fold?assembly.getObjectByName('fold-inner'):null};
     });
-    const collector=group.getObjectByName('collector'),needle=group.getObjectByName('speed-needle'),lever=group.getObjectByName('traction-lever');
-    const car={group,length:profile.length,sections,articulationLength:profile.artLength||0,profile,serial,roofHeight:profile.H,radius:profile.width*.5};
-    cars.push(car);internal.push({template,key,car,doors,collector,needle,lever});
+    const collector=group.getObjectByName('collector');
+    const car={group,signs:template.at.signs,glass:template.m.glass,materials:template.m,length:profile.length,sections,articulationLength:profile.artLength||0,profile,serial,roofHeight:profile.H,radius:profile.width*.5};
+    cars.push(car);internal.push({template,key,car,markings,doors,collector});
   }
   const l=cars[0], at=bodyHalf(l.profile), floor=insideFloor(l.profile,at-.8), P=cabOffset(l.profile);
   const cab=new T.Vector3(l.profile.heritage?-.18:l.profile.articulated?-.26:.72,
@@ -189,7 +191,7 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
     if(disposed)return;
     const amount=clamp(door);
     for(const [i,info] of internal.entries()) {
-      const {car,doors,collector,needle,lever,template}=info;
+      const {car,doors,collector,template}=info;
       const moist=clamp(Number(wet)||0), pm=template.m;
       pm.glass.userData.wet.value=moist;
       pm.glass.userData.time.value=time;
@@ -215,23 +217,26 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
         }
       }
       if(collector)collector.scale.y=car.profile.id==='blue'?(overhead?1:.21):1;
-      if(needle)needle.rotation.z=(225-clamp(speed*2.236936/70)*270)*Math.PI/180;
-      if(lever)lever.rotation.x=mix(.53,-.53,clamp((throttle+1)*.5));
     }
   }
   function dispose() {
     if(disposed)return;
     disposed=true;
+    train.operator?.dispose();
+    train.signs?.dispose();
     for(const info of internal) {
       info.car.group.removeFromParent();info.car.group.clear();
+      if(info.markings){info.markings.material.dispose();info.markings.texture?.dispose()}
       if(--info.template.refs===0) {
         templates.delete(info.key);
         disposeTemplate(info.template);
       }
     }
+    internal.length=0;
     if(templates.size===0)releaseTrainPatterns();
   }
   const train={cars,cab,passenger,fleet,series:proto.series,update,dispose};
+  train.signs=electronicSigns(train,options.path);
   update();
   return train;
 }

@@ -1,6 +1,10 @@
+import {cabKeys,notch} from './driver.js';
+import {preparePeople} from './people-assets.js';
+import {Journey} from './journey.js';
+import {Viewfinder} from './photo.js';
 import {prepareLayers} from './materials.js';
 import {calendarAt} from './sky-boston.js';
-import {$,icon,esc,badge,tint,time4,hourOf,localClock,weatherIcon,weatherNames,loadAsset,toast,setText,setHTML,show,nextPaint,panel,dismiss} from './common.js';
+import {$,icon,esc,badge,tint,time4,hourOf,localClock,weatherIcon,weatherNames,loadAsset,optionalAsset,toast,setText,setHTML,show,nextPaint,panel,dismiss} from './common.js';
 import {createMetricFrame,clamp,nearestStop,sectionAt} from './geometry.js';
 import {Run,MPH,routeName,vehicleTag,scenario,formatDistance} from './service.js';
 import {World} from './world.js';
@@ -16,8 +20,9 @@ const freshScreen=()=>{
  return canvas;
 };
 export class Experience{
- constructor({network,paths,settings,getFleet,now,onExit,showStops}){
-  Object.assign(this,{network,paths,settings,getFleet,now,onExit,showStops});
+ constructor({network,paths,settings,timetable,platformInputs,getFleet,now,onExit,showStops,resumeService}){
+  Object.assign(this,{network,paths,settings,timetable,platformInputs,getFleet,now,onExit,showStops,resumeService});
+  this.photo=new Viewfinder(this);
   this.generation=0;this.loading=false;this.pending=[];this.run=null;this.world=null;this.audio=null;
   this.rate=1;this.paused=false;this.hud=true;this.lastFrame=0;this.tabs=views;
   this.lastTouch=0;this.guideDismissed=false;this.panelPause=false;
@@ -25,18 +30,42 @@ export class Experience{
   // An observed train stays on the clock unless the user explicitly pauses.
   const modal=$('modal');
   new MutationObserver(()=>{
-   const next=Boolean(this.active&&modal.open&&!this.run.live&&!this.run.ended);
+   const next=Boolean(this.active&&modal.open&&!this.journey?.live&&(!this.run.ended||this.journey?.outside));
    if(this.panelPause===next)return;
    this.panelPause=next;
    if(this.active){this.lastFrame=performance.now();this.dirty=true;this.audioTick()}
   }).observe(modal,{attributes:true,attributeFilter:['open']});
   document.addEventListener('visibilitychange',()=>{
    if(!this.run)return;
-   if(document.hidden){this.freeze(true);if(this.run.live)this.detach('Live follow stopped while the page was hidden.')}
-   else this.lastFrame=performance.now();
+   if(document.hidden){
+    this.world?.releaseKeys?.();
+    if(this.journey?.live){this.wasAway=Date.now()/1000;this.audioTick()}
+    else this.freeze(true);
+   }
+   else{
+    if(this.wasAway){this.journey?.returnToService(Date.now()/1000-this.wasAway);this.wasAway=null;this.resumeService?.()}
+    this.lastFrame=performance.now();
+   }
   });
   $('views').innerHTML=views.map(([id,sym,name])=>'<button data-do="camera" data-view="'+id+'" title="'+name+'" aria-label="'+name+'">'+icon(sym,18)+'<span>'+name+'</span></button>').join('');
   $('effort').innerHTML='<i></i>'.repeat(10);
+  window.addEventListener('keyup',e=>{if(e.key.toLowerCase()==='b')this.world?.driver.release()});
+  const signal=$('cabSignal');
+  $('cabTouch').addEventListener('click',e=>{
+   const key=e.target.closest('[data-cab]')?.dataset.cab;
+   if(key&&this.active&&!this.run.automatic&&this.world.view==='cab'&&this.world.driver.focus)this.cabCommand(key);
+  });
+  // The horn is a momentary control, including on touch. A light-rail bell
+  // instead rings once on the leading edge of each press.
+  signal.addEventListener('pointerdown',e=>{
+   if(!this.active||this.run.automatic||e.button>0)return;
+   signal.setPointerCapture(e.pointerId);this.cabCommand('signal');
+  });
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])
+   signal.addEventListener(type,()=>this.world?.driver.release());
+  signal.addEventListener('click',e=>{
+   if(e.detail===0&&this.active&&!this.run.automatic){this.cabCommand('signal');this.world.driver.release()}
+  });
  }
  get active(){return Boolean(this.run&&this.world&&!this.loading)}
  async start(vehicle,mode,custom={}){
@@ -57,23 +86,26 @@ export class Experience{
   setText('loadingDetail','Preparing '+routeName(path.route)+' · '+vehicleTag(vehicle));
   show('loading');show('guide',false);show('toast',false);show('ride');show('hud');show('unhide',false);show('home',false);
   this.audio=createAudio();this.audio.volume(this.settings.volume);
+  if(this.settings.sound)this.audio.prepare(path.route);
   if(this.settings.sound)this.audio.resume().then(ok=>{if(!ok&&serial===this.generation){this.settings.sound=false;this.renderStatic()}});
   try{
-   const [city,terrain,sky,alignment]=await Promise.all([loadAsset('city-world'),loadAsset('city-terrain'),loadAsset('sky',true),loadAsset('transit-rail'),prepareLayers()]);
+   const [city,terrain,sky,alignment,ground]=await Promise.all([
+    loadAsset('city-world'),loadAsset('city-terrain'),loadAsset('sky',true),loadAsset('transit-rail'),
+    optionalAsset('ground'),prepareLayers(),optionalAsset('people').then(preparePeople)
+   ]);
    if(serial!==this.generation)return;
    setText('loadingDetail','Laying track and placing '+path.stops.length+' stations');
    await nextPaint();if(serial!==this.generation)return;
    const frame=createMetricFrame(path,terrain,alignment);
    const run=this.run=new Run(path,frame,vehicle,mode,event=>this.event(event));
    this.frame=frame;this.isLiveFollow=run.live;
-   if(run.live&&Date.now()/1000-vehicle.updated>120){run.live=false;this.isLiveFollow=false}
    this.startDistance=run.d;this.via=custom.via||'';
    this.summaryShown=false;
    this.timeOffset=0;
    setText('loadingDetail','Preparing lights, reflections and cabin sound');
    await nextPaint();if(serial!==this.generation)return;
    const canvas=freshScreen();
-   const world=this.world=new World({canvas,network:this.network,run,data:{...city,terrain,alignment},sky,quality:this.settings.quality,reduced:this.settings.reduced});
+   const world=this.world=new World({canvas,network:this.network,run,data:{...city,terrain,alignment,ground},sky,quality:this.settings.quality,reduced:this.settings.reduced});
    const gl=world.renderer.getContext();
    const debug=gl.getExtension('WEBGL_debug_renderer_info');
    const software=debug&&/swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL));
@@ -83,6 +115,8 @@ export class Experience{
    this.software=Boolean(software);
    world.setView(custom.view||(mode==='drive'?'cab':'passenger'));
    if(custom.cam)Object.assign(world,custom.cam);
+   if(custom.desk&&!run.automatic&&world.view==='cab')world.driver.focus=true;
+   this.journey=new Journey(this);this.bindCab();
    canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault();
     if(this.generation===serial)this.fail(new Error('Your browser reset the 3D scene. Try Performance quality or close other graphics-heavy tabs.'));
@@ -119,7 +153,10 @@ export class Experience{
   panel('graphics','Scene unavailable','<p>'+detail+'</p><p>The map, timetable and route browser are still available.</p><button class="solid stretch" data-do="settings">Open settings</button>');
  }
  reset(){
-  this.generation++;this.loading=false;
+  this.photo.close(true);this.generation++;this.loading=false;
+  try{this.journey?.dispose()}catch{}
+  this.journey=null;this.wasAway=null;
+  this.world?.driver.clear();
   try{this.audio?.dispose()}catch{}
   try{const renderer=this.world?.renderer;this.world?.dispose();renderer?.forceContextLoss()}catch{}
   this.run=this.world=this.audio=null;this.pending=[];
@@ -143,11 +180,13 @@ export class Experience{
   this.start(v,mode);
  }
  event(e){
+  const platform=e.kind.startsWith('platform');
+  if(this.journey?.outside&&!platform&&e.kind!=='boarding')return;
   if(e.kind==='miss'){toast('Missed '+e.station+'. Continue to the next station.');return}
   const doors=e.route==='Mattapan'?'':e.side===-1?' · Doors on the left':e.side===1?' · Doors on the right':e.side===0?' · Both sides':'';
   const destination=e.station===e.headsign?' · Last stop':' · To '+e.headsign;
-  const text=e.kind==='approach'?'Approaching '+e.station+doors:e.kind==='depart'?'Next stop: '+e.station+doors:e.station+destination;
-  this.caption={text,until:(this.run?.clock||0)+6};
+  const text=platform?(e.kind==='platformApproach'?'Approaching: ':'Now boarding: ')+routeName(e.route)+' to '+e.headsign:e.kind==='approach'?'Approaching '+e.station+doors:e.kind==='depart'?'Next stop: '+e.station+doors:e.station+destination;
+  this.caption={text,until:(this.journey?.elapsed??this.run?.clock??0)+6};
   this.pending.push(e);
  }
  params(){
@@ -155,32 +194,43 @@ export class Experience{
   const synced=s.sun==='boston'||s.sun==='auto'&&this.isLiveFollow;
   const src=synced?hourOf(Date.now()/1000):s.hour;
   const speed=s.sun==='cycle'?60:synced?0:1;
-  this.hour=(src+(r.clock-(r.clockStart||0))*speed/3600)%24;
-  return {weather:s.weather,hour:this.hour,fleet:this.getFleet(),calendar:calendarAt(synced?Date.now()/1000:this.started)};
+  this.hour=(src+((this.journey?.elapsed??r.clock)-(r.clockStart||0))*speed/3600)%24;
+  return {weather:s.weather,hour:this.hour,...(this.journey?.environment()??{fleet:this.getFleet()}),calendar:calendarAt(synced?Date.now()/1000:this.started)};
  }
  audioTick(){
   const {audio,run:r,world:w,settings:s}=this;if(!r||!audio||!w)return;
   const base={...w.audioInfo,speed:r.speed,acceleration:r.a,curve:r.frame.curve(r.d),door:r.door,route:r.path.route,
    station:r.path.stops[nearestStop(r.path,r.d)].name,section:sectionAt(r.path,r.d).type,
-   view:w.view,time:r.clock,muted:this.paused||this.panelPause||!s.sound,side:r.side,trainId:r.vehicle.id,
+   view:this.journey?.outside?'platform':w.view,time:this.journey?.elapsed??r.clock,muted:this.paused||this.panelPause||document.hidden||!s.sound,side:r.side,trainId:r.vehicle.id,
    variant:w.train.fleet,doorCommand:r.commandOpen?'open':r.door>0?'close':''};
+  if(this.journey?.outside){
+   const next=w.returning??w.incoming,i=next?.info,station=this.journey.atStation;
+   Object.assign(base,{station:station.name,section:sectionAt(r.path,station.d).type,curve:r.frame.curve(station.d)});
+   if(i)Object.assign(base,{speed:i.speed,acceleration:i.phase==='approach'?-.65:i.phase==='departing'?.8:0,door:i.door,side:i.side,
+      route:i.path.route,trainId:i.vehicle.id,variant:next.train.fleet,doorCommand:i.phase==='boarding'?'open':'close'});
+  }
+  base.throttle=r.lever/4;base.gear=w.driver.gear;
+  base.wiperMode=w.driver.wipers;base.wiperPhase=w.driver.wiperPhase;
   audio.update(base);
   if(!s.sound||this.paused){this.pending.length=0;return}
   if(this.panelPause)return;
   if(audio.ready)while(this.pending.length)audio.announce(this.pending.shift()).catch(()=>{});
  }
  guide(){
-  if(!this.run||this.guideDismissed||!this.settings.hints){show('guide',false);return}
+  if(!this.run||this.guideDismissed||!this.settings.hints||this.world?.driver.focus){show('guide',false);return}
   const r=this.run;
   let hint;
   const duration=r.automatic?10:23;
-  if(r.automatic){
-   hint=this.world.view==='passenger'?'Drag to look around. Pinch or scroll to zoom. Try a window seat or switch cameras above.':'Drag to look around. Pinch or scroll to zoom. Switch cameras above or take the controls.';
+  if(this.journey?.running){
+   hint=this.journey.outside?'Walk with WASD or the joystick. When doors open, use E to board. Trains leave on their own.':
+    'Walk with WASD or the joystick. Y sits in a nearby empty seat. E walks to the exit.';
+  }else if(r.automatic){
+   hint=this.world.view==='passenger'?'Tap Walk or press G, then use WASD to explore. E takes you to an open door.':'Drag to look around. Pinch or scroll to zoom. Switch cameras above or take the controls.';
   }else if(r.commandOpen){
-   hint='Close doors with D, then use + or W to add power. Start with two notches.';
+   hint='Press Z for the desk, or D to close the doors. Use + or W for power.';
   }else if(r.door>0)hint='Wait for the doors to close. The traction interlock holds the train still.';
-  else hint='W / S adjust power and brake. X coasts. Stop at the marker before opening doors with D.';
-  if(r.clock-this.lastChange>duration){show('guide',false);return}
+  else hint='W / S control power and brake. X coasts. Z shows the desk. Open doors at the marker with D.';
+  if((this.journey?.outside?this.journey.elapsed-this.journey.exitedAt:r.clock-this.lastChange)>duration){show('guide',false);return}
   setHTML('guide','<span>'+hint+'</span><button data-do="hideHint" aria-label="Dismiss tip">'+icon('close',16)+'</button>');show('guide');
  }
  renderStatic(){
@@ -188,6 +238,12 @@ export class Experience{
   const drive=!r.automatic;
   setHTML('routeBox',badge(r.path.route)+'<span><b>'+esc(r.path.headsign)+'</b><small>'+esc(r.live?'Live follow':drive?'Driving · simulation':'Ride · simulation')+'<span class="railSeries"> · '+esc(w.train.series||routeName(r.path.route))+'</span></small></span>'+icon('down',15));
   for(const el of $('views').children){el.classList.toggle('active',w.view===el.dataset.view);el.setAttribute('aria-pressed',String(el.classList.contains('active')))}
+  show('cabHUD',drive&&w.view==='cab');
+  $('ride').classList.toggle('atDesk',drive&&w.view==='cab'&&w.driver.focus);
+  $('desk').setAttribute('aria-pressed',String(w.driver.focus));
+  setHTML('desk',icon(w.driver.focus?'cab':'drive',16)+(w.driver.focus?'Look up':'Controls'));
+  this.cabLabels();
+  setText('cabSignal',w.driver.bell?'Bell':'Horn');$('cabSignal').title=w.driver.status('signal');
   show('manual',drive);show('sightsee',!drive&&w.view==='passenger');
   $('routeBox').title=routeName(r.path.route)+' · '+(w.train.series||'Train')+' · View itinerary';
   $('bottomHUD').classList.toggle('compactRide',!drive&&w.view!=='passenger');
@@ -200,27 +256,34 @@ export class Experience{
   $('pause').setAttribute('aria-label',this.paused?'Resume':'Pause');
   setText('rate',this.rate+'×');$('rate').title='Change simulation speed (1× / 2× / 4×)';
   setHTML('sound',icon(this.settings.sound?'audio':'mute',18));$('sound').title=this.settings.sound?'Mute (M)':'Enable sound (M)';
-  $('sound').setAttribute('aria-label',$('sound').title);show('pauseSign',this.paused&&this.hud);show('hud',this.hud);show('unhide',!this.hud);
+  $('sound').setAttribute('aria-label',$('sound').title);show('pauseSign',this.paused&&this.hud);show('hud',this.hud);
+  show('unhide',!this.hud&&!this.photo.lens);show('lensStub',!this.hud&&!this.photo.lens);
+  if(this.photo.lens)this.photo.changed();
+  this.journey?.staticHUD();
   const {weather}=this.settings;
   setHTML('weatherHUD','<button class="dark" title="Weather and lighting" data-do="settings">'+icon(weatherIcon(weather),17)+(this.settings.linkedWeather?'Logan · ':'')+weatherNames[weather]+'</button>');
  }
  updateHUD(){
   const {run:r}=this;if(!r||!this.hud)return;
-  const cue=this.caption,activeCaption=Boolean(this.settings.captions&&cue&&cue.until>r.clock);
+  const cue=this.caption,activeCaption=Boolean(this.settings.captions&&cue&&cue.until>(this.journey?.elapsed??r.clock));
   show('caption',activeCaption);if(activeCaption)setText('caption',cue.text);
   const prev=r.path.stops[r.next-1];
   setText('nextCaption',r.ended?'Terminus':r.docked||r.commandOpen?'At station':'Next station');
-  setText('distance',r.docked||r.commandOpen?'On platform':r.remaining<0?'Overshot':formatDistance(r.remaining));
+  setText('distance',r.commandOpen?'Doors open':r.docked?'Stopped':r.remaining<0?'Overshot':formatDistance(r.remaining));
   setText('nextName',r.stop.name);
   const f=prev?clamp(1-r.remaining/Math.max(1,r.stop.d-prev.d),0,1):1;
   $('stopLine').firstElementChild.style.width=(f*100).toFixed(2)+'%';
   const section=sectionAt(r.path,r.d);
-  setText('roadway',r.live?'Live · interpolated':categories[section.type]||'Surface');
+  setText('roadway',r.live?r.liveReportAge>=45?'Waiting for data':'Live · interpolated':categories[section.type]||'Surface');
   setText('simTime',time4(this.hour??this.settings.hour));
   const mph=Math.max(0,Math.round(r.speed*MPH)),limit=Math.round(r.limit*MPH);
   setText('mph',mph);setText('cap',limit);$('cap').title='Modeled advisory speed, mph';
   $('dial').style.strokeDasharray=(Math.min(1,mph/55)*75)+' 100';
-  setText('warning',r.message);
+  const d=this.world.driver;
+  const reset=d.eb&&r.speed<=.055;
+  $('eb').classList.toggle('latched',d.eb);$('eb').title=d.status('emergency')+' (Space)';
+  $('eb').setAttribute('aria-label',$('eb').title);$('eb').setAttribute('aria-pressed',String(d.eb));
+  setText('warning',r.live&&r.liveReportAge>=45?'No recent report':reset?'Stopped · press EB to reset':d.eb?'Emergency brake':!d.traction?'Traction neutral · T':r.message);
   const g=$('mph').closest('.gauges');g.classList.toggle('over',mph>limit+1);g.classList.toggle('warn',r.remaining<r.brakingDistance+10&&r.speed>.1);
   const c=$('effort').children;
   if(this.oldLever!==r.lever){
@@ -230,12 +293,12 @@ export class Experience{
    }
    this.oldLever=r.lever;
   }
-  setText('driveType',r.automatic?r.live?'FOLLOW':'AUTO':'MANUAL');
+  setText('driveType',r.automatic?r.live?r.liveReportAge>=45?'SIGNAL':'FOLLOW':'AUTO':'MANUAL');
   const target=r.docked?'Doors '+(r.side<0?'left':r.side>0?'right':'both sides'):'Brake dist. '+formatDistance(Math.max(0,r.brakingDistance));
-  setText('stopTarget',target);setText('notch',r.lever===-5?'EB':r.lever<0?'B'+-r.lever:r.lever>0?'P'+r.lever:'N');
+  setText('stopTarget',target);setText('notch',notch(r.lever));
   setHTML('doors',icon('door',17)+'<span>'+(r.commandOpen?'Close':'Open')+'</span>');
   $('doors').classList.toggle('open',r.commandOpen);
-  this.guide();
+  this.journey?.updateHUD();this.guide();
  }
  tick(ts){
   if(!this.active)return;
@@ -243,14 +306,17 @@ export class Experience{
   const raw=(ts-this.lastFrame)/1000;this.lastFrame=ts;
   if((this.paused||this.panelPause)&&!this.dirty&&Math.abs(w.walkGoal-w.walk)<.002)return;
   if(!this.paused&&!this.panelPause){
-   if(r.live&&Date.now()/1000-r.observation.updated>120)this.detach('This train stopped reporting. Continuing in simulation.');
-   const seconds=trim(raw,0,.40);
-   r.advance(seconds*this.rate);
+   if(r.live&&!this.journey.outside&&r.liveReportAge>=45&&!this.lostNotice){
+    this.lostNotice=true;toast('Signal lost. Waiting for fresh MBTA data. Choose Drive for a simulation.',4500);
+   }
+   if(r.liveReportAge<45)this.lostNotice=false;
+   const seconds=trim(raw,0,this.journey.live?3:.40);
+   this.journey.advance(seconds*this.rate);
   }
   this.dirty=false;
   const env=this.params();
-  w.render(env);this.audioTick();this.updateHUD();
-  if(!this.summaryShown&&r.ended){this.summaryShown=true;this.summary()}
+  w.render(env);this.photo.frame();this.audioTick();this.updateHUD();
+  if(!this.summaryShown&&this.run.ended&&!this.journey.outside&&!this.journey.running){this.summaryShown=true;this.summary()}
   if(!this.paused&&ts-this.lastResize>4300&&this.settings.quality!=='high'){
    this.monitorFrames.push(raw);
    if(this.monitorFrames.length>=39){
@@ -279,11 +345,15 @@ export class Experience{
  }
  freeze(value){
   if(!this.run)return;
+  if(value&&this.journey?.outside&&this.journey.live)return;
   if(value&&this.run.live)this.detach('Paused. This ride is now a separate simulation.');
+  if(value)this.world?.releaseKeys?.();
   this.paused=value;this.lastFrame=performance.now();this.dirty=true;
   this.renderStatic();this.audioTick();
  }
  view(id){
+  if(this.journey?.outside||this.journey?.a.cross)return;
+  if(this.journey?.running&&!this.journey.sit())return;
   if(!views.find(([k])=>k===id))return;
   this.windowSide=0;this.world.setView(id);this.dirty=true;this.renderStatic();
  }
@@ -299,56 +369,101 @@ export class Experience{
  }
  take(){
   const r=this.run;
-  if(!r.automatic)return;
+  if(!r.automatic||this.journey?.outside)return;
   const live=r.live;
   r.takeControl();this.lastChange=r.clock;this.guideDismissed=false;
   this.view('cab');if(live)toast('Driving your own copy. The live train is unaffected.');
  }
- lever(n){
-  if(this.run.ended)return;
-  this.take();
-  if(this.run.interlock&&n>0){toast(this.run.commandOpen?'Close doors first (D).':'Wait for the doors to finish closing.',1700);return}
-  this.run.setLever(n);
-  this.updateHUD();this.dirty=true;
+ bindCab(){
+  const w=this.world,d=w.driver;
+  d.sound=e=>{
+   if(e.on===false||this.settings.sound&&!this.paused&&!this.panelPause)this.audio?.control?.(e);
+  };
+  d.notice=text=>toast(text,2100);
+  d.announce=e=>this.event(e);
+  w.onCabCommand=(name,n)=>this.cabCommand(name,n);
+  w.onCabHint=(text,x,y)=>{
+   const box=$('cabTooltip');show('cabTooltip',!!text&&this.hud);
+   if(!text||!this.hud)return;
+   setText('cabTooltip',text);
+   box.style.left=clamp(x+12,5,Math.max(5,innerWidth-box.offsetWidth-8))+'px';
+   box.style.top=clamp(y-box.offsetHeight-22,6,innerHeight-45)+'px';
+  };
+ }
+ cabLabels(){
+  const d=this.world.driver;
+  if(!d.focus)return;
+  const labels={headlamps:['Lights off','Lights dim','Lights on'][d.headlamps],
+   wipers:'Wipe: '+d.wiperMode,cabLamp:d.cabLamp?'Cab on':'Cab off',enable:d.traction?'Traction':'Neutral'};
+  for(const el of $('cabTouch').children){
+   const key=el.dataset.cab;
+   if(labels[key])el.textContent=labels[key];
+   el.title=d.status(key);el.setAttribute('aria-label',el.title);
+   if(key==='enable'||key==='cabLamp')el.setAttribute('aria-pressed',String(key==='enable'?d.traction:d.cabLamp));
+  }
+ }
+ cabCommand(name,value){
+  const r=this.run,w=this.world;
+  if(!r||r.ended||r.automatic||this.journey?.outside)return;
+  if(name==='desk'&&w.view!=='cab')this.view('cab');
+  const d=w.driver;
+  const ok=name==='lever'?d.lever(value):d.command(name);
+  if(ok&&name==='desk'){
+   w.pan=0;w.tilt=0;w.zoom=1;w.onCabHint?.('');
+   this.guideDismissed=true;this.renderStatic();
+  }
+  if(ok)this.cabLabels();
+  if(ok&&['wipers','cabLamp','headlamps','enable'].includes(name))toast(d.status(name).replace(/ \([A-Z]\)$/,''),1200);
+  if(ok&&name==='emergency'&&!d.eb)toast('Brake reset. Controller in neutral.',1700);
+  this.audioTick();this.updateHUD();this.dirty=true;
  }
  action(name,button){
   if(name==='map'){this.leave();return true}
   if(name==='reverse'){this.restart(button.dataset.path);return true}
   if(!this.active)return false;
   const r=this.run,w=this.world;
+  if(this.photo.action(name))return true;
+  if(this.journey.action(name))return true;
+  if((this.journey.running||this.journey.a.cross)&&['control','power','brake','coast','emergency','door','desk','signal'].includes(name))return true;
+  if(this.journey.outside&&['window','cycle','camera'].includes(name))return true;
+  if(this.journey.outside&&this.journey.live&&(name==='rate'||name==='pause')){
+   toast('Live service keeps moving while you wait.');return true;
+  }
   switch(name){
    case 'camera':this.view(button.dataset.view);break;
    case 'cycle':this.view(views[(views.findIndex(([k])=>k===w.view)+1)%views.length][0]);break;
    case 'window':this.window();break;
-   case 'pause':if(r.ended)this.summary();else this.freeze(!this.paused);break;
+   case 'pause':if(r.ended&&!this.journey.running)this.summary();else this.freeze(!this.paused);break;
    case 'rate':this.detach('Playback speed changes this to a simulated ride.');this.rate=this.rate===4?1:this.rate*2;this.renderStatic();break;
    case 'sound':this.settings.sound=!this.settings.sound;if(this.settings.sound)this.audio.resume();this.renderStatic();this.audioTick();break;
    case 'hud':this.hud=!this.hud;this.renderStatic();break;
    case 'hideHint':this.guideDismissed=true;show('guide',false);break;
-   case 'control':if(r.automatic)this.take();else{r.handBack();this.renderStatic();this.updateHUD();toast('Automatic driver on. Continue to watch from any camera.')}break;
-   case 'power':this.lever(r.automatic?1:r.lever+1);break;
-   case 'brake':this.lever(r.automatic?-1:r.lever-1);break;
-   case 'coast':this.lever(0);break;
-   case 'emergency':this.lever(-5);break;
-   case 'door':
-    this.take();
-    if(!r.toggleDoors())toast(r.commandOpen?'Wait until the doors are open.':r.speed>.055?'Come to a complete stop before opening doors.':'Stop at the station marker to open doors.',2150);
-    this.updateHUD();break;
-   case 'itinerary':this.showStops(r.path,r.next);break;
+   case 'control':
+    if(r.automatic)this.take();
+    else if(w.driver.eb)toast('Reset the emergency brake before switching to Auto.',2200);
+    else{w.driver.resetAuto();r.handBack();this.renderStatic();this.updateHUD();toast('Automatic driver on. Continue to watch from any camera.')}
+    break;
+   case 'power':case 'brake':case 'coast':case 'emergency':case 'door':case 'desk':
+    this.take();this.cabCommand(name);break;
+   case 'itinerary':this.showStops(r.path,this.journey.outside?r.path.stops.indexOf(this.journey.atStation):r.next);break;
    case 'full':try{if(document.fullscreenElement)document.exitFullscreen();else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>toast('Fullscreen is unavailable here.'));else toast('Fullscreen is unavailable here.')}catch{toast('Fullscreen is unavailable here.')}break;
    default:return false;
   }
   this.dirty=true;return true;
  }
  key(e){
+  if(this.photo.key(e)||this.journey?.key(e))return;
   const k=e.key.toLowerCase();
+  if(cabKeys[k]&&!this.run.automatic){
+   e.preventDefault();if(!e.repeat)this.cabCommand(cabKeys[k]);return;
+  }
   if((k==='q'||k==='e')&&this.world.view==='exterior'){
    e.preventDefault();const w=this.world;
    w.orbitAlong=clamp(w.orbitAlong+(k==='e'?-1:1)*(e.repeat?.44:2.25),-2,Math.max(0,w.train.total-7));
    this.dirty=true;return;
   }
   if((k==='q'||k==='e')&&this.world.view==='passenger'){
-   e.preventDefault();const w=this.world,car=w.train.cars[0];
+   e.preventDefault();const w=this.world,car=w.train.cars[w.carIndex];
    const reach=car.length*.5-(car.profile.heritage?2.55:2.80);
    w.walkGoal=clamp(w.walkGoal+(k==='e'?-1:1)*(e.repeat?.092:.60),-reach-w.train.passenger.z,reach-w.train.passenger.z);
    this.dirty=true;return;

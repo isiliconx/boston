@@ -1,3 +1,6 @@
-import {readFileSync} from 'node:fs';
-const sources={asphalt:'asphalt_04',ballast:'gravel_floor_03',concrete:'concrete_wall_008'};
-export const materialAssets=Object.fromEntries(Object.entries(sources).map(([k,n])=>[k,'data:image/webp;base64,'+readFileSync('assets/materials/'+n+'.webp').toString('base64')]));
+import {readFileSync,readdirSync} from 'node:fs';
+const aliases={asphalt_04:'asphalt',gravel_floor_03:'ballast',concrete_wall_008:'concrete'};
+const root=new URL('../assets/materials/',import.meta.url);
+export const materialAssets=Object.fromEntries(readdirSync(root)
+  .filter(name=>/^[a-z0-9_-]+\.webp$/i.test(name)).sort()
+  .map(file=>{const key=file.slice(0,-5);return [aliases[key]||key,'data:image/webp;base64,'+readFileSync(new URL(file,root)).toString('base64')]}));

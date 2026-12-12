@@ -7,12 +7,28 @@ void main(){
  sampleUV=uv;
  gl_Position=vec4(position.xy,0.0,1.0);
 }`;
+// A single invalid half-float can poison a 44×48 region of the quarter-res
+// separable glow pass. Reject invalid radiance before any neighbourhood read
+// and recover the rare invalid center from finite samples on the same frame.
+const radiance=`
+vec3 cleanRadiance(vec2 uv) {
+ vec3 c=texture2D(source,uv).rgb;
+ if(any(isnan(c)))return vec3(0.);
+ return clamp(c,vec3(0.),vec3(96.));
+}
+vec3 baseRadiance(vec2 uv) {
+ vec3 c=texture2D(source,uv).rgb;
+ if(!any(isnan(c))&&!any(isinf(c)))return c;
+ vec2 x=vec2(2.25*pixel.x,0.),y=vec2(0.,2.25*pixel.y);
+ return (cleanRadiance(uv+x)+cleanRadiance(uv-x)+cleanRadiance(uv+y)+cleanRadiance(uv-y))*.25;
+}`;
 const bright=`
 varying vec2 sampleUV;
 uniform sampler2D source;
 uniform vec2 pixel;
+${radiance}
 vec3 tap(vec2 v) {
- vec3 c=texture2D(source,sampleUV+v*pixel).rgb;
+ vec3 c=cleanRadiance(sampleUV+v*pixel);
  float p=dot(c,vec3(.2126,.7152,.0722));
  return c*smoothstep(.86,2.6,p)/max(1.,p*.19);
 }
@@ -40,15 +56,43 @@ uniform vec2 planes;
 uniform float strength;
 uniform float interior;
 uniform float lowLight;
+uniform vec3 spot;
+${radiance}
 float pd(vec2 uv){
  float z=texture2D(depthMap,clamp(uv,vec2(0.),vec2(1.))).r;
  return (planes.x*planes.y)/(planes.y-z*(planes.y-planes.x));
+}
+// Optional thin-lens approximation for the viewfinder. Distances are in
+// metres. A spot is tied to a ray in the frame, not the mesh behind it.
+// Ignore background samples across near depth edges (door frames, poles).
+vec3 focusSample(vec2 uv,vec3 sharp){
+ float f=max(.24,pd(spot.xy));
+ float z=max(.16,pd(uv));
+ float scale=clamp(.0030/(pixel.y*(.098+frustum.y*frustum.y)),1.4,13.);
+ float coc=min(12.,scale*abs(1./z-1./f));
+ if(coc<=.38)return sharp;
+ vec3 sum=sharp;
+ float weight=1.;
+ vec2 axis=vec2(.9486833,.3162278);
+ const mat2 spin=mat2(-.73736888,.67549029,-.67549029,-.73736888);
+ for(int n=0;n<24;n++){
+  float rad=coc*sqrt((float(n)+.5)/24.);
+  vec2 p=uv+axis*pixel*rad;
+  float d=max(.16,pd(p));
+  float radius=min(12.,scale*abs(1./d-1./f));
+  float keep=(1.-smoothstep(.065,.37,(d-z)/z))*smoothstep(rad-1.,rad+.15,radius);
+  sum+=min(cleanRadiance(p),vec3(16.))*keep;
+  weight+=keep;
+  axis=spin*axis;
+ }
+ return mix(sharp,sum/weight,smoothstep(.38,1.4,coc));
 }
 vec3 at(vec2 uv){
  float d=pd(uv);
  return vec3((uv*2.-1.)*frustum,-1.)*d;
 }
-float contact(vec2 uv){
+float contact(vec2 uv,out vec3 normal){
+ normal=vec3(0.,0.,1.);
  vec3 p=at(uv);
  float dist=-p.z;
  if(dist>56.||dist<.10)return 1.;
@@ -57,7 +101,7 @@ float contact(vec2 uv){
  vec3 b=p-at(uv-dy),t=at(uv+dy)-p;
  vec3 xx=abs(r.z)<abs(l.z)?r:l;
  vec3 yy=abs(t.z)<abs(b.z)?t:b;
- vec3 normal=normalize(cross(xx,yy)+vec3(0.,0.,1.e-13));
+ normal=normalize(cross(xx,yy)+vec3(0.,0.,1.e-13));
  float size=clamp(.053*dist,.19,1.5);
  float span=clamp(size*.5/(dist*frustum.y*pixel.y),3.,34.);
  vec2 axis=vec2(.9486833,.3162278);
@@ -75,11 +119,95 @@ float contact(vec2 uv){
  float ao=clamp(amount*2.45/float(SAMPLES),0.,.41);
  return 1.-ao*strength*(1.-smoothstep(30.,56.,dist));
 }
+#ifdef FLOOR_LIGHT
+// Reproject scene-linear screen colour against the resolved depth buffer.
+// The purpose here is the broken sheen of rubber, pavers and rain-darkened
+// asphalt, not a second perfect mirror. The sky probe handles off-screen light.
+uniform vec3 eyeUp;
+uniform vec4 floorState; // vertical drop, vertical tolerance, finish, wetness
+uniform mat3 eyeBasis;
+uniform vec3 opticalOrigin;
+vec2 screenPoint(vec3 x){return .5-.5*x.xy/(frustum*x.z);}
+float mottling(vec3 x){
+ vec2 p=x.xz;
+ return .55+.15*sin(dot(p,vec2(8.4,9.5))+sin(p.x*3.2))+.11*sin(dot(p,vec2(-25.7,22.1)))+
+ .083*sin(p.y*93.6+p.x*58.)+.060*sin(103.*p.y)*sin(p.x*91.);
+}
+vec3 groundImage(vec3 actual,vec3 p,vec3 normal){
+ float strength=floorState.z;
+ if(strength<=0.||-p.z>44.||p.z>=-.1||dot(normal,eyeUp)<.91)return actual;
+ float drop=-dot(p,eyeUp),heightError=abs(drop-floorState.x);
+ float limit=floorState.y+.024*max(0.,-p.z-2.);
+ if(heightError>limit||drop<.48)return actual;
+ vec3 view=normalize(p);
+ // Depth quantization on shallow angles can move a highlight by several
+ // screen pixels. Restrict micro-normal influence to the wet exterior.
+ vec3 ray=reflect(view,normalize(mix(eyeUp,normal,.065+.21*floorState.w)));
+ if(ray.z>-.08||dot(ray,eyeUp)<.035)return actual;
+ float wet=floorState.w;
+ vec3 world=eyeBasis*p+opticalOrigin;
+ float wear=mottling(world);
+ float graze=clamp(1.+dot(view,normal),0.,1.);
+ float span=.046,prev=.017;
+ float crossing=0.;
+ vec2 hit=vec2(0.);
+ for(int i=0;i<17;i++){
+  span=span*1.39+.093;
+  vec3 q=p+span*ray;
+  vec2 t=screenPoint(q);
+  if(any(lessThan(t,vec2(.006)))||any(greaterThan(t,vec2(.994))))break;
+  float delta=-q.z-pd(t);
+  if(delta>.013){
+   // Do not bridge foreground silhouettes to unrelated geometry.
+   if(delta>max(.20,(span-prev)*2.7))return actual;
+   float hi=span,lo=prev;
+   for(int j=0;j<5;j++){
+    float mid=(hi+lo)*.5;
+    vec3 v=p+ray*mid;
+    if(-v.z>pd(screenPoint(v)))hi=mid;else lo=mid;
+   }
+   crossing=hi;
+   vec3 contact=p+ray*hi;
+   hit=screenPoint(contact);
+   float error=-contact.z-pd(hit);
+   if(error>max(.10,.05*hi))return actual;
+   break;
+  }
+  prev=span;
+ }
+ if(crossing<.15)return actual;
+ vec2 rim=min(hit,1.-hit);
+ float clip=smoothstep(.005,.16,min(rim.x,rim.y));
+ float visibility=clip*(1.-smoothstep(.45*limit,limit,heightError))*
+    (1.-smoothstep(10.,36.,crossing))*(1.-smoothstep(24.,44.,-p.z));
+ float rough=mix(2.73,1.22,wet)*(.89+.29*wear);
+ vec2 stepUV=pixel*rough*(.78+2.*smoothstep(.3,7.,crossing));
+ vec2 v=vec2(-1.12,.47)*stepUV,h=vec2(.36,1.71)*stepUV;
+ vec3 color=cleanRadiance(hit)*.24;
+ color+=(cleanRadiance(hit-v)+cleanRadiance(hit+v))*.19;
+ color+=(cleanRadiance(hit-h)+cleanRadiance(hit+h))*.13;
+ color+=(cleanRadiance(hit-h*2.)+cleanRadiance(hit+h*2.))*.06;
+ // Defocus distant fluorescent highlights and restore their warm halos.
+ color=mix(color,texture2D(glow,hit).rgb,.28);
+ float attenuation=strength*visibility*(.23+.9*graze*graze)*(.53+.76*wear);
+ // The waxed cabin already has the analytic line-light reflection.
+ // Screen colour contributes lower-energy silhouettes and moving glints.
+ float peak=mix(.26,1.43,wet);
+ vec3 ripple=color*(peak/(peak+max(max(color.r,color.g),color.b)+.0001));
+ return mix(actual,actual*.69+ripple,clamp(attenuation,0.,.42));
+}
+#endif
+
 void main(){
  vec2 uv=sampleUV;
  vec2 q=(uv-.5)*2.;
- vec3 rgb=texture2D(source,uv).rgb;
- float ao=contact(uv);
+ vec3 rgb=baseRadiance(uv);
+ if(spot.z>.5)rgb=focusSample(uv,rgb);
+ vec3 normal;
+ float ao=contact(uv,normal);
+ #ifdef FLOOR_LIGHT
+  rgb=groundImage(rgb,at(uv),normal);
+ #endif
  vec3 glare=texture2D(glow,uv).rgb;
  rgb=rgb*ao+glare*(.055+.037*interior+.038*lowLight);
  float lum=dot(rgb,vec3(.2126,.7152,.0722));
@@ -92,6 +220,13 @@ void main(){
  gl_FragColor=vec4(max(rgb,vec3(0.)),1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
+ #ifdef FLOOR_LIGHT
+  // A fine stationary reconstruction dither, strongest in low light.
+  // Applied after the transfer function: no bright float noise on black.
+  float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
+  float luma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));
+  gl_FragColor.rgb+=grain*(2.7+1.87*lowLight+.83*interior)/255.*smoothstep(.004,.09,luma)*(1.-smoothstep(.84,1.,luma));
+ #endif
 }`;
 const fullVertex=[-1,-1,0, 3,-1,0, -1,3,0];
 function shader(fragmentShader,uniforms={},toneMapped=false,defines={}){
@@ -114,11 +249,13 @@ export function createOptics(renderer,quality){
  const bloom=shader(bright,{source,pixel});
  const horizontal=shader(blur,{source:{value:tempA.texture},pixel:{value:new T.Vector2()}});
  const vertical=shader(blur,{source:{value:tempB.texture},pixel:{value:new T.Vector2()}});
- const finish=shader(imaging,{source,pixel,glow:{value:tempA.texture},depthMap:{value:depth},frustum:{value:new T.Vector2()},planes:{value:new T.Vector2()},strength:{value:high?.97:.82},interior:{value:0},lowLight:{value:0}},true,{SAMPLES:high?15:10});
+ const finish=shader(imaging,{source,pixel,spot:{value:new T.Vector3(.5,.5,0)},glow:{value:tempA.texture},depthMap:{value:depth},frustum:{value:new T.Vector2()},planes:{value:new T.Vector2()},strength:{value:high?.97:.82},interior:{value:0},lowLight:{value:0},
+  eyeUp:{value:new T.Vector3()},floorState:{value:new T.Vector4()},eyeBasis:{value:new T.Matrix3()},opticalOrigin:{value:new T.Vector3()}},
+  true,high?{SAMPLES:15,FLOOR_LIGHT:1}:{SAMPLES:10});
  const triangle=new T.Mesh(geom,bloom);triangle.frustumCulled=false;
  const pass=(material,target)=>{triangle.material=material;renderer.setRenderTarget(target);renderer.render(triangle,camera)};
  return {
-  draw(scene,eye,tunnel,night){
+  draw(scene,eye,tunnel,night,floor=null,lens=null){
    renderer.getDrawingBufferSize(w);
    if(output.width!==w.x||output.height!==w.y){
     output.setSize(w.x,w.y);
@@ -128,9 +265,18 @@ export function createOptics(renderer,quality){
     pixel.value.set(1/w.x,1/w.y);
    }
    const un=finish.uniforms;
+   un.spot.value.set(lens?.x??.5,lens?.y??.5,lens?.depth??0);
    un.frustum.value.set(1/eye.projectionMatrix.elements[0],1/eye.projectionMatrix.elements[5]);
    un.planes.value.set(eye.near,eye.far);un.interior.value=tunnel;un.lowLight.value=night;
    renderer.setRenderTarget(output);renderer.render(scene,eye);
+   if(high){
+    const m=eye.matrixWorld.elements;
+    un.eyeUp.value.set(m[1],m[5],m[9]);
+    un.eyeBasis.value.setFromMatrix4(eye.matrixWorld);
+    un.opticalOrigin.value.copy(eye.position);
+    if(floor)un.floorState.value.set(floor.height,floor.tolerance,floor.strength,floor.wet);
+    else un.floorState.value.set(0,0,0,0);
+   }
    pass(bloom,tempA);pass(horizontal,tempB);pass(vertical,tempA);
    pass(finish,null);
   },

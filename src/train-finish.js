@@ -1,0 +1,263 @@
+import * as T from 'three';
+// Analytic lighting for the continuous row of ceiling diffusers. Each car can be
+// a hundred metres away from the player's eye: a single following point light
+// cannot light its aisle or reflect properly in the stainless trim. Work in the
+// car's own axes so articulation, curves and camera position all affect the glints.
+const code=`
+ varying vec3 vTrainLocal;
+ varying vec3 vTrainLook;
+ varying vec3 vTrainNormal;
+ uniform vec4 railVolume;
+ uniform vec3 railLight;
+ uniform vec3 railDoor;
+ uniform vec3 railSurface;
+ uniform vec4 railEnv;
+ uniform vec3 railMotion;
+ float railHash(vec2 p){
+  vec3 a=fract(p.xyx*vec3(.1033,.1091,.137));
+  a+=dot(a,a.yzx+23.31);return fract((a.x+a.y)*a.z);
+ }
+ float railNoise(vec2 p){
+  vec2 f=fract(p),i=floor(p);f=f*f*(3.-2.*f);
+  return mix(mix(railHash(i),railHash(i+vec2(1.,0.)),f.x),
+    mix(railHash(i+vec2(0.,1.)),railHash(i+1.),f.x),f.y);
+ }
+
+ float detailFade(float x,float scale){
+  return 1.-smoothstep(.16,.58,fwidth(x)*scale);
+ }
+ float dash(float z,float period,float width){
+  float d=abs(fract(z/period+.5)-.5)*period;
+  return 1.-smoothstep(width,width+fwidth(z)+.0001,d);
+ }
+`;
+const response=`
+ vec3 rp=vTrainLocal,rv=normalize(vTrainLook),rn=normalize(vTrainNormal);
+ if(dot(rn,rv)<0.)rn=-rn;
+ vec3 rr=reflect(-rv,rn);
+ float rside=abs(rp.x);
+ float ry=rp.y-railVolume.z;
+ float ceiling=railVolume.y;
+ float height=ceiling-rp.y;
+ float vl=clamp(dot(rn,rv),0.,1.);
+ float facing=pow(1.-vl,3.);
+ float wallGap=max(0.,railVolume.x-rside);
+ float spill=0.,specularStrip=0.,contour=0.;
+ for(int ri=0;ri<2;ri++){
+  float sx=railVolume.x*(ri==0?-.705:.705);
+  vec2 v=vec2(sx-rp.x,height);
+  float r2=dot(v,v)+.021;
+  float cosL=dot(rn.xy,v)*inversesqrt(r2);
+  float distAtt=inversesqrt(.53+r2);
+  float flux=(.072+.78*max(.0,cosL))*distAtt;
+  float longitudinal=1.-.086*dash(rp.z,1.36,.023);
+  spill+=flux*longitudinal*mix(.52,1.,smoothstep(-.10,.19,height));
+  // Distance to the image of a line light in a reflective surface.
+  float t=height/max(.0001,rr.y);
+  float work=abs(rp.x+t*rr.x-sx),hitZ=rp.z+rr.z*t;
+  float edge=(1.-smoothstep(railVolume.w-.32,railVolume.w+.08,abs(hitZ)))*step(.0,rr.y);
+  float blur=railSurface.y;
+  float width=railSurface.x==2.?(.049+abs(t)*.028):(.022+abs(t)*blur*.12);
+  float lobe=work/max(.005,width);
+  float field=1./(1.+lobe*lobe);
+  float gaps=(1.-.58*dash(hitZ,1.36,.012));
+  specularStrip+=edge*field*gaps;
+  contour+=edge/(1.+25.*work*work);
+ }
+ float endwall=1.-.24*smoothstep(railVolume.w-1.36,railVolume.w+.09,abs(rp.z));
+ float floorFade=smoothstep(-.12,.26,ry);
+ float nearWall=smoothstep(.0,.43,wallGap);
+ float rim=1.-smoothstep(.0,.095,abs(height));
+ float occlusion=endwall*(.73+.27*nearWall)*(.63+.37*floorFade);
+ float doors=min(abs(abs(rp.z)-railDoor.x),min(abs(abs(rp.z)-railDoor.y),abs(abs(rp.z)-railDoor.z)));
+ float bay=smoothstep(.64,.91,doors);
+ float grain=.5+.5*sin(733.*rp.z+sin(rp.x*437.)+sin(541.*ry)*.72);
+ // Long stretches of cool fluorescent platform light and periodically
+ // placed service lights wash over the side of a moving carriage.
+ float under=railEnv.x,night=railEnv.y,platform=railEnv.z;
+ float stationMix=under*platform;
+ float phase=(railMotion.x-rp.z)*.736;
+ float bar=.5+.5*cos(phase);
+ float pool=bar*bar*bar;
+ float outsideLight=(1.-night)*(1.-under);
+ float exitSide=mix(1.,smoothstep(-.68,.54,rp.x*railMotion.y),step(.05,abs(railMotion.y)));
+ float doorSpill=railEnv.w*platform*(1.-smoothstep(.46,1.62,doors))*exitSide;
+ float trainShadow=.055*pool*stationMix+.105*pool*pool*under*(1.-platform);
+ vec3 tint=railLight+vec3(.056,.079,.103)*outsideLight;
+ tint*=1.+trainShadow+.06*doorSpill;
+ float interior=railSurface.x;
+ float gloss=railSurface.z;
+ vec3 strip=vec3(1.08,1.035,.962)*(specularStrip*gloss+contour*gloss*.124);
+ // Allow a broad white reflection of the square fluorescent housings along
+ // brushed stainless, and warm/cool spill on the near sides of the handrails.
+ float edgeBright=.016+.088*facing;
+ vec3 bounced=diffuseColor.rgb*tint*(.066+spill*.429)*occlusion;
+ float wallLamp=1.-smoothstep(.16,.678,abs(rside-railVolume.x*.70));
+ float warmEdge=1.-smoothstep(.08,.63,abs(rside-railVolume.x*.57));
+ vec3 finish=outgoingLight;
+ if(interior>.5){
+  float base=1.;
+  if(interior>1.5&&interior<2.5){
+   // Rubber deck. A dull worn lane down the centre, dark footprint under
+   // seats and equipment; highlights are elongated towards the far bulkhead.
+   float foot=1.-smoothstep(.06,1.,rside);
+   float shadeSeat=smoothstep(.51,1.,rside)*bay;
+   float scatter=railNoise(rp.xz*vec2(4.02,2.74));
+   float fine=railNoise(rp.xz*vec2(50.8,45.1));
+   float dirt=.82+.174*foot-.47*shadeSeat;
+   float broad=pow(max(.0,1.-abs(rr.x)*1.01-abs(rr.y-.16)*.48),4.);
+   float seam=dash(rp.z+.30,1.52,.0013);
+   float wax=clamp(.64+.33*scatter+.22*fine,0.,1.18);
+   finish=(finish*.80+bounced*.95+vec3(.0061,.0060,.0057))*dirt*(1.-.15*seam*detailFade(rp.z,9.));
+   finish+=strip*(.23+.27*foot)*wax*(1.-shadeSeat*.89);
+   finish+=vec3(.019,.018,.016)*broad*(.28+foot)*wax;
+   finish+=vec3(.038,.036,.031)*doorSpill*smoothstep(.07,1.28,rside);
+   finish=finish*(.806+.19*scatter+.141*fine);
+  }else{
+   float lambert=1.-max(0.,-rn.y)*.11;
+   float upper=smoothstep(-.26,-.055,-height);
+   float slot=1.-.26*(1.-smoothstep(.0,.081,abs(height-.044)));
+   float cove=(1.-smoothstep(0.,.43,abs(rside-railVolume.x*.527)))*upper;
+   float cavity=mix(1.,slot,upper);
+   switch(int(interior)){
+    case 3: // moulded seats, shadowed return and narrow specular rim
+     base=.66+.34*max(0.,rn.y);
+     finish=finish*occlusion*.81+bounced*.86;
+     finish*=base;
+     if(railMotion.z>.5){
+      // Fleet-specific moquette: woven flecks on the legacy Red seats.
+      vec2 uv=vec2(rp.z,ry+.819*rside);
+      vec2 st=uv*vec2(117.,139.);
+      vec2 tuft=fract(st)-.5;
+      float thread=railHash(floor(st));
+      float nap=(.66+.53*thread)*(.88+.24*railNoise(uv*29.));
+      vec3 yarn=thread>.93?vec3(.60,.41,.17):thread>.79?vec3(.11,.26,.28):thread>.63?vec3(.39,.19,.20):vec3(.102,.081,.12);
+      float chenille=1.-smoothstep(.13,.38,length(tuft*vec2(.85,1.65)));
+      finish=mix(finish*.84+vec3(.025,.021,.023),(finish*nap+yarn*chenille*.41),detailFade(uv.x,87.));
+      finish+=strip*.074;
+     }else{
+      float curl=1.-smoothstep(.0,.090,abs(ry-.445));
+      finish+=strip*.73+vec3(.053,.045,.043)*facing;
+      finish+=vec3(.025,.019,.013)*curl*wallLamp;
+     }
+     break;
+    case 4: // tubular or folded strip
+     // A narrow vinyl highlight rides on the yellow/steel tube as the eye
+     // moves. The inside face sees the cream ceiling, not a flat sky probe.
+     float longitudinal=pow(max(.0,1.-abs(rr.x-.42*sign(rp.x))*.74),13.);
+     float swath=smoothstep(-.43,.38,rr.y)*.066;
+     float warm=.107+.031*max(0.,rn.y)+.029*occlusion;
+     finish=finish*.78+bounced*.89+tint*diffuseColor.rgb*warm;
+     finish*=1.-.16*exp(-abs(height-.128)*13.);
+     finish+=strip*(.26+.52*facing)+tint*(.005+swath+longitudinal*.127+.18*pow(abs(dot(rn,normalize(vec3(.52,.71,.21)))),18.));
+     finish*=mix(.64,1.,floorFade);break;
+    case 5:{
+     // Warm bounced floor / seat color in satin enamel overhead panels.
+     float margin=1.-smoothstep(0.,.097,abs(rside-railVolume.x*.44));
+     float roll=1.-smoothstep(.0,.17,abs(rside-railVolume.x*.29));
+     float shape=.81+.13*wallLamp+.12*roll-.24*margin;
+     float scuff=railNoise(rp.xz*vec2(6.4,3.12));
+     vec3 indirect=vec3(.171,.130,.100)*(.76+.28*warmEdge)*(.898+.178*scuff);
+     finish=(finish*.45+indirect)*shape;
+     finish+=vec3(.025,.009,.006)*pow(1.-vl,2.)*roll+vec3(.033,.029,.022)*wallLamp;
+     finish+=vec3(.010,.018,.018)*trainShadow;
+     break;
+    }
+    case 6:{
+     float pattern=railNoise(vec2(rp.z*6.,ry*2.5));
+     float stretch=railNoise(vec2(rp.z*46.,ry*3.2));
+     float vertical=.92+.084*pattern+.043*stretch;
+     float kick=smoothstep(.1,.38,ry)*.22+.78;
+     // Vertical strip reflections on the brushed inner leaf.
+     float bars=exp(-abs(rr.z-.062)*11.)*.021+.027*exp(-abs(rr.z+.42)*14.);
+     finish=(finish*.70+bounced*.76+vec3(.081,.075,.067))*vertical*kick;
+     finish+=strip*.20+bars+vec3(.020,.022,.024)*facing;
+     break;
+    }
+    default:
+     float wash=abs(rn.z)*smoothstep(.13,.83,ry)*smoothstep(.27,.96,rside);
+     float surround=.128+.078*wash+.04*max(0.,rn.y);
+     finish=(finish*(.58+.22*occlusion)+bounced*.614+diffuseColor.rgb*tint*surround)*lambert*cavity;
+     finish+=vec3(.005,.004,.003)*wash;
+     finish+=tint*(cove*.221+rim*.012)+strip*.35+vec3(.015)*facing;
+     finish*=1.-.089*exp(-abs(height-.145)*19.);
+   }
+  }
+ }else{
+  // Metal on either side: lamps above the platform and the horizon furnish
+  // long, soft reflection strips. Fade them around the dirty lower skirt.
+  float cabin=smoothstep(.0,.06,wallGap)*smoothstep(-.20,.1,ry);
+  float band=exp(-pow(abs(rr.y-.22)*7.,2.))*.109+.045*exp(-pow(abs(rr.y+.13)*14.,2.));
+  float reflective=smoothstep(.12,.97,abs(rn.x));
+  float uneven=railNoise(vec2(rp.z*2.16,rp.y*3.1));
+  float stripY=rr.y+(uneven-.5)*.118;
+  float platformStrip=exp(-pow((stripY-.40)*22.,2.))*stationMix;
+  float streak=max(0.,1.-abs(stripY-.16)*7.);
+  band+=(platformStrip*(.17+.16*pool)+streak*.076*(.22+stationMix))*reflective;
+  float dirt=(1.-smoothstep(-.2,.63,ry))*(.72+.28*sin(26.1*rp.z+sin(43.4*rp.z)));
+  float scuff=sin(1230.*rp.y+3.7*sin(381.5*rp.y))*detailFade(rp.y,172.);
+  finish*=1.-.16*dirt+.022*scuff;
+  float rimBar=exp(-abs(rr.y-.18)*8.);
+  vec3 insideTrim=tint*diffuseColor.rgb*(.23+.19*rimBar+.081*abs(rn.z));
+  finish+=cabin*(strip+bounced*.64+insideTrim);
+  finish+=(1.-cabin)*(band+edgeBright*.42)*gloss*vec3(.89,.94,1.)*mix(.5,1.,floorFade);
+ }
+ if(interior>.5){
+   float cool=outsideLight*wallGap*.024;
+   float inside=.89+.066*platform+.09*outsideLight;
+   finish=finish*inside+vec3(.013,.018,.022)*doorSpill+vec3(.66,.82,1.)*cool;
+   finish*=1.+trainShadow*.57;
+ }
+ outgoingLight=max(vec3(.0),finish*(1.+(grain-.5)*.016*detailFade(rp.z,118.)));
+ #include <opaque_fragment>
+`;
+
+export function finishStock(m,p){
+ const d=[...new Set(p.doors.map(Math.abs))];
+ const env={value:new T.Vector4()},motion={value:new T.Vector3(0,0,p.heavyOld||p.id==='red18'?1:0)};
+ m.deck.userData.railEnv=env;m.deck.userData.railMotion=motion;
+ if(!p.heritage){
+  // Analytic pendulum in local car axes. Only the flexible rubber loop
+  // below the pin moves. All hangers keep one material batch per car.
+  const dynamics=m.deck.userData.suspension={value:new T.Vector4()};
+  const bounds={value:new T.Vector2(.64*p.width*.5,p.shoulder-.095-.205)};
+  m.grip.customProgramCacheKey=()=>'loop-rock-v1';
+  m.grip.onBeforeCompile=s=>{
+   s.uniforms.loopMotion=dynamics;s.uniforms.anchor=bounds;
+   s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>
+     uniform vec4 loopMotion;
+     uniform vec2 anchor;`).replace('#include <begin_vertex>',`#include <begin_vertex>
+     float depth=anchor.y-position.y;
+     if(abs(abs(position.x)-anchor.x)<.094&&depth>0.&&depth<.384){
+       float t=loopMotion.x;
+       float phase=t*(5.62+.27*sin(position.z*2.3))+.683*position.z;
+       float size=max(0.,depth-.027);
+       vec2 tilt=vec2(loopMotion.y+.025*sin(phase),loopMotion.z+.016*cos(phase*.57))*loopMotion.w;
+       transformed.xz+=size*tilt;
+       transformed.y+=.5*size*dot(tilt,tilt);
+     }`);
+  };
+ }
+ const door={value:new T.Vector3(d[0],d[1]??d[0],d[2]??d[0])};
+ const envelope={value:new T.Vector4(p.width*.5,p.shoulder-.185,p.floor,p.length*.5-.27)};
+ const light={value:p.heritage?new T.Vector3(.89,.735,.52):p.id==='blue'?new T.Vector3(.767,.791,.848):
+   p.heavyOld||p.id==='type7'?new T.Vector3(.918,.835,.702):new T.Vector3(.865,.849,.788)};
+ for(const [key,params]of Object.entries({
+  ceiling:[5,.33,.16],leaf:[6,.34,.21],endCap:[1,.4,.10],vent:[1,.345,.22],ivory:[1,.42,.10],polymer:[1,.55,.062],deck:[2,.54,p.id==='red18'?.46:.242],seat:[3,.315,.255],
+  rail:[4,.20,.72],silver:[0,.28,.46],chrome:[0,.15,1.10],shell:[0,.37,p.metal?.41:.19],paint:[0,.45,.22],trim:[0,.42,.28]
+ })){
+  const material=m[key],surface={value:new T.Vector3(...params)};
+  material.customProgramCacheKey=()=>'rolling-stock-area-v15';
+  material.onBeforeCompile=s=>{
+   Object.assign(s.uniforms,{railEnv:env,railMotion:motion,railSurface:surface,railVolume:envelope,railLight:light,railDoor:door});
+   s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>
+    varying vec3 vTrainLocal;
+    varying vec3 vTrainLook;
+    varying vec3 vTrainNormal;`)
+     .replace('#include <project_vertex>',`#include <project_vertex>
+     vTrainLocal=position;vTrainNormal=normal;
+     vTrainLook=transpose(mat3(modelViewMatrix))*(-mvPosition.xyz);`);
+   s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+code).replace('#include <opaque_fragment>',response);
+  };
+ }
+}

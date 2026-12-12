@@ -114,7 +114,8 @@ test('Active journey prevents auto source switch; explicit schedule skips networ
   assert.equal(h.request.mock.callCount(),calls);
 });
 
-test('Run detaches when driving; handing back to auto cannot control or reattach to live',()=>{
+test('Run detaches when driving; handing back to auto cannot control or reattach to live',t=>{
+  t.mock.timers.enable({apis:['Date'],now:EPOCH});
   const frame=createFrame(path);
   const v={id:'R-live',route:'Red',pathId:path.id,d:dorchester.d,status:'STOPPED_AT',speed:0,
     updated:EPOCH/1000,stopId:dorchester.id};
@@ -178,4 +179,20 @@ test('Repeated observations never restart motion; marker projection respects sta
  assert.equal(filteredDistance(path,later,123,24,120),161);
  assert.equal(projectedDistance(path,{...raw,status:'STOPPED_AT'},120),21);
  assert.equal(projectedDistance(path,{...raw,speed:null},120),21);
+});
+
+test('A stale STOPPED_AT cannot open the doors, even after the tab sleeps or a slow startup',t=>{
+  t.mock.timers.enable({apis:['Date'],now:EPOCH});
+  const frame=createFrame(path),now=EPOCH/1000;
+  const seed={id:'R-age',route:'Red',pathId:path.id,d:dorchester.d,status:'STOPPED_AT',speed:0,stopId:dorchester.id};
+  const stale=new Run(path,frame,{...seed,updated:now-64},'ride');
+  assert.equal(stale.liveReportAge,64);assert.equal(stale.confirmedLiveBerth,false);assert.equal(stale.commandOpen,false);
+  stale.advance(.2);assert.equal(stale.commandOpen,false);
+  const recent=new Run(path,frame,{...seed,updated:now-2},'ride');
+  recent.advance(1.7);assert.ok(recent.commandOpen&&recent.confirmedLiveBerth);
+  t.mock.timers.setTime(EPOCH+53000);
+  assert.equal(recent.liveReportAge,55);assert.ok(!recent.confirmedLiveBerth);
+  recent.advance(.15);assert.ok(!recent.commandOpen);assert.equal(recent.stop.id,dorchester.id);
+  recent.observe({...seed,updated:now+52});recent.advance(2.6);
+  assert.ok(recent.confirmedLiveBerth&&recent.commandOpen);
 });

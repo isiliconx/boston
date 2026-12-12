@@ -1,6 +1,7 @@
 import {Vector3,Quaternion,Euler} from 'three';
 import {getTerrain} from './city-terrain.js';
 import {distanceMeters} from './transit.js';
+import {platformHalfLength,stationHalfLength,profile as stationProfile} from './station-profiles.js';
 
 export const project=(lon,lat)=>({x:(lon+71.06)*82200,z:(42.356-lat)*111100});
 export const unproject=(x,z)=>({lon:x/82200-71.06,lat:42.356-z/111100});
@@ -167,7 +168,148 @@ export function createFrame(path,terrain,alignment){
 // the corrected centreline by geometric arc length for all vehicle, sleeper,
 // platform, wheel and audio motion. Reports and published stops retain their
 // native chainages and are converted at the boundary, not on every render.
-export function createMetricFrame(native,terrain,alignment){
+// The bare-earth elevation is not top-of-rail. Keep the baseline at paved
+// running, bridges and viaducts; fit a shallow, constant grade through the
+// modeled berths of underground and separated surface stations.
+function fitBerths(path,x,y,z,terrain,border,limit){
+  const n=y.length,desired=y.slice(),delta=new Float64Array(n),weight=delta.slice(),core=delta.slice();
+  const lock=new Uint8Array(n),roof=delta.slice(),ceiling=lightRail(path)?.044:.041,cap=new Float64Array(n).fill(ceiling);
+  let sectionIndex=0;
+  for(let i=0;i<n;i++){
+    const d=i-border;
+    while(sectionIndex<path.sections.length-1&&d>=path.sections[sectionIndex].end)sectionIndex++;
+    const type=path.sections[sectionIndex].type;
+    lock[i]=type==='bridge'||type==='street'||type==='viaduct'?1:0;
+    if(type==='tunnel')roof[i]=5.95;
+  }
+  const read=d=>{const u=clamp(d+border,0,n-1),i=Math.min(n-2,Math.floor(u));return mix(y[i],y[i+1],u-i)};
+  for(const stop of path.stops){
+    const type=sectionAt(path,stop.d).type;
+    if(type!=='tunnel'&&type!=='surface')continue;
+    const half=platformHalfLength(path.route,stop),reach=half+(lightRail(path)?215:340);
+    const hall=type==='tunnel'?stationHalfLength(path.route,stop):0;
+    const hallRoof=hall?Math.max(5.37,stationProfile(path.route,stop,type,path.direction,path.headsign).roof??5.65)+.42:0;
+    const grade=clamp((read(stop.d+half)-read(stop.d-half))/(2*half),-.005,.005);
+    const anchor=read(stop.d);
+    for(let i=Math.max(0,Math.ceil(border+stop.d-reach));i<Math.min(n,border+stop.d+reach);i++){
+      const d=i-border-stop.d,dist=Math.abs(d);
+      if(lock[i]||dist>=reach)continue;
+      const t=clamp((dist-half-3)/(reach-half-3),0,1);
+      const fade=1-t**3*(10+t*(-15+6*t));
+      const correction=anchor+d*grade-y[i];
+      const crown=smooth(half+4,half+(lightRail(path)?30:44),dist);
+      cap[i]=Math.min(cap[i],mix(.005,ceiling,crown));
+      if(roof[i]&&dist<hall+16)roof[i]=Math.max(roof[i],mix(hallRoof,roof[i],smooth(hall,hall+16,dist)));
+      if(dist<=half+3){
+        // Avoid washing out a station tangent with the neighboring ramp.
+        delta[i]=(core[i]?delta[i]:0)+correction;core[i]++;
+      }else if(!core[i]){delta[i]+=correction*fade;weight[i]+=fade}
+    }
+  }
+  const lower=new Float64Array(n),upper=lower.slice();
+  const active=new Uint8Array(n);
+  for(let i=0;i<n;i++){
+    const moved=core[i]||weight[i];
+    if(moved)desired[i]+=delta[i]/(core[i]||Math.max(1,weight[i]));
+    active[i]=moved?1:0;
+    lower[i]=moved?-Infinity:y[i];
+    // Use the known ground mesh only as a ceiling. If the inherited rail
+    // already lacks model roof cover near a portal, do not make it worse.
+    upper[i]=!moved?y[i]:roof[i]?Math.max(y[i],getTerrain(terrain,x[i],z[i])-roof[i]):Infinity;
+  }
+  const edge=cap.slice();
+  for(let i=1;i<n;i++)edge[i]=Math.min(cap[i-1],cap[i]);
+  // If measured hard ties bracket an unusually steep short interval, add
+  // the minimum grade capacity to its approach first, then (only as needed)
+  // to the berth instead of creating a vertical discontinuity at a tie.
+  let fixed=-1;
+  for(let i=0;i<n;i++){
+    if(active[i])continue;
+    if(fixed>=0&&i>fixed+1){
+      let available=0;
+      for(let j=fixed+1;j<=i;j++)available+=edge[j];
+      let lack=Math.abs(y[i]-y[fixed])-available;
+      if(lack>0){
+        let relief=0;
+        for(let j=fixed+1;j<=i;j++)relief+=Math.max(0,(lightRail(path)?.045:.044)-edge[j])*(edge[j]>.00501?1:0);
+        const fraction=relief?Math.min(1,lack/relief):0;
+        for(let j=fixed+1;j<=i;j++)if(edge[j]>.00501)edge[j]+=((lightRail(path)?.045:.044)-edge[j])*fraction;
+        lack-=relief*fraction;
+        if(lack>1e-8)for(let j=fixed+1;j<=i;j++)edge[j]+=lack/(i-fixed)+1e-10;
+      }
+    }else if(i>0&&fixed===i-1)edge[i]=Math.max(limit,Math.abs(y[i]-y[i-1]));
+    fixed=i;
+  }
+  // A bridge portal can fix the track higher than a shallow neighboring
+  // station allows. Use a little more approach grade where needed before
+  // sacrificing roof cover; even the relief case keeps the berth under 1%.
+  const reserve=edge.slice();
+  for(let i=1;i<n;i++){
+    const relief=edge[i]<.0051?.009:roof[i]||roof[i-1]?(lightRail(path)?.044:.046):ceiling;
+    reserve[i]=Math.max(0,relief-edge[i]);
+  }
+  const coverRelief=(start,end)=>{
+    let ratio=0;
+    const scan=(from,to,step)=>{
+      if(from<0||from>=n)return;
+      let budget=0,room=0;
+      for(let i=from+step;step>0?i<=to:i>=to;i+=step){
+        const k=step>0?i:i+1;
+        budget+=edge[k];room+=reserve[k];
+        if(room>0)ratio=Math.max(ratio,(y[from]-budget-upper[i])/room);
+      }
+    };
+    scan(start,end===n?n-1:end,1);
+    scan(end,start<0?0:start,-1);
+    if(ratio>0)for(let i=Math.max(1,start+1);i<=Math.min(n-1,end);i++)edge[i]+=reserve[i]*Math.min(1,ratio);
+  };
+  fixed=-1;
+  for(let i=0;i<=n;i++)if(i===n||!active[i]){
+    if(i>fixed+1)coverRelief(fixed,i);
+    fixed=i;
+  }
+  // Project the two-sided tie-in envelope, then bound new grades in both
+  // directions without dragging protected bridge/street heights.
+  for(let i=1;i<n;i++){
+    lower[i]=Math.max(lower[i],lower[i-1]-edge[i]);
+    upper[i]=Math.min(upper[i],upper[i-1]+edge[i]);
+  }
+  for(let i=n-2;i>=0;i--){
+    lower[i]=Math.max(lower[i],lower[i+1]-edge[i+1]);
+    upper[i]=Math.min(upper[i],upper[i+1]+edge[i+1]);
+  }
+  for(let i=0;i<n;i++)upper[i]=Math.max(upper[i],lower[i]);
+  const reverse=desired.slice();
+  const project=()=>{
+    reverse.set(desired);
+    for(let i=0;i<n;i++)desired[i]=clamp(desired[i],Math.max(lower[i],i?desired[i-1]-edge[i]:-Infinity),Math.min(upper[i],i?desired[i-1]+edge[i]:Infinity));
+    for(let i=n-1;i>=0;i--)reverse[i]=clamp(reverse[i],Math.max(lower[i],i<n-1?reverse[i+1]-edge[i+1]:-Infinity),Math.min(upper[i],i<n-1?reverse[i+1]+edge[i+1]:Infinity));
+    for(let i=0;i<n;i++)desired[i]=(desired[i]+reverse[i])*.5;
+  };
+  project();
+  // Widen rate-of-change transitions without changing the untouched
+  // alignment. A short soft blend at each tie avoids a sudden change of
+  // pitch as an embankment or raised road hands off to the modeled grade.
+  const nearestTie=new Int32Array(n);
+  let tie=-n;
+  for(let i=0;i<n;i++){if(!active[i])tie=i;nearestTie[i]=i-tie}
+  tie=2*n;
+  for(let i=n-1;i>=0;i--){if(!active[i])tie=i;nearestTie[i]=Math.min(nearestTie[i],tie-i)}
+  const filtered=desired.slice();
+  for(let pass=0;pass<4;pass++){
+    for(let i=0;i<n;i++){
+      if(!active[i])continue;
+      let sum=0,count=0;
+      for(let j=Math.max(0,i-12);j<=Math.min(n-1,i+12);j++){sum+=desired[j];count++}
+      filtered[i]=mix(y[i],sum/count,smooth(0,22,nearestTie[i]));
+    }
+    desired.set(filtered);
+    project();
+  }
+  y.set(desired);
+}
+
+export function createMetricFrame(native,terrain,alignment,{fitStationGrades=true}={}){
   const base=createFrame(native,terrain,alignment),border=224;
   const n=Math.ceil(native.length)+border*2+2;
   const arc=new Float64Array(n);
@@ -181,6 +323,10 @@ export function createMetricFrame(native,terrain,alignment){
   const read=(a,u)=>{const l=clamp(Math.floor(u),0,a.length-2);return mix(a[l],a[l+1],u-l)};
   const fromNative=d=>read(arc,d+border)-origin;
   const length=fromNative(native.length);
+  const path={...native,length,
+    stops:native.stops.map(s=>({...s,d:fromNative(s.d),nativeD:s.d})),
+    sections:native.sections.map(s=>({...s,start:fromNative(s.start),end:fromNative(s.end)}))
+  };
   const inverse=d=>{
     const target=d+origin;
     let low=0,high=n-1;
@@ -203,6 +349,7 @@ export function createMetricFrame(native,terrain,alignment){
     const a=Math.atan2(x[j]-x[k],z[j]-z[k]);
     angle[i]=a+tau*Math.round((angle[i]-a)/tau);
   }
+  if(terrain&&fitStationGrades)fitBerths(path,x,y,z,terrain,border,limit);
   for(let i=0;i<count;i++){
     const j=Math.max(0,i-3),k=Math.min(count-1,i+3);
     grade[i]=Math.atan2(y[k]-y[j],k-j);
@@ -220,10 +367,7 @@ export function createMetricFrame(native,terrain,alignment){
   frame.curve=d=>(yaw(d+5)-yaw(d-5))/10;
   frame.lengthMeters=length;
   frame.fromNative=fromNative;frame.toNative=inverse;
-  frame.path={...native,length,
-    stops:native.stops.map(s=>({...s,d:fromNative(s.d),nativeD:s.d})),
-    sections:native.sections.map(s=>({...s,start:fromNative(s.start),end:fromNative(s.end)}))
-  };
+  frame.path=path;
   return frame;
 }
 

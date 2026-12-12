@@ -25,7 +25,8 @@ def main():
                 "midSideRelativeDb":round(20*math.log10(max(1e-9,side)/max(1e-9,rms)),2)}
     report={"duration":round(len(x)/rate,3),"sampleRate":rate,
             "overall":level(0,len(x)/rate),
-            "standstillAndOpening":level(.1,.6),
+            "standstill":level(.35,.69),
+            "openingChime":level(.93,1.40),
             "arrivalPABurst":level(.75,3.95),
             "closingChime":level(5.4,6.65),
             "orangeSpool":level(8.,10.8),
@@ -42,7 +43,8 @@ def main():
     # Hardware-independent proof that no DC, background ambience or PA leaks into a fully muted graph.
     assert report["muted"]["rmsDbFS"] < -63,report
     assert report["boylstonCurveAndPassing"]["midSideRelativeDb"]>-28,report
-    assert report["orangeSpool"]["rmsDbFS"]>report["standstillAndOpening"]["rmsDbFS"]+5,report
+    assert report["orangeSpool"]["rmsDbFS"]>report["standstill"]["rmsDbFS"]+12
+    assert report["openingChime"]["peakDbFS"]>report["standstill"]["peakDbFS"]+10,report
     opt.out.write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2))
 

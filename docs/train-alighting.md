@@ -1,4 +1,6 @@
-# Experimental alighting
+# Experimental alighting · earlier implementation
+
+This page records an earlier experiment. For the current ride, crossing logic and animated transfers see [Platform Life](platform-life.md), [walking](player-crossing.md) and [People](people.md).
 
 An opt-in single-rider scene. It is **off by default**, and no World or Game code enables it. Enable only from an explicit QA/session selection:
 

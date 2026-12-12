@@ -13,7 +13,8 @@
     "qa": "node tools/build.mjs --qa && node tools/qa.mjs",
     "preview": "node tools/serve.mjs",
     "stations": "node tools/station-verify.mjs --coverage",
-    "verify": "npm test && node tools/city_verify.mjs && node qa/transit/verify.mjs && node qa/bridge-traffic/verify.mjs",
+    "verify:platform": "node --test --test-concurrency=2 qa/city/realism/*.test.js qa/station/nav.test.mjs && node qa/people/check.mjs && node qa/people/stairs-check.mjs",
+    "verify": "npm test && npm run verify:platform && node tools/city_verify.mjs && node qa/transit/verify.mjs && node qa/bridge-traffic/verify.mjs",
     "film": "node tools/film.mjs && python3 tools/preview-compose.py"
   },
   "license": "UNLICENSED",

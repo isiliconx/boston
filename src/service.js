@@ -1,6 +1,10 @@
 import {clamp,mix,nearestStop,sectionAt,stopAfter,lightRail} from './geometry.js';
+import {scheduledStopWindow} from './transit.js';
+import {FLEET,chooseFleet} from './trainSpec.js';
 
 export const MPH=2.236936292;
+const gravity=9.80665;
+const rollingDrag=speed=>speed>.015?.022+.00028*speed**2:0;
 export const LINES=['Red','Orange','Blue','Green','Mattapan'];
 export const colors={Red:'#d72c3f',Orange:'#ec7913',Blue:'#126cbd',Green:'#008458',Mattapan:'#ac2540'};
 export const ink={Red:'#b82332',Orange:'#9b4402',Blue:'#075da8',Green:'#006949',Mattapan:'#982037'};
@@ -54,6 +58,33 @@ export function speedPlan(path,frame){
   return d=>{const x=clamp(d/5,0,n-1.0000001),i=Math.floor(x);return {limit:limits[i],target:mix(guide[i],guide[i+1],x-i)}};
 }
 
+// The run chainage is the consist center, not the leading cab. Approximate
+// the axle load of each car by its two bogie centers; length is a proxy for
+// relative car mass, not a claim about live passenger load.
+function gradeSamples(path,vehicle){
+  const label=vehicle.carriages?.length?vehicle.carriages.join('-'):trainLabel(vehicle);
+  const fleet=chooseFleet(path.route,label,vehicle.fleet),proto=FLEET[fleet];
+  const numbers=String(label).match(/\d{3,5}/g)?.map(Number)||[];
+  const cars=Array.from({length:proto.cars},(_,i)=>{
+    if(i%2&&(fleet==='type7'||fleet==='type8')){
+      const n=numbers[i];
+      return FLEET[n>=3600&&n<=3719?'type7':n>=3800&&n<=3894?'type8':fleet==='type7'?'type8':'type7'];
+    }
+    if(proto.heavyOld&&i>0&&numbers[i]){
+      const other=FLEET[chooseFleet('Red',String(numbers[i]))];
+      if(other.heavyOld)return other;
+    }
+    return proto;
+  });
+  const length=cars.reduce((total,p)=>total+p.length,0);
+  let front=length/2;
+  return cars.flatMap(p=>{
+    const center=front-p.length/2,weight=p.length/(2*length);
+    front-=p.length;
+    return [[center+p.wheelbase,weight],[center-p.wheelbase,weight]];
+  });
+}
+
 export class Run{
   constructor(path,frame,vehicle,mode='ride',emit=()=>{}){
     this.vehicle=vehicle;
@@ -66,15 +97,19 @@ export class Run{
     this.tolerance=this.pcc?4:this.light?2.4:5.7;
     this.accelFull=this.pcc?1.07:this.light?1.20:1.13;
     this.brakeFull=this.pcc?1.22:1.32;
+    this.gradeSamples=gradeSamples(path,vehicle);
     this.d=clamp(vehicle.d,path.stops[0].d,path.stops.at(-1).d);
     this.live=mode==='ride'&&!vehicle.manual&&!vehicle.isScheduled;
+    this.schedule=mode==='ride'&&vehicle.isScheduled&&vehicle.schedule&&Number.isFinite(vehicle.sampledAt)?vehicle.schedule:null;
+    this.serviceTime=this.schedule?vehicle.sampledAt:null;
     this.dwell=0;this.terminal=false;this.ended=false;this.a=0;this.tripStart=this.d;
-    const index=nearestStop(path,this.d),s=path.stops[index];
+    const reportedIndex=path.stops.findIndex(s=>s.id===vehicle.stopId);
+    const index=vehicle.status==='STOPPED_AT'&&reportedIndex>=0?reportedIndex:nearestStop(path,this.d),s=path.stops[index];
     const stopped=vehicle.status==='STOPPED_AT'&&Math.abs(this.d-s.d)<=45;
     this.next=stopped?index:stopAfter(path,this.d);
     this.speed=stopped?0:clamp(vehicle.speed??this.plan(this.d).target*.72,0,this.plan(this.d).limit);
-    if(stopped){this.d=s.d;this.open(true)}
     if(this.live)this.observe(this.vehicle);
+    if(stopped){this.d=s.d;if(!this.live||this.confirmedLiveBerth)this.open(true)}
     this.limit=this.plan(this.d).limit;
     this.braking=false;this.wet=0;this.status='';
   }
@@ -85,11 +120,37 @@ export class Run{
   get movingDoors(){return this.door>0&&this.door<1}
   get brakingDistance(){return this.speed*this.speed/(this.light?1.52:1.72)+this.speed*.66}
   get interlock(){return this.door>0||this.commandOpen}
+  get liveReportAge(){
+    const o=this.observation;
+    // The source can age while the scene compiles or the tab is backgrounded.
+    // Interpolation is capped, not eligibility to board.
+    if(!o||!Number.isFinite(o.updated))return Infinity;
+    return Math.max(0,this.clock-o.clock,Date.now()/1000-o.updated);
+  }
+  get confirmedLiveBerth(){
+    const obs=this.observation;
+    return !!obs&&this.liveReportAge<45&&obs.status==='STOPPED_AT'&&
+      (!obs.stopId||obs.stopId===this.stop.id)&&Math.abs(obs.d-this.stop.d)<60;
+  }
+  get serviceWindow(){return this.schedule&&scheduledStopWindow(this.schedule,this.path,this.next)}
+  syncServiceTime(epoch){if(this.schedule&&Number.isFinite(epoch))this.serviceTime=Math.max(this.serviceTime,epoch)}
+  gradeLoad(at=this.d){
+    let load=0;
+    for(const [offset,weight] of this.gradeSamples)load+=Math.sin(this.frame.pitch(at+offset))*weight;
+    return load*gravity;
+  }
+  tractionAt(speed=this.speed){return this.accelFull*(1-.38*clamp((speed-8)/11,0,1))*(1-this.wet*.08)}
+  get launchNotch(){return clamp(Math.ceil(4*(this.gradeLoad()+.035)/this.tractionAt(0)),1,4)}
+  get holdingBrakeNotch(){return clamp(Math.ceil(4*(.025-rollingDrag(this.speed)-this.gradeLoad())/this.brakeFull),1,4)}
   get message(){
     if(this.ended)return 'End of the line';
     if(this.commandOpen)return (this.door<1?'Doors opening':this.terminal?'Terminus · doors open':'Doors open')+(this.automatic&&!this.live&&!this.terminal?' · '+Math.ceil(this.dwell)+' s':'');
     if(this.door>0)return 'Doors closing';
     if(this.lever===-5)return 'Emergency brake';
+    if(!this.automatic){
+      if(this.speed<.055&&this.lever>0&&this.lever<this.launchNotch)return 'Uphill grade · use P'+this.launchNotch;
+      if(this.speed>.055&&this.lever<0&&-this.lever<this.holdingBrakeNotch)return 'Downhill grade · use B'+this.holdingBrakeNotch;
+    }
     if(this.docked)return 'On platform · open doors';
     if(this.speed>this.limit+.6)return 'Above advisory speed';
     if(this.remaining<this.brakingDistance+5&&this.speed>.4)return 'Brake for station';
@@ -105,22 +166,23 @@ export class Run{
     this.side=this.stop.side;
     this.dwell=initial?(this.light?5:8):(this.light?11:18);
     this.terminal=this.next>=this.path.stops.length-1;
+    if(this.schedule&&!this.terminal)this.dwell=Math.max(0,this.serviceWindow.closeAt-this.serviceTime);
     if(!initial){this.served++;this.stopErrors.push(Math.abs(this.remaining))}
     this.call(initial?'boarding':'arrive');
     return true;
   }
-  close(){
-    if(!this.commandOpen||this.door<.99)return false;
+  close(force=false,advance=true){
+    if(!this.commandOpen||!force&&this.door<.99)return false;
     this.commandOpen=false;this.dwell=0;
-    if(!this.terminal){this.next++;this.call('depart')}
+    if(advance&&!this.terminal){this.next++;this.call('depart')}
     return true;
   }
   toggleDoors(){
     if(this.automatic)this.takeControl();
     return this.commandOpen?this.close():this.open();
   }
-  takeControl(){this.mode='drive';this.live=false;this.lever=0}
-  handBack(){this.mode='ride';this.live=false;this.lever=0}
+  takeControl(){this.mode='drive';this.live=false;this.schedule=null;this.lever=0}
+  handBack(){this.mode='ride';this.live=false;this.schedule=null;this.lever=0}
   setLever(n){
     if(this.ended)return;
     this.takeControl();
@@ -128,10 +190,11 @@ export class Run{
   }
   observe(v){
     if(!this.live||v.pathId!==this.path.id||v.id!==this.vehicle.id)return;
+    if(this.vehicle.tripId&&v.tripId&&v.tripId!==this.vehicle.tripId)return;
     if(this.observation&&v.updated<=this.observation.updated)return;
-    const age=Number.isFinite(v.updated)?clamp(Date.now()/1000-v.updated,0,24):0;
+    const age=Number.isFinite(v.updated)?Math.max(0,Date.now()/1000-v.updated):Infinity;
     const raw=v.reportedD??v.d;
-    this.observation={d:this.frame.fromNative?this.frame.fromNative(raw):raw,speed:v.speed,clock:this.clock-age,status:v.status,updated:v.updated,stopId:v.stopId};
+    this.observation={d:this.frame.fromNative?this.frame.fromNative(raw):raw,speed:v.speed,clock:this.clock-age,status:v.status,updated:v.updated,stopId:v.stopId,stationId:v.stationId};
   }
   skip(){
     if(this.next>=this.path.stops.length-1){this.ended=true;this.speed=0;return}
@@ -144,27 +207,43 @@ export class Run{
   }
   step(dt){
     this.clock+=dt;
+    if(this.schedule)this.serviceTime+=dt;
     const plan=this.plan(this.d);
     this.limit=plan.limit;
     if(this.interlock){
       this.speed=0;this.a=0;
+      if(this.automatic&&this.commandOpen&&!this.terminal){
+        if(this.schedule){
+          this.dwell=Math.max(0,this.serviceWindow.closeAt-this.serviceTime);
+          if(this.dwell<=1e-4)this.close(true);
+        }else if(this.live){
+          const o=this.observation;
+          if(this.liveReportAge>=45)this.close(true,false);
+          else if(o&&!this.confirmedLiveBerth&&
+            (o.d>this.stop.d+2||o.stopId&&o.stopId!==this.stop.id||o.speed>1))this.close(true);
+        }
+      }
       this.door=clamp(this.door+dt*(this.commandOpen?.70:-.56),0,1);
-      if(this.door===1){
+      if(this.door===1&&(!this.schedule||this.terminal)){
         this.dwell=Math.max(0,this.dwell-dt);
         if(this.automatic&&this.dwell<=0){
           if(this.terminal)this.ended=true;
-          else if(!this.live||this.observation.status!=='STOPPED_AT'||Math.abs(this.observation.d-this.d)>45)this.close();
+          else if(!this.live)this.close();
         }
       }else if(!this.door&&this.terminal)this.ended=true;
       return;
+    }
+    if(this.live&&this.liveReportAge<45){
+      const o=this.observation,targetIndex=this.path.stops.findIndex(s=>s.id===o?.stopId);
+      // An observed train may bypass a planned stop. Do not open for the
+      // static pattern when a fresh report already puts it beyond the platform.
+      while(this.next<targetIndex&&o.d>this.stop.d+10)this.next++;
     }
     if(this.remaining< -this.tolerance)this.skip();
     if(this.ended)return;
     const remaining=this.remaining;
     if(remaining<this.speed*12+65&&remaining<270&&remaining>5&&this.lastCall!==this.next){this.lastCall=this.next;this.call('approach')}
-    const grade=this.frame.pitch(this.d)*9.80665;
-    const drag=this.speed>.015?.022+.00028*this.speed**2:0;
-    const traction=this.accelFull*(1-.38*clamp((this.speed-8)/11,0,1))*(1-this.wet*.08);
+    const grade=this.gradeLoad(),drag=rollingDrag(this.speed),traction=this.tractionAt();
     let requested;
     if(this.automatic){
       const approach=Math.sqrt(2*.77*Math.max(0,remaining));
@@ -174,15 +253,21 @@ export class Run{
         const rolling=obs.status==='STOPPED_AT'?0:obs.speed??(plan.target*.72);
         const projected=obs.d+rolling*elapsed;
         const error=projected-this.d;
-        target=Math.min(target*1.07,Math.max(0,rolling+error*.17));
-        if(obs.status==='STOPPED_AT'&&Math.abs(obs.d-this.stop.d)<65&&remaining>0)target=Math.min(plan.target,approach);
+        target=this.liveReportAge>=45?0:Math.min(target*1.07,Math.max(0,rolling+error*.17));
+        if(this.confirmedLiveBerth)target=Math.min(plan.target,approach);
+      }else if(this.schedule&&remaining>0){
+        const eta=this.serviceWindow.arrival-this.serviceTime;
+        if(eta>5)target=Math.min(target,Math.max(.9,remaining/eta*1.18));
       }
-      if(remaining<.5&&this.speed<1.7||remaining<=0){
+      if((remaining<.5&&this.speed<1.7||remaining<=0)&&(!this.live||this.confirmedLiveBerth)){
         this.d=this.stop.d;this.speed=0;this.open();return;
       }
-      requested=clamp((target-this.speed)*1.85,-this.brakeFull,traction);
-      if(this.speed>0&&remaining>0&&remaining<=this.speed**2/1.48+.3)requested=Math.min(requested,-Math.min(this.brakeFull,this.speed**2/(2*remaining)));
-      this.lever=clamp(Math.round(requested/(requested<0?this.brakeFull:traction)*4),-4,4);
+      if(this.live&&!this.confirmedLiveBerth)target=Math.min(target,Math.sqrt(2*.77*Math.max(0,remaining-.82)));
+      let net=(target-this.speed)*1.85;
+      if(this.speed>0&&remaining>0&&remaining<=this.speed**2/1.48+.3)net=Math.min(net,-(this.speed**2)/(2*remaining));
+      const effort=clamp(net+drag+grade,-this.brakeFull,traction);
+      requested=effort-drag-grade;
+      this.lever=clamp(Math.round(effort/(effort<0?this.brakeFull:traction)*4),-4,4);
     }else{
       const force=this.lever<0?(this.lever===-5?-2.05:this.lever*this.brakeFull/4):this.lever*traction/4;
       requested=force-drag-grade;

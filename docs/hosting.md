@@ -2,9 +2,9 @@
 
 **[Open the public game on GitHub Pages](https://isiliconx.github.io/boston/)**
 
-This repository publishes the root of the [gh-pages branch](https://github.com/isiliconx/boston/tree/gh-pages). It contains the eight files from the tested build plus a .nojekyll marker. Changes to main do not replace the public game until a new build is promoted to gh-pages. This keeps experiments separate from the playable version.
+This repository publishes the root of the [gh-pages branch](https://github.com/isiliconx/boston/tree/gh-pages). That branch contains only the tested web build and a .nojekyll marker. Changes to main do not replace the public game until a new build is promoted to gh-pages. This keeps experiments separate from the playable version.
 
-The web build is static. A deployment needs **eight files**: the [index](../dist/index.html), one script and six binary packs. No server process, secret, or database is required. The source archive, QA tools, footage and offline player do not belong in the site's public document root.
+The web build is static. This revision builds **16 files**: `index.html`, `assets/sim.js` and fourteen compressed binary packs. Serve them unchanged. The app unpacks the binary payloads itself, so do not label the `.bin` files as `Content-Encoding: gzip` unless the server has added a second compression layer. No server process, secret, or database is required. The source archive, QA tools, footage and offline player do not belong in the site's public document root.
 
 ## Build from a branch on another host
 
@@ -22,9 +22,9 @@ For a quick preview without rebuilding, extract [Headway-Static.zip](https://git
 
 ## Host options
 
-**Cloudflare Pages.** Connect the repository with the settings above. The app needs only static hosting, no Pages Functions. [Preview deployments](https://developers.cloudflare.com/pages/configuration/preview-deployments/) let you try a branch without changing the main build. The largest deployed asset in this snapshot is the 8.42 MiB script, below the [25 MiB per-file limit](https://developers.cloudflare.com/pages/platform/limits/).
+**Cloudflare Pages.** Connect the repository with the settings above. The app needs only static hosting, no Pages Functions. [Preview deployments](https://developers.cloudflare.com/pages/configuration/preview-deployments/) let you try a branch without changing the main build. The largest file in this build is the 12.42 MiB aerial pack, below the [25 MiB per-file limit](https://developers.cloudflare.com/pages/platform/limits/).
 
-**GitHub Pages.** Use a [custom Pages workflow](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) that publishes only `dist/`, or publish a dedicated branch whose root contains those eight files. The asset paths are relative, so a project URL such as `/boston/` is fine. The `docs/` folder here contains development notes, not the game.
+**GitHub Pages.** Use a [custom Pages workflow](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) that publishes only `dist/`, or publish a dedicated branch whose root contains the complete output directory. The asset paths are relative, so a project URL such as `/boston/` is fine. The `docs/` folder here contains development notes, not the game.
 
 **Vercel.** Choose the Other framework preset, set the output to `dist` and use the build command above. [Preview environments](https://vercel.com/docs/deployments/environments) work for branches, while `main` can track the public build.
 

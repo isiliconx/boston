@@ -14,10 +14,10 @@ const known=new Map([
   ['porter',s('#9c6943','#97928a','#98705e','atrium',{wallTex:'brick',floorTex:'paver',roof:7.4,stair:true,single:true,trim:'cream'})],
   ['davis',s('#c38864','#9d7467','#9b6957','brick',{wallTex:'brick',floorTex:'paver',roof:5.4})],
   ['central',s('#ccc1a8','#867f73','#5a594d','old',{wallTex:'glaze',floorTex:'paver'})],
-  ['kendallmit',s('#e2d8c4','#b9b2a5','#ab3a31','kendall',{wallTex:'glaze',floorTex:'paver',feature:'band',roof:5.05})],
-  ['charlesmgh',s('#c4ac87','#99958d','#55595b','charles',{shelter:'taper',roof:4.8,canopy:.47})],
+  ['kendallmit',s('#ddd5c4','#aa9e8b','#ab3a31','kendall',{wallTex:'glaze',floorTex:'paver',feature:'band',roof:5.23,width:4.34,floorU:1.26,floorD:1.26})],
+  ['charlesmgh',s('#c4ac87','#a6a397','#55595b','charles',{shelter:'taper',roof:4.8,canopy:.47})],
   ['parkstreet-red',s('#c6c5b7','#8b8376','#ba493e','old',{wallTex:'smalltile',floorTex:'paver',roof:5.1,extra:true})],
-  ['parkstreet-green',s('#c4c3b6','#a78070','#828e88','park',{wallTex:'glaze',floorTex:'paver',roof:5.55,extra:true,stair:true})],
+  ['parkstreet-green',s('#c9c7ba','#a39b91','#939d99','park',{wallTex:'glaze',floorTex:'brick',floorU:1.72,floorD:1.16,roof:5.55,extra:true,stair:true})],
   ['downtowncrossing-red',s('#c7bda8','#827971','#b96e62','old',{wallTex:'smalltile',floorTex:'paver',roof:5.5,extra:true,stair:true})],
   ['downtowncrossing-orange',s('#d0c5b6','#87827b','#845d4a','old',{wallTex:'smalltile',floorTex:'paver',roof:5.1,extra:true,stair:true})],
   ['southstation',s('#dad5c8','#ac9784','#8a8884','south',{wallTex:'glaze',floorTex:'paver',roof:5.5,extra:true,stair:true})],
@@ -33,7 +33,7 @@ const known=new Map([
   ['milton',s('#ada8a0','#999285','#666c64','trolley',{shelter:'small',canopy:.45})],
   ['butler',s('#ada8a0','#999285','#666c64','trolley',{shelter:'small',canopy:.27})],
   ['cedargrove',s('#ada8a0','#999285','#666c64','trolley',{shelter:'small',canopy:.3})],
-  ['aquarium',s('#dbd6cf','#b49983','#345d75','aquarium',{roof:7.55,wallTex:'smalltile',floorTex:'paver',curve:true,stair:true})],
+  ['aquarium',s('#dbd6cf','#ae8976','#345d75','aquarium',{roof:7.55,wallTex:'smalltile',floorTex:'paver',curve:true,stair:true})],
   ['state-orange',s('#c1b299','#8d7c6e','#ce672f','state',{wallTex:'smalltile',floorTex:'paver',roof:5.5,stair:true,single:true})],
   ['state-blue',s('#d7c9af','#82838b','#33488a','old',{wallTex:'smalltile',floorTex:'paver',roof:5.3,stair:true})],
   ['bowdoin',s('#b4b0a4','#8d8a80','#547586','bowdoin',{floorTex:'paver',roof:5.4,extra:true})],
@@ -46,12 +46,13 @@ const known=new Map([
   ['foresthills',s('#adab9e','#8f8a7d','#555c58','canopy',{shelter:'rib',canopy:.9,roof:6.39})],
   ['rouggles',s('#c9c7b9','#908b83','#645e50','canopy',{shelter:'peak',canopy:.92,roof:5.22})],
   ['ruggles',s('#b9b1a1','#8a8478','#5b574e','canopy',{shelter:'peak',canopy:.93,roof:6.3})],
-  ['northstation',s('#d4d0c4','#938c80','#8d9091','north',{wallTex:'glaze',floorTex:'paver',roof:6.02,stair:true,extra:true})],
+  ['assembly',s('#d3d0bc','#ada89b','#d8d5c9','canopy',{outdoorPaving:'assembly',endFence:true,columnRound:true,shelter:'slant',roof:4.72,canopy:.75})],
+  ['northstation',s('#d4d0c4','#c2bfb4','#9b9e9c','north',{wallTex:'glaze',floorTex:'paver',roof:6.02,stair:true,extra:true})],
   ['haymarket-green',s('#c7c5b1','#7f7c73','#596a61','old',{wallTex:'glaze',floorTex:'paver',roof:5.5})],
   ['haymarket-orange',s('#d9cdbb','#8f8375','#815c47','modern',{wallTex:'glaze',floorTex:'paver',roof:5.9})],
   ['governmentcenter-green',s('#e2e1d6','#a9a69e','#777f7b','gov',{wallTex:'glaze',floorTex:'paver',roof:6.7,stair:true,glass:true})],
   ['governmentcenter-blue',s('#dad3be','#8c8984','#586779','govblue',{wallTex:'smalltile',floorTex:'paver',roof:5.5,stair:true})],
-  ['copley',s('#d6d1bd','#8a8371','#356749','historic',{wallTex:'glaze',floorTex:'paver',roof:5.27,feature:'mosaic',stair:true})],
+  ['copley',s('#d6d1bd','#949185','#356749','historic',{wallTex:'glaze',floorTex:'concrete',roof:5.27,feature:'mosaic',stair:true})],
   ['arlington',s('#d3d0b9','#8a8173','#496f59','historic',{wallTex:'glaze',floorTex:'paver',roof:5.2,feature:'mosaic'})],
   ['boylston',s('#9d9b85','#807367','#455f4f','historic',{wallTex:'smalltile',floorTex:'paver',roof:5.13,feature:'mosaic',vintage:true})],
   ['hynesconventioncenter',s('#c5c5b8','#93897b','#3a6756','historic',{wallTex:'smalltile',floorTex:'paver',roof:5.07})],
@@ -75,6 +76,13 @@ const known=new Map([
 const sourceKey=stop=>stop.name.toLowerCase().replace(/[^a-z]/g,'');
 export function profile(route,stop,type,direction,headsign='') {
   const key=sourceKey(stop);
+  if(route==='Green-E'&&type==='street'&&(key==='fenwoodroad'||key==='riverway')){
+    const inbound=direction===1;
+    return s('#b2b0a7','#a8a59d','#454e50','curbside',{
+      single:true,street:true,width:2.7,height:.092,streetEdge:key==='fenwoodroad'?(inbound?4.80:4.25):(inbound?5.65:8.25),
+      shelter:key==='fenwoodroad'&&inbound?'small':'none',canopy:0,curbNoParking:key==='fenwoodroad'
+    });
+  }
   if(key==='harvard'&&(direction===1||/alewife/i.test(headsign)))return s('#d6c6a4','#92918c','#8c7760','atrium',{wallTex:'glaze',floorTex:'paver',roof:6.04,stair:true,single:true,trim:'cream'});
   const model=known.get(key+'-'+route.split('-')[0].toLowerCase())??known.get(key);
   if(model) return model;

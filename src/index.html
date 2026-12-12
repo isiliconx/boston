@@ -67,6 +67,7 @@
        <button class="full" data-do="full" data-icon="full" aria-label="Fullscreen"></button>
        <button data-do="settings" data-icon="settings" aria-label="Settings"></button>
        <button class="wide" data-do="help" data-icon="info" aria-label="Guide"></button>
+       <button class="photoWide" data-do="photo" data-icon="snapshot" title="Viewfinder (O)" aria-label="Open viewfinder"></button>
        <button data-do="hud" data-icon="eye" aria-label="Hide controls"></button>
      </div>
    </div>
@@ -76,10 +77,31 @@
      </div>
      <strong id="nextName"></strong><div id="stopLine"><i></i></div>
      <div class="row detail"><span id="roadway"></span><span id="simTime"></span></div>
+     <div id="nextTrain" hidden><span id="serviceStatus"></span>
+        <button id="skipWait" data-do="skipWait" hidden><i data-icon="advance"></i>Skip to approach</button>
+        <button id="islandTrack" data-do="crossIsland" title="Walk to the other side of the same platform (I)" hidden></button>
+        <button id="lineEnd" data-do="map" hidden><i data-icon="map"></i>Choose a train</button>
+      </div>
    </div>
    <div id="weatherHUD"></div>
+   <div class="dark" id="cabHUD" hidden>
+    <button id="desk" data-do="desk" title="Inspect controls or look up (Z)" aria-pressed="false">Controls</button>
+    <button id="cabSignal" title="Horn (B)">Horn</button>
+   </div>
+   <div class="dark" id="cabTouch" role="group" aria-label="Cab switches">
+     <button data-cab="left">Doors L</button>
+     <button data-cab="right">Doors R</button>
+     <button data-cab="shut">Close</button>
+     <button data-cab="announce">PA</button>
+     <button data-cab="headlamps">Lights</button>
+     <button data-cab="wipers">Wipers</button>
+     <button data-cab="cabLamp">Cab light</button>
+     <button data-cab="enable">Traction</button>
+   </div>
+   <span id="cabTooltip" role="tooltip" hidden></span>
    <div id="guide" class="dark" hidden></div>
    <div id="caption" role="status" hidden></div>
+   <div id="movePad" aria-label="Drag to walk. Use W A S D with a keyboard." hidden><i id="moveKnob"></i></div>
    <div id="bottomHUD">
      <div class="dark gauges">
        <div class="speedRing"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" pathLength="100"/><circle id="dial" cx="50" cy="50" r="44" pathLength="100"/></svg><div><span id="mph"></span><small>MPH</small></div></div>
@@ -87,18 +109,40 @@
      </div>
      <div class="dark driving" id="driving">
        <div id="manual">
-        <button class="emergency" data-do="emergency" title="Emergency brake (Space)">EB</button>
+        <button id="eb" class="emergency" data-do="emergency" title="Emergency brake (Space)">EB</button>
         <button data-do="brake" title="Less power / more brake (S)" aria-label="More brake" data-icon="minus"></button>
         <button data-do="coast" title="Coast (X)" id="notch">N</button>
         <button data-do="power" title="More power / less brake (W)" aria-label="More power" data-icon="plus"></button>
         <button id="doors" data-do="door" title="Doors (D)" aria-label="Toggle doors"></button>
        </div>
        <div id="sightsee"><button data-do="window" title="Look out the window"></button></div>
-       <button id="control" data-do="control"></button>
+       <button id="walk" data-do="walk" title="Walk freely (G)" hidden><i data-icon="walk"></i>Walk</button>
+       <button id="quickOff" data-do="through" title="Walk to the door and step off (E)" hidden><i data-icon="door"></i>Step off</button>
+       <div id="onFoot" hidden><small id="walkingDetail"></small>
+         <button id="seatRide" data-do="seat" title="Take an empty seat (Y)" hidden>Sit</button>
+         <button id="endWalk" data-do="walk" title="Return to the passenger view (G)"><i data-icon="seat"></i><span>Ride</span></button>
+         <button id="useDoor" data-do="through" title="Use the nearest open door (E)"></button>
+       </div>
+       <button id="control"  data-do="control"></button>
      </div>
    </div>
  </div>
  <button class="dark square" id="unhide" data-do="hud" data-icon="eye" aria-label="Show controls" hidden></button>
+ <button class="dark square" id="lensStub" data-do="photo" data-icon="snapshot" title="Viewfinder (O)" aria-label="Open viewfinder" hidden></button>
+ <div id="meter" hidden></div>
+ <div id="viewfinder" hidden>
+   <div class="dark" id="photoTools" role="group" aria-label="Viewfinder controls">
+     <button id="focal" data-do="focus" title="Switch between all sharp and spot focus">All sharp</button>
+     <div class="exposure">
+       <button id="darker" data-do="darker" aria-label="Decrease exposure">−</button>
+       <span id="photoEV" aria-live="polite">0.0 EV</span>
+       <button id="lighter" data-do="lighter" aria-label="Increase exposure">+</button>
+     </div>
+     <button id="shutter" data-do="photoSave" title="Save PNG (Enter)" aria-label="Save photo as PNG"><i data-icon="snapshot"></i><span>Save PNG</span></button>
+     <button id="closePhoto" data-do="photo" data-icon="close" title="Close (O)" aria-label="Close viewfinder"></button>
+   </div>
+   <div id="lensNote"></div>
+ </div>
  <div id="pauseSign" class="dark" hidden>Paused</div>
 </main>
 <div id="loading" hidden>

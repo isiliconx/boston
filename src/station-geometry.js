@@ -1,11 +1,13 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {RectAreaLightUniformsLib} from 'three/addons/lights/RectAreaLightUniformsLib.js';
 
 const boxGeo=new T.BoxGeometry(), cylGeo=new T.CylinderGeometry(.5,.5,1,10),
   ballGeo=new T.SphereGeometry(.5,10,7), capGeo=new T.CapsuleGeometry(.25,.5,4,10),
   planeGeo=new T.PlaneGeometry();
 const axisY=new T.Vector3(0,1,0), defaultQuat=new T.Quaternion();
 const rotY = y => new T.Quaternion().setFromAxisAngle(axisY,y);
+let ltc=false;
 
 export function maker(frame, base) {
   const group=new T.Group();
@@ -95,17 +97,26 @@ export function maker(frame, base) {
     const l=new T.PointLight(color,intensity,dist,2);
     l.position.copy(at(x,y,d));group.add(l);return l;
   }
+  function area(color,intensity,width,length,x,y,d,aim=0){
+    if(!ltc){RectAreaLightUniformsLib.init();ltc=true;}
+    const l=new T.RectAreaLight(color,intensity,width,length);
+    l.position.copy(at(x,y,d));
+    l.quaternion.copy(frameAt(d).quaternion).multiply(new T.Quaternion().setFromEuler(new T.Euler(-Math.PI*.5,0,aim)));
+    group.add(l);return l;
+  }
   function finalize() {
     for(const [mat,geos] of acc) {
       const out=geos.length===1?geos[0]:mergeGeometries(geos);
       if(!out)throw new Error('Station geometry format mismatch');
       if(geos.length>1)for(const g of geos)g.dispose();
-      group.add(new T.Mesh(out,mat));owns.push(out);
+      const m=new T.Mesh(out,mat);m.receiveShadow=!mat.transparent;
+      m.castShadow=!mat.transparent&&Boolean(mat.userData?.stationRoofCaster);
+      group.add(m);owns.push(out);
     }
     for(const [mat,bg] of inst)for(const [g,arr] of bg){
       const m=new T.InstancedMesh(g,mat,arr.length);
       arr.forEach((v,i)=>m.setMatrixAt(i,v));m.instanceMatrix.needsUpdate=true;
-      m.computeBoundingSphere();
+      m.computeBoundingSphere();m.receiveShadow=!mat.transparent&&!mat.isMeshBasicMaterial;
       group.add(m);
     }
     group.position.copy(base);
@@ -118,7 +129,7 @@ export function maker(frame, base) {
     };
     return {group,dispose};
   }
-  return {group,at,frameAt,profile,strip:makeStrip,plate,box,cyl,orb,capsule,rod,sign,light,finalize};
+  return {group,at,frameAt,profile,strip:makeStrip,plate,box,cyl,orb,capsule,rod,sign,light,area,finalize};
 }
 export function archPoints(center, radius, crown) {
   const spring=crown-radius*.80, bottom=-.56;

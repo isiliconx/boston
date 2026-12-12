@@ -1,11 +1,12 @@
 import {existsSync as hasBrowser} from 'node:fs';
 import {build} from 'esbuild';
+import {materialAssets} from './material-assets.mjs';
 import {chromium} from 'playwright';
 import {createServer} from 'node:http';
 import {readFile, mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 const cwd=process.cwd(), target=resolve(cwd,'qa/station/station.bundle.js');
-await build({entryPoints:['qa/station/main.js'],bundle:true,format:'esm',outfile:target,logLevel:'warning'});
+await build({entryPoints:['qa/station/main.js'],bundle:true,format:'esm',outfile:target,logLevel:'warning',define:{MATERIAL_ASSETS:JSON.stringify(materialAssets)}});
 let faults=[];
 const server=createServer(async(req,res)=>{
  const address=req.url.split('?')[0].replace(/^\//,'');
@@ -42,7 +43,7 @@ try{
    console.log('Coverage',JSON.stringify(result,null,2));
    if(result.failures.length)process.exitCode=1;
  }
- const integrated=process.argv.includes('--integrated');
+ const walk=process.argv.includes('--walk'), integrated=process.argv.includes('--integrated');
  let tests=[
    ['Red','Kendall/MIT','window'],['Red','Kendall/MIT','approach'],['Red','Harvard','hero'],
    ['Blue','Aquarium','hero'],['Orange','State','platform'],['Green-B','Park Street','hero'],
@@ -55,15 +56,36 @@ try{
  ];
  if(process.argv.includes('--quick'))tests=tests.slice(0,5);
  if(integrated)tests=tests.filter((_,i)=>[2,3,5,10,14,16,17].includes(i));
+ if(walk)tests=[
+   ['Red','Kendall/MIT','wall',0,0],['Red','Kendall/MIT','walk',0,1],['Red','Harvard','walk',0,1],
+   ['Blue','Aquarium','walk',0,1],['Green-B','Park Street','walk',0,0],
+   ['Green-B','Copley','walk',0,0],['Red','South Station','walk',0,0],['Orange','North Station','walk',0,1],
+   ['Red','Charles/MGH','walk',0,0],['Green-E','Lechmere','walk',0,0],['Mattapan','Ashmont','walk',0,0],
+ ];
  const named=process.argv.find(value=>value.startsWith('--name='))?.slice(7);
  if(named)tests=tests.filter(([,name])=>name===named);
  if(process.argv.includes('--coverage'))tests=[];
+ if(process.argv.includes('--tunnel')){
+   tests=[];
+   const bores=[
+    ['Red','Kendall/MIT','Central',0,.25],['Red','Kendall/MIT','Central',0,.92],
+    ['Red','Alewife','Davis',0,.45],['Blue','Aquarium','Maverick',0,.49],
+    ['Orange','State','Downtown Crossing',0,.41],['Green-B','Boylston','Arlington',0,.30]
+   ];
+   await mkdir('qa/station/tunnel',{recursive:true});
+   for(const [route,from,to,dir,progress] of bores){
+     const job={route,from,to,dir,progress};
+     const q=await page.evaluate(job=>window.showTunnel(job),job);
+     console.log(q);
+     await page.screenshot({path:'qa/station/tunnel/'+[route,from,to,progress].join('-').replace(/[^a-z0-9.-]/gi,'-')+'.jpg',type:'jpeg',quality:91});
+   }
+ }
  if(process.argv.includes('--gallery'))tests=tests.filter((_,i)=>[2,3,5,6,7,9,10,14,16,17,20].includes(i));
  await mkdir('qa/station/images',{recursive:true});
- for(const [route,name,view,night=0] of tests){
-  const q=await page.evaluate(k=>window.show(k),{route,name,view,night,integrated});
+ for(const [route,name,view,night=0,dir=0] of tests){
+  const q=await page.evaluate(k=>window.show(k),{route,name,view,night,dir,integrated});
   console.log(q);
-  await page.screenshot({path:'qa/station/images/'+[name,route,view,night,...(integrated?['integrated']:[])].map(s=>String(s).replace(/[^a-z0-9]/gi,'-')).join('_')+'.jpg',type:'jpeg',quality:87});
+  await page.screenshot({path:'qa/station/images/'+[name,route,view,night,dir,...(integrated?['integrated']:[])].map(s=>String(s).replace(/[^a-z0-9]/gi,'-')).join('_')+'.jpg',type:'jpeg',quality:87});
  }
  if(faults.length)process.exitCode=1;
 }finally{await browser.close();server.close();}

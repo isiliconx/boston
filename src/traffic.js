@@ -27,8 +27,8 @@ export class Traffic{
   this.opened=false;this.pathMap=new Map(network.paths.map(p=>[p.id,p]));this.lengths=new Map(network.paths.map(p=>[p.id,p.stops.at(-1).d]));
  }
  get live(){return this.mode==='live'}
- get time(){
-  if(this.live)return wall();
+ get time(){return this.live?wall():this.scheduleTime}
+ get scheduleTime(){
   let seconds=this.seed+(performance.now()-this.epoch)/1000;
   if(seconds>24*3600+30*60){this.setTime(5*3600+28*60);seconds=this.seed}
   return DEMO_DAY+seconds;
@@ -46,6 +46,13 @@ export class Traffic{
   if(this.intent!=='schedule')this.poll();
  }
  usable(){return this.lastLive.filter(v=>wall()-v.updated<=LIVE_MAX_AGE_SECONDS)}
+ // Keep a platform wait on its chosen source even when the *map* falls back.
+ // No generated schedule vehicle ever enters the live wait's observation list.
+ platformInputs(){return {fleet:this.usable(),now:wall(),scheduleNow:this.scheduleTime}}
+ resumeService(){
+  if(this.intent!=='schedule'&&!this.inFlight&&this.backoff===0&&
+    (this.secondsAgo==null||this.secondsAgo*1000>=LIVE_REFRESH_MS))this.poll();
+ }
  async poll(){
   if(this.inFlight)return;
   clearTimeout(this.timer);

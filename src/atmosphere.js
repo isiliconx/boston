@@ -16,6 +16,7 @@ varying vec3 ray;
 uniform sampler2D panorama;
 uniform vec3 solar;
 uniform vec3 haze;
+uniform vec2 urbanDirection;
 uniform float night;
 uniform float weather;
 uniform float hazeAmount;
@@ -38,14 +39,17 @@ void main(){
  vec3 sky=mix(clear,clouds,clamp((lum-.10)*1.95,.1,.95));
  sky=mix(sky,gray*(.78+min(1.,lum)*.72),weather);
  sky=mix(sky,vec3(.098,.138,.29)+vec3(1.55,.45,.112)*pow(1.-h,4.)*(.15+.82*side),twilight*.8);
- float stars=step(.9985,hash(floor(uv*vec2(1750.,900.))))*smoothstep(.12,.43,h);
- vec3 nocturne=vec3(.004,.009,.025)+vec3(.020,.026,.043)*pow(1.-h,4.)+vec3(stars*.39*(1.-weather));
+ float stars=step(.99935,hash(floor(uv*vec2(1750.,900.))))*smoothstep(.49,.82,h);
+ float cityBearing=dot(normalize(d.xz+vec2(.00001)),urbanDirection)*.5+.5;
+ float dome=exp(-h*(3.3+weather*2.1))*(.18+.82*pow(cityBearing,1.6));
+ vec3 sodium=mix(vec3(.039,.032,.027),vec3(.080,.063,.045),weather);
+ vec3 nocturne=vec3(.0095,.0115,.016)+sodium*dome+vec3(stars*.045*(1.-weather));
  sky=mix(sky,nocturne,night);
  sky=mix(sky,haze,(1.-smoothstep(-.025,.085,h))*.94+hazeAmount*max(0.,1.-h)*.05);
  vec3 glow=mix(vec3(1.,.916,.81),vec3(1.,.40,.13),twilight);
  sky+=glow*(pow(sunD,26.)*.32+pow(sunD,220.)*.91+pow(sunD,3100.)*2.4+smoothstep(.999942,.999978,sunD)*15.)*(1.-night)*(1.-weather*.91);
  float moon=max(0.,dot(d,normalize(vec3(-solar.x,.45,-solar.z))));
- sky+=vec3(.78,.87,1.)*(pow(moon,1400.)*.18+smoothstep(.999893,.99996,moon)*1.6)*night*(1.-weather);
+ sky+=vec3(.78,.87,1.)*(pow(moon,2500.)*.04+smoothstep(.999943,.999962,moon)*.86)*night*(1.-weather);
  gl_FragColor=vec4(mix(haze,sky,smoothstep(-.022,.035,d.y)),1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -99,7 +103,7 @@ attribute float tail;
 uniform float t;
 uniform float snow;
 uniform vec3 eye;
-varying float alpha;
+varying float alpha,streak;
 void main(){
  float w=mix(38.,52.,snow);
  float h=mix(23.,22.,snow);
@@ -111,22 +115,25 @@ void main(){
  vec3 world=(p-.5)*vec3(w,h,w);
  world.y+=3.;
  float dist=length(world);
- alpha=(1.-smoothstep(w*.19,w*.49,dist))*smoothstep(.72,1.65,dist);
- world.y+=tail*mix(.44,.01,snow);
- world.x+=tail*.037;
+ alpha=(1.-smoothstep(w*.18,w*.49,dist))*smoothstep(.88,2.76,dist);
+ streak=tail;
+ float drag=.14+.21*fract(origin.x*55.76+origin.z*31.719);
+ world.y+=tail*mix(drag,.01,snow);
+ world.x+=tail*.098*drag;world.z+=tail*.052*drag;
  gl_Position=projectionMatrix*viewMatrix*vec4(world+eye,1.);
  gl_PointSize=clamp(29./max(2.,dist),1.,5.);
 }`;
 const particleFragment=`
-varying float alpha;
+varying float alpha,streak;
 uniform float snow;
 uniform float fade;
 void main(){
- float opacity=alpha*mix(.27,.77,snow)*fade;
+ float opacity=alpha*mix(.102,.67,snow)*fade;
+ opacity*=mix(.38+.62*sin(streak*3.14159),1.,snow);
  #ifdef FLAKES
  opacity*=1.-smoothstep(.15,.5,length(gl_PointCoord-.5));
  #endif
- gl_FragColor=vec4(mix(vec3(.60,.74,.85),vec3(.976),snow),opacity);
+ gl_FragColor=vec4(mix(vec3(.58,.62,.65),vec3(.976),snow),opacity);
 }`;
 function makeWeather(scene){
   const n=4000,seed=new Float32Array(n*6),tail=new Float32Array(n*2);
@@ -158,8 +165,9 @@ export class Atmosphere{
     const sources=makeHdr(hdrBuffer,quality);this.env=sources.env;this.panorama=sources.sky;
     const uniforms={
       panorama:{value:this.panorama},solar:{value:V()},haze:{value:C(0xd2deee)},
-      night:{value:0},weather:{value:0},t:{value:0},twilight:{value:0},hazeAmount:{value:0}
+      night:{value:0},weather:{value:0},t:{value:0},twilight:{value:0},hazeAmount:{value:0},urbanDirection:{value:new T.Vector2(1,0)}
     };
+    scene.userData.citySky=uniforms;
     this.sky=new T.Mesh(new T.BoxGeometry(1,1,1),new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,side:T.BackSide,depthWrite:false}));
     this.sky.frustumCulled=false;this.sky.renderOrder=-40;
     this.sky.scale.setScalar(5000);
@@ -203,7 +211,10 @@ export class Atmosphere{
     const u=sky.material.uniforms;
     u.solar.value.copy(solar);u.night.value=night;u.twilight.value=twilight;
     u.t.value=clock;u.weather.value=overcast;u.hazeAmount.value=weather==='mist'?1:0;
-    const haze=C(0xcbdff1).lerp(C(0xa6afbb),overcast).lerp(C(0xffba86),twilight*.68).lerp(C(0x1b2a47),night);
+    u.urbanDirection.value.set(-635-eye.x,258-eye.z).normalize();
+    const urban=T.MathUtils.smoothstep(4200-Math.hypot(eye.x+635,eye.z-258),0,4200);
+    const nocturne=C(0x202735).lerp(C(0x3a332d),urban*.84).lerp(C(0x47362e),urban*overcast*.26);
+    const haze=C(0xcbdff1).lerp(C(0xa6afbb),overcast).lerp(C(0xffba86),twilight*.62).lerp(nocturne,night);
     u.haze.value.copy(haze);sky.position.copy(eye);
     sky.visible=tunnel<.995;
     scene.fog.color.copy(haze).lerp(C(0x11161b),tunnel);
@@ -233,6 +244,6 @@ export class Atmosphere{
     return {night,wet};
   }
   dispose(){
-    this.scene.environment=null;this.env.dispose();this.panorama.dispose();this.sky.material.dispose();this.sky.geometry.dispose();this.weather.dispose();this.sun.shadow.dispose();
+    this.scene.environment=null;delete this.scene.userData.citySky;this.env.dispose();this.panorama.dispose();this.sky.material.dispose();this.sky.geometry.dispose();this.weather.dispose();this.sun.shadow.dispose();
   }
 }

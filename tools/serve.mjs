@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {existsSync} from 'node:fs';
 const base=fileURLToPath(new URL('../',import.meta.url));
-const root=resolve(base,process.argv.includes('--qa')?'qa/app':'dist');
+const root=resolve(base,process.argv.includes('--qa')?'qa/app':process.argv.includes('--preview')?'qa/preview/site':'dist');
 if(!existsSync(root+'/index.html'))await import('./build.mjs');
 const content={'.js':'text/javascript; charset=utf-8','.html':'text/html; charset=utf-8','.bin':'application/octet-stream'};
 const port=Number(process.env.PORT||4173),host=process.env.HOST||'127.0.0.1';

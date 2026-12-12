@@ -1,4 +1,7 @@
+import {loadAsset,readSlice} from './packs.js';
 import {foley, voices} from './audio-assets.js';
+import {listenerSpace,createStepPlan} from './audio-spatial.js';
+import {wiperEnvelope} from './audio-wipers.js';
 
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const step=(a,b,x)=>{const y=clamp((x-a)/(b-a)); return y*y*(3-2*y)};
@@ -27,20 +30,23 @@ function getProfile(route,variant){
   return profiles[r] || profiles.red;
 }
 
-export function railAcoustics({speed,acceleration,curve,tunnel,wet,door,route,view,variant,station,section}={}){
+export function railAcoustics({speed,acceleration,curve,tunnel,wet,door,route,view,variant,station,section,throttle,gear,trainDistance}={}){
   const p=getProfile(route,variant);
   const v=clamp(Math.abs(speed),0,40), w=clamp(wet), t=clamp(tunnel), open=clamp(door), a=clamp(acceleration,-3,3);
-  const ext=view==='exterior'||view==='orbit'||view==='trackside', cab=view==='cab', street=section==='street', bridge=section==='bridge'||section==='viaduct';
+  const ext=view==='platform'||view==='exterior'||view==='orbit'||view==='trackside', cab=view==='cab', street=section==='street', bridge=section==='bridge'||section==='viaduct';
   const green=/^green/i.test(route ?? ''), mattapan=/mattapan/i.test(route ?? '');
-  const load=clamp(a/1.12), regen=clamp(-a/1.34)*step(.8,7,v), running=step(.08,2.8,v);
+  const mechanicalLoad=clamp(a/1.16);
+  const controlLoad=Number.isFinite(throttle)&&gear!=='N'?clamp(throttle):0;
+  const load=Math.max(mechanicalLoad,controlLoad*.74)*(open>.02?.04:1);
+  const regen=Math.max(clamp(-a/1.34),Number.isFinite(throttle)?clamp(-throttle)*.81:0)*step(.8,7,v), running=step(.08,2.8,v);
   const nearTight=green&&/boylston/i.test(station ?? '')&&t>.5;
   const radius=Math.abs(curve)||0;
   let curveStress=step(green?.0035:mattapan?.0048:.006,green?.019:mattapan?.032:.036,radius);
   if (nearTight) curveStress=clamp(curveStress*1.24);
   const squeal=curveStress*step(1.9,5.2,v)*(1-.47*w)*(green?1:mattapan?.8:.22);
-  const brake=clamp(-a/1.3)*step(.14,.75,v)*(1-step(4.3,8.3,v))*p.hiss;
+  const brake=Math.max(clamp(-a/1.3),Number.isFinite(throttle)?clamp(-throttle)*.86:0)*step(.16,.95,v)*(1-step(4.6,9.5,v))*p.hiss;
   const roll=running*Math.pow(v/18,.63)*p.weight*(bridge?1.16:1);
-  const face=ext?.80:cab?.86:1;
+  const face=ext?.84:cab?.77:1;
   const dry=ext?.92:cab?.72:.84;
   const shaft=p.base + v*p.rpm + load*12 + regen*7;
   const asynchronous=p.motor==='ac';
@@ -49,13 +55,13 @@ export function railAcoustics({speed,acceleration,curve,tunnel,wet,door,route,vi
     p,v,w,t,open,ext,cab,street,bridge,load,regen,brake,roll,squeal,nearTight,
     shaft,carrier:p.carrier*(asynchronous?[1,1,.79,1.15,.94][stages]:1)+(asynchronous?shaft*.39:0),
     pulse:p.motor==='dc'?28+v*2.5:38+v*3.9,
-    driveGain:(.28*load+.20*regen+.012*running)*face*(.23+.77*step(0,2.1,v)),
-    roadGain:roll*.57*dry*(.78+.29*t+.26*open),
+    driveGain:(.156*load+.131*regen+.010*running)*face*(.34+.66*step(0,2.1,v)),
+    roadGain:roll*.67*dry*(.80+.26*t+.24*open),
     filteredNoise:roll*.16*dry*(.73+.4*t+.36*open),
     bodyNoise:(.040+.035*running)*(ext?.48:cab?.67:1)*(1-open*.12),
     windGain:(1-t)*(.015+.094*step(4,23,v))*(ext?1:cab?.56:.43),
     rainGain:w*(1-t*.97)*(ext?.21:(.043+.095*open)),
-    tunnelWet:t*(ext?.53:cab?.23:.33),
+    tunnelWet:t*(view==='platform'?.66:ext?.50:cab?.18:.34),
     airCutoff:ext?8500:cab?2200+2200*open:3600+2300*open,
     impactSpacing:street?11.7:mattapan?14.7:bridge?19.7:green?23.7:34.4
   };
@@ -70,6 +76,8 @@ const transfers={
 };
 
 export function announcementCues({kind,station='',headsign='',route='Red',side,terminal=false}={}){
+  if(kind==='platformNotice')return {voice:'platform',keys:['platformNotice']};
+  if(kind==='platformApproach'||kind==='platformArrive')return {voice:'platform',keys:headsign?[kind+':'+route+':'+headsign]:[]};
   const light=/^(green|mattapan)/i.test(route), pcc=/^mattapan/i.test(route);
   const current=String(route || 'Red').replace(/-.+$/,'').toLowerCase();
   station=String(station).trim(); headsign=String(headsign).trim();
@@ -145,9 +153,11 @@ function makeImpulse(c,rand){
 export function createAudio({context=null,destination=null}={}){
   let c=context, graph, initializing, disposed=false, targetVolume=.75, muted=false, eventId=0, speakers=new Set();
   let lastState,lastTime,lastRoute='',lastTrain,doorMotion=0,locator=0,distance=0,lastTick=0,squelch=0,latch=false;
-  let activeRoll='',loopA;
-  const passers=new Map(), curveLoops=new Map();
+  let activeRoll='',loopA,recordedKey='',recordedMotor,activeBed='',bedLoop,voiceDuckUntil=0,previousGear='',previousNotch=null,controlAt=-9,pressure=.82,compressorOn=false,compressorUntil=0,signalHold=null,selectedDoppler=1;
+  const passers=new Map(), curveLoops=new Map(), planStep=createStepPlan();
   const decoded=new Map(), effects=new Map(), rand=seedRandom();
+  const rainRand=seedRandom(30861);
+  let lastWiperPhase,lastWiperClock,lastWindshieldTrain,nextDrop=0;
   const offline=typeof context?.startRendering==='function';
   const usable=()=>graph && (c.state==='running'||offline&&c.state==='suspended') && !disposed;
   function decode(key,base64,cache=decoded,cacheCount=9){
@@ -156,15 +166,21 @@ export function createAudio({context=null,destination=null}={}){
       const v=cache.get(key);
       cache.delete(key);cache.set(key,v);return v;
     }
-    let work=Promise.resolve().then(()=>{
-      const bytes=Uint8Array.from(atob(base64),x=>x.charCodeAt(0));
-      return c.decodeAudioData(bytes.buffer);
-    }).catch(()=>null);
+    const work=Promise.resolve().then(async()=>{
+      const bytes=Array.isArray(base64)?await readSlice(base64):Uint8Array.from(atob(base64),x=>x.charCodeAt(0)).buffer;
+      return disposed?null:c.decodeAudioData(bytes);
+    }).catch(()=>{if(cache.get(key)===work)cache.delete(key);return null});
     cache.set(key,work);
     if(cache.size>cacheCount) cache.delete(cache.keys().next().value);
     return work;
   }
   function sample(key){return decode(key,foley[key],effects,32);}
+  function prepare(route){
+    // Only the selected vehicle's PA bank is needed before departure.
+    const kind=route==='Mattapan'?'pcc':route?.startsWith('Green')?'light':'rapid';
+    const pack=voices[kind].chunks[0];
+    if(Array.isArray(pack))loadAsset(pack[0],true).catch(()=>{});
+  }
   async function preload(){
     if(!usable())return false;
     const buffers=await Promise.all(Object.keys(foley).map(sample));
@@ -192,23 +208,24 @@ export function createAudio({context=null,destination=null}={}){
     o.connect(g);o.start(t);o.stop(t+len+.006);
     o.onended=()=>{o.disconnect();g.disconnect();if(side!==dest)side.disconnect()};
   }
-  function hiss(t,amp,len,f,pan=0){
-    const side=stereoPan(c,graph.room,pan),o=c.createBufferSource(),g=makeGain(c,side),eq=filter(c,'bandpass',f,.67);
+  function hiss(t,amp,len,f,pan=0,dest=graph.vehicle){
+    const side=stereoPan(c,dest,pan),o=c.createBufferSource(),g=makeGain(c,side),eq=filter(c,'bandpass',f,.67);
     o.buffer=graph.noise;
     o.connect(eq);eq.connect(g);
     g.gain.setValueAtTime(.00001,t);g.gain.exponentialRampToValueAtTime(Math.max(.00002,amp),t+.038);
     g.gain.exponentialRampToValueAtTime(.00001,t+len);
-    o.start(t,rand()*.8);o.stop(t+len+.008);o.onended=()=>{o.disconnect();g.disconnect();eq.disconnect();if(side!==graph.room)side.disconnect()};
+    o.start(t,rand()*.8);o.stop(t+len+.008);o.onended=()=>{o.disconnect();g.disconnect();eq.disconnect();if(side!==dest)side.disconnect()};
   }
   function electricDoor(t,f,amp=.069,pan=0,len=.185){
-    tone(graph.room,t,f,amp,len,{pan,attack:.013});
-    tone(graph.room,t,f*3,.19*amp,len*.93,{pan});
-    tone(graph.room,t+.018,f*1.007,.11*amp,len*.85,{pan});
+    tone(graph.vehicle,t,f,amp,len,{pan,attack:.013});
+    tone(graph.vehicle,t,f*3,.19*amp,len*.93,{pan});
+    tone(graph.vehicle,t+.018,f*1.007,.11*amp,len*.85,{pan});
   }
   function playField(key,t,amp,pan=0,opt={}){
     return sample(key).then(buffer=>{
       if(!buffer||!usable())return false;
-      bufferShot(buffer,graph.room,Math.max(t,c.currentTime+.007),{amp,pan,...opt});return true;
+      const {bus=graph.vehicle,...opts}=opt;
+      return Boolean(bufferShot(buffer,bus,Math.max(t,c.currentTime+.007),{amp,pan,...opts}));
     });
   }
   function arrivalChime(state,t){
@@ -217,11 +234,13 @@ export function createAudio({context=null,destination=null}={}){
       playField('crrc-open',t,.49*gain,pan).then(ok=>{
         if(!ok&&usable())electricDoor(c.currentTime+.01,588,.089*gain,pan,.21);
       });
+    } else if(state.p.door==='blue'){
+      playField('blue-door-mech',t,.54*gain,pan,{release:.16});
     } else if(state.p.door==='lrv'){
       electricDoor(t,747,.070*gain,pan,.26);
     }
     hiss(t+.085,((state.p.door==='pneumatic'||state.p.door==='pcc')?.22:.10)*gain,.33,1300,pan);
-    tone(graph.room,t+.067,174,.041*gain,.29,{shape:'triangle',pan,fall:77});
+    tone(graph.vehicle,t+.067,174,.041*gain,.29,{shape:'triangle',pan,fall:77});
   }
   function closingChime(state,t,explicit=false){
     const pan=clamp((lastState?.side || 0)*.36,-1,1),gain=state.ext?.65:state.cab?.64:1;
@@ -229,7 +248,7 @@ export function createAudio({context=null,destination=null}={}){
       case 'legacy':
         sample('red-chime').then(b=>{
           if(!usable())return;
-          if(b)bufferShot(b,graph.room,Math.max(t,c.currentTime+.006),{amp:.71*gain,pan});
+          if(b)bufferShot(b,graph.vehicle,Math.max(t,c.currentTime+.006),{amp:.71*gain,pan});
           else for(let i=0;i<2;i++)electricDoor(Math.max(t,c.currentTime+.006)+i*.55,658,.15*gain,pan,.29);
         });
         break;
@@ -239,10 +258,13 @@ export function createAudio({context=null,destination=null}={}){
         });
         break;
       case 'vintageRed':
-        electricDoor(t,496,.12*gain,pan,.29);electricDoor(t+.55,496,.13*gain,pan,.29);
+        playField('red-close-alt',t,.57*gain,pan,{rate:.985,release:.1}).then(ok=>{
+          if(!ok&&usable()){electricDoor(c.currentTime+.01,496,.12*gain,pan,.29);electricDoor(c.currentTime+.56,496,.13*gain,pan,.29)}
+        });
         break;
       case 'blue':
-        electricDoor(t,898,.11*gain,pan,.27);electricDoor(t+.30,762,.11*gain,pan,.31);
+        // MBTA cites the 0700 closing sound as its reference for the CRRC opening cue.
+        electricDoor(t,588,.121*gain,pan,.268);electricDoor(t+.319,588,.112*gain,pan,.266);
         break;
       case 'lrv':
       case 'pneumatic':
@@ -257,10 +279,111 @@ export function createAudio({context=null,destination=null}={}){
     const amp=(.023+.064*step(1,21,s.v))*(s.bridge?1.46:1)*(s.ext?.83:s.cab?.71:1), detune=rand()*9;
     for(let i=0;i<2;i++){
       const pan=i===0?-.21:.18, u=t+i*clamp(2.05/Math.max(1,s.v),.058,.27);
-      tone(graph.room,u,120+detune,amp,.265,{shape:'triangle',fall:63,pan});
-      tone(graph.room,u+.001,347+detune,amp*.26,.093,{fall:80,pan});
+      tone(graph.vehicle,u,120+detune,amp,.265,{shape:'triangle',fall:63,pan});
+      tone(graph.vehicle,u+.001,347+detune,amp*.26,.093,{fall:80,pan});
       hiss(u+.001,amp*.31,.095,1470,pan);
     }
+  }
+  function cabClick(t,kind='switch',value){
+    const heavy=kind==='notch'||kind==='reverser';
+    hiss(t,heavy?.12:.085,heavy?.113:.078,heavy?1850:2850,-.18,graph.local);
+    tone(graph.local,t,heavy?209:494,heavy?.043:.027,.104,{shape:'triangle',fall:heavy?87:256,attack:.002,pan:-.17});
+    if(heavy||kind==='door')hiss(t+.038,.055,.112,1500,.14,graph.local);
+  }
+  function gong(t,route,soft=false){
+    const mattapan=route==='Mattapan',p=mattapan?771:655,a=soft?.120:.214;
+    tone(graph.vehicle,t,p,a,mattapan?.98:.68,{attack:.002,fall:2,pan:-.23});
+    tone(graph.vehicle,t,p*1.532,a*.41,mattapan?.79:.52,{attack:.002,pan:-.17});
+    tone(graph.vehicle,t,p*2.187,a*.23,.36,{attack:.0015,pan:-.18});
+    tone(graph.vehicle,t,p*2.76,a*.10,.195,{attack:.002,pan:-.18});
+    hiss(t,.047,.078,2560,-.19);
+  }
+  function stopHorn(t){
+    if(!signalHold)return;
+    const old=signalHold;signalHold=null;
+    old.g.gain.cancelScheduledValues(t);
+    old.g.gain.setTargetAtTime(0,t,.033);
+    for(const o of old.osc)try{o.stop(t+.18)}catch{}
+  }
+  function playHorn(t,route,held){
+    stopHorn(t);
+    const light=route?.startsWith('Green'),pcc=route==='Mattapan';
+    if(pcc){gong(t,route);return}
+    // Two selected brass fundamentals on rapid transit, an asymmetric shorter light-rail blast.
+    const pitches=light?[438,519]:route==='Blue'?[389,490]:[341,436];
+    const out=filter(c,'lowpass',light?2140:2450,.76);out.connect(graph.vehicle);
+    const g=makeGain(c,out),osc=[];
+    g.gain.setValueAtTime(0,t);
+    g.gain.linearRampToValueAtTime(light?.34:.39,t+.065);
+    g.gain.setTargetAtTime(light?.29:.32,t+.10,.088);
+    for(const [n,f] of pitches.entries()){
+      for(const [h,level] of [[1,.36],[2,.17],[3,.061],[4,.028]]){
+        const o=c.createOscillator(),v=makeGain(c,g,level*(n?.82:1));
+        o.type='sine';o.frequency.setValueAtTime((f-9)*h,t);
+        o.frequency.setTargetAtTime(f*h,t+.017,.034);
+        o.connect(v);o.start(t+n*.007);osc.push(o);
+        o.onended=()=>{v.disconnect();o.disconnect();if(o===osc.at(-1)){g.disconnect();out.disconnect()}};
+      }
+    }
+    const end=t+(held?2.65:light?.36:.52);
+    g.gain.setTargetAtTime(0,end,.043);
+    for(const o of osc)o.stop(end+.27);
+    signalHold={g,osc};
+    hiss(t,.082,.211,2120,-.1);
+  }
+  function control(e={}){
+    if(!usable())return false;
+    const t=c.currentTime+.004;
+    if(e.kind==='horn'&&e.on===false){stopHorn(t);return true}
+    if(muted)return false;
+    const route=e.route||lastState?.route||'Red';
+    if(e.kind==='horn'){playHorn(t,route,e.on===true);return true}
+    if(e.kind==='bell'){gong(t,route);return true}
+    if(e.kind==='compressor'){
+      if(e.on===false){compressorUntil=0;compressorOn=false;return true}
+      compressorOn=true;compressorUntil=t+clamp(Number(e.duration)||4.2,.15,9);return true;
+    }
+    if(['switch','notch','reverser','door'].includes(e.kind)){
+      controlAt=t;cabClick(t,e.kind,e.value);return true;
+    }
+    return false;
+  }
+  function footstep(stepInfo,t){
+    const speed=stepInfo.speed;
+    const gain=(.34+.24*step(0,2.3,speed))*stepInfo.level;
+    const pan=stepInfo.pan;
+    const id=Math.floor(rand()*6);
+    const motion=stepInfo.rate*(.93+.12*rand())*(.98+.057*step(1.3,3.0,speed));
+    param(graph.footEq.frequency,stepInfo.brightness,t,.12);
+    playField(stepInfo.asset,t,gain,pan,{bus:graph.footEq,offset:id*.50,length:.42,rate:motion,attack:.004,release:.057}).then(ok=>{
+      if(!ok&&usable()&&!muted){
+        hiss(c.currentTime+.004,.125*gain,.139,stepInfo.brightness*.31,pan,graph.footEq);
+        tone(graph.footEq,c.currentTime+.006,124,.082*gain,.15,{fall:65,attack:.002,pan});
+      }
+    });
+    if(stepInfo.key==='metal'||stepInfo.key==='gravel')hiss(t+.035,.065*gain,.17,stepInfo.key==='metal'?4200:2580,pan,graph.footEq);
+  }
+  function updateRoomBed(space,s,st,t){
+    const key=s.t>.47?'ambient-platform':'ambient-boston';
+    if(space.ambience>.035&&activeBed!==key){
+      activeBed=key;
+      sample(key).then(b=>{
+        if(!usable()||activeBed!==key||!b)return;
+        const old=bedLoop;
+        if(old){
+          param(old.g.gain,0,c.currentTime,.26);
+          old.s.stop(c.currentTime+1.15);
+          old.s.onended=()=>{old.g.disconnect();old.s.disconnect()};
+        }
+        const g=makeGain(c,graph.bedEQ),source=c.createBufferSource();
+        source.buffer=b;source.loop=true;source.connect(g);
+        source.start(c.currentTime+.012,b.duration*.27);bedLoop={g,s:source};
+      });
+    }
+    const air=(space.platform?.44:space.ext?.26:.14)*space.ambience;
+    if(bedLoop)param(bedLoop.g.gain,air*(.61+.55*space.crowd),t,.33);
+    param(graph.bedEQ.frequency,s.t>.5?3900:7100,t,.31);
+    param(graph.stationAir.gain,space.ambience*(.040+.022*s.t),t,.31);
   }
   function updateLoops(s,t){
     if(activeRoll!==s.p.road){
@@ -291,16 +414,40 @@ export function createAudio({context=null,destination=null}={}){
         });
       }
     }
+    const layer=s.p===profiles.blue?'blue-traction':s.p===profiles.pcc?'pcc-traction':
+      s.p===profiles.type7||s.p===profiles.type8?'green-traction':
+      /^red/.test(String(lastState?.route||'').toLowerCase())&&!s.ext?'red-cabin-roll':'';
+    if(recordedKey!==layer){
+      recordedKey=layer;
+      if(recordedMotor){
+        const retired=recordedMotor;recordedMotor=null;
+        param(retired.g.gain,0,c.currentTime,.081);
+        retired.v.stop(c.currentTime+.49);
+        retired.v.onended=()=>{retired.v.disconnect();retired.g.disconnect()};
+      }
+      if(layer)sample(layer).then(b=>{
+        if(!usable()||recordedKey!==layer||recordedMotor||!b)return;
+        const v=c.createBufferSource(),g=makeGain(c,graph.track);
+        v.buffer=b;v.loop=true;v.connect(g);v.start(c.currentTime+.011,b.duration*.24);
+        recordedMotor={v,g};
+      });
+    }
+    if(recordedMotor){
+      const inRed=layer==='red-cabin-roll';
+      const applied=inRed?(.076+s.roll*.37)*(!s.ext?(s.cab?.83:1):0):s.load*.24+s.regen*.09+s.roll*.095;
+      param(recordedMotor.g.gain,applied,t,.15);
+      param(recordedMotor.v.playbackRate,clamp((inRed?.67+s.v*.026:.66+s.v*.037)*selectedDoppler,.53,1.54),t,.13);
+    }
     if(loopA){
       param(loopA.g.gain,s.roadGain,t,.17);
       const r=s.p.road==='red-roll'?14.5:10.5;
-      param(loopA.s.playbackRate,clamp(.47+(s.v/r)*.48,.47,1.48),t,.14);
+      param(loopA.s.playbackRate,clamp((.57+(s.v/r)*.38)*selectedDoppler,.46,1.58),t,.14);
     }
     for(const [key,loop] of curveLoops){
       if(!loop)continue;
       const right=(key==='boylston-screech')===s.nearTight;
       param(loop.g.gain,right?s.squeal*(s.ext?.70:s.cab?.45:.65):0,t,.145);
-      param(loop.s.playbackRate,.91+.19*step(3,16,s.v)+.019*Math.sin(t*5.22),t,.28);
+      param(loop.s.playbackRate,(.91+.17*step(3,16,s.v)+.014*Math.sin(t*5.22))*selectedDoppler,t,.28);
     }
   }
   function retirePassingVoice(v,t){
@@ -350,6 +497,37 @@ export function createAudio({context=null,destination=null}={}){
       if(v.src)param(v.src.playbackRate,clamp((.48+.040*speed)*doppler,.40,1.68),t,.11);
     }
   }
+  function updateWindshield(state,s,space,t,clock,reset){
+    const wet=clamp(Number.isFinite(state.windshieldRain)?state.windshieldRain:state.wet);
+    const drops=space.cab&&!muted?wet*(1-clamp(s.t))**2:0;
+    const phase=space.cab&&!muted?state.wiperPhase:undefined;
+    const elapsed=clock-(lastWiperClock??clock);
+    const wipe=reset?null:wiperEnvelope(lastWiperPhase,phase,state.wiperMode,wet,elapsed);
+    lastWiperPhase=phase;lastWiperClock=clock;
+    const audio=graph.windshield;
+    const brush=wipe?.motion||0;
+    const dry=1-(wipe?.damp??wet);
+    const close=1-.24*step(6,28,s.v);
+    param(audio.sweep.gain,brush*(.051+.036*dry)*close,t,.037);
+    param(audio.rubber.frequency,(wipe?.returning?1030:1300)+dry*640+brush*140,t,.07);
+    if(audio.pan.pan)param(audio.pan.pan,wipe?.pan??0,t,.058);
+    param(audio.motorLevel.gain,wipe&&!wipe.park?(.016+.009*brush)*close:0,t,.032);
+    param(audio.motor.frequency,72+24*(wipe?.pace||.66)+12*brush,t,.046);
+    param(audio.rainLevel.gain,drops*(.025+.017*step(2,24,s.v))*(1-.27*brush),t,.25);
+    if(!reset&&wipe&&(wipe.start||wipe.turn||wipe.park)){
+      const p=wipe.park?-.27:wipe.turn?.23:-.23;
+      const level=wipe.park?.043:wipe.turn?.019:.015;
+      tone(audio.movement,t,wipe.park?187:wipe.turn?222:142,level,.102,{shape:'triangle',fall:75,attack:.002,pan:p});
+      tone(audio.movement,t+.002,wipe.park?770:575,level*.47,.053,{fall:285,attack:.001,pan:p});
+    }
+    if(drops>.055&&t>=nextDrop){
+      nextDrop=t+(.040+.109*rainRand())/(.43+drops*.9);
+      const hit=(.004+.014*rainRand()**2)*drops*(1-.52*brush);
+      const pan=(rainRand()-.5)*1.22,f=1740+rainRand()*1750;
+      tone(audio.movement,t,f,hit,.047,{fall:790,attack:.001,pan});
+      if(rainRand()>.74)tone(audio.movement,t+.014,f*.53,hit*.35,.039,{fall:280,attack:.001,pan});
+    }
+  }
   function init(){
     const master=makeGain(c,null,0);
     const compressor=c.createDynamicsCompressor();
@@ -361,10 +539,26 @@ export function createAudio({context=null,destination=null}={}){
     const impulse=c.createConvolver();impulse.buffer=makeImpulse(c,rand);
     const revHighpass=filter(c,'highpass',127),revLowpass=filter(c,'lowpass',4250);
     room.connect(tunnelSend).connect(impulse).connect(revHighpass).connect(revLowpass).connect(master);
-    const track=filter(c,'lowpass',3000);track.connect(room);
-    const paH=filter(c,'highpass',255),paL=filter(c,'lowpass',3650),paPresence=filter(c,'peaking',1650,.85);
-    paPresence.gain.value=3.8;
-    const pa=makeGain(c,paH,.9);paH.connect(paL).connect(paPresence).connect(room);
+    const vehiclePan=stereoPan(c,room),vehicle=makeGain(c,vehiclePan,1);
+    const track=filter(c,'lowpass',3000),carbodyEQ=filter(c,'peaking',330,1.10);
+    track.connect(carbodyEQ).connect(vehicle);
+    const cabinEquipment=makeGain(c,vehicle,0),cabinParts=[];
+    for(const [f,a] of [[58.7,.73],[61.4,.14],[117.5,.11],[143.5,.18],[219.2,.055]]){
+      const osc=c.createOscillator(),gain=makeGain(c,cabinEquipment,a);
+      osc.type='sine';osc.frequency.value=f;
+      osc.connect(gain);osc.start();cabinParts.push(osc);
+    }
+    const bedEQ=filter(c,'lowpass',4500);bedEQ.connect(room);
+    const footEq=filter(c,'lowpass',5600);footEq.connect(room);
+    const local=makeGain(c,room,.85);
+    const stationAir=makeGain(c,room);
+    const paH=filter(c,'highpass',188),paL=filter(c,'lowpass',4700),paPresence=filter(c,'peaking',2150,1.26);
+    const paLow=filter(c,'lowshelf',385),paComp=c.createDynamicsCompressor();
+    paPresence.gain.value=2.0;paLow.gain.value=-2.7;
+    paComp.threshold.value=-21;paComp.ratio.value=2.2;paComp.knee.value=9;paComp.attack.value=.006;paComp.release.value=.115;
+    const pa=makeGain(c,paH,1);paH.connect(paL).connect(paLow).connect(paPresence).connect(paComp).connect(room);
+    const stagePAH=filter(c,'highpass',246),stagePAL=filter(c,'lowpass',3950),stagePA=makeGain(c,stagePAH,.83);
+    stagePAH.connect(stagePAL).connect(room);
     const noise=makeNoise(c,c.sampleRate*3,rand,1,.27),motorOsc=[],noiseLanes=[];
     function osc(type,dest){
       const o=c.createOscillator(),g=makeGain(c,dest);o.type=type;
@@ -374,12 +568,18 @@ export function createAudio({context=null,destination=null}={}){
     const tractionBus=makeGain(c,tractionFilter,1);
     for (const kind of ['triangle','sine','sine','sine','triangle','sine','triangle'])osc(kind,tractionBus);
     const stereoNoise=makeNoise(c,c.sampleRate*4,rand,2,.41);
+    const carriageBed=c.createBufferSource(),cabinetGains=[];
+    carriageBed.buffer=stereoNoise;carriageBed.loop=true;carriageBed.start(0,1.113);
+    for(const [f,q] of [[74,.66],[149,.75],[848,1.45],[1470,1.58]]){
+      const eq=filter(c,'bandpass',f,q),g=makeGain(c,carbodyEQ,0);
+      carriageBed.connect(eq).connect(g);cabinetGains.push(g);
+    }
     const noiseSpecs=[
       ['lowpass',390,.77,track,stereoNoise],
       ['bandpass',1300,.67,track,stereoNoise],
       ['bandpass',620,.68,room,stereoNoise],
       ['bandpass',2450,.65,room,stereoNoise],
-      ['bandpass',78,3.4,room,noise],
+      ['bandpass',78,3.4,vehicle,noise],
       ['bandpass',880,.9,track,noise]
     ];
     for(const [type,f,q,dest,b] of noiseSpecs) {
@@ -388,7 +588,24 @@ export function createAudio({context=null,destination=null}={}){
       n.connect(eq).connect(g);n.start(0,rand()*b.duration*.64);
       noiseLanes.push([n,eq,g]);
     }
-    return{master,room,tunnelSend,track,pa,paH,paL,noise,motorOsc,noiseLanes,tractionFilter,compressor};
+    const nv=c.createBufferSource(),nFilter=filter(c,'bandpass',820,.50);
+    nv.buffer=stereoNoise;nv.loop=true;nv.connect(nFilter).connect(stationAir);nv.start(0,stereoNoise.duration*.43);
+    const pump=makeGain(c,vehicle,0),pumpBP=filter(c,'lowpass',880);pumpBP.connect(pump);
+    const pumpOsc=c.createOscillator(),pumpNoise=c.createBufferSource();
+    pumpOsc.type='sawtooth';pumpOsc.frequency.value=57.2;
+    const pumprattle=makeGain(c,pumpBP,.42),pumpTone=makeGain(c,pumpBP,.52);
+    pumpOsc.connect(pumpTone);pumpOsc.start();pumpNoise.buffer=noise;pumpNoise.loop=true;pumpNoise.connect(pumprattle);pumpNoise.start(0,.48);
+    // Send glass and cab hardware to the dry local speaker, never the virtual tunnel.
+    const movement=makeGain(c,master,.87),pan=stereoPan(c,movement),sweep=makeGain(c,pan);
+    const rubber=filter(c,'bandpass',1360,.96),grain=c.createBufferSource();
+    grain.buffer=noise;grain.loop=true;grain.connect(rubber).connect(sweep);grain.start(0,1.163);
+    const motorLevel=makeGain(c,movement),motor=c.createOscillator(),motorTone=filter(c,'lowpass',360,.66);
+    motor.type='sawtooth';motor.connect(motorTone).connect(motorLevel);motor.start();
+    const drops=c.createBufferSource(),glass=filter(c,'bandpass',2700,.63),rainLevel=makeGain(c,movement);
+    drops.buffer=stereoNoise;drops.loop=true;drops.connect(glass).connect(rainLevel);drops.start(0,2.19);
+    const windshield={movement,pan,sweep,rubber,grain,drops,motor,motorLevel,rainLevel};
+    return{master,room,tunnelSend,track,vehicle,vehiclePan,pa,paH,paL,stagePA,noise,motorOsc,noiseLanes,tractionFilter,compressor,
+      bedEQ,stationAir,stationSource:nv,footEq,local,pump,pumpOsc,pumpNoise,carbodyEQ,cabinEquipment,cabinParts,carriageBed,cabinetGains,windshield};
   }
   async function resume(){
     if(disposed)return false;
@@ -419,50 +636,76 @@ export function createAudio({context=null,destination=null}={}){
     if(usable())param(graph.master.gain,muted?0:targetVolume,c.currentTime,.075);
   }
   function cancelVoice(){
-    eventId++;
+    eventId++;voiceDuckUntil=0;
     for(const source of speakers) { try{source.stop()}catch{} }
     speakers.clear();
   }
   function update(st={}){
     const old=lastState;
-    lastState=st;muted=Boolean(st.muted);
+    const wasMuted=muted;
+    lastState=st;muted=Boolean(st.muted||st.paused);
     if(!usable())return;
-    const s=railAcoustics(st),real=c.currentTime,t=real+.006;
+    const s=railAcoustics(st),space=listenerSpace(st),real=c.currentTime,t=real+.006;
+    if(wasMuted!==muted){
+      if(muted){cancelVoice();stopHorn(t)}
+      // Mute is absolute; short 9 ms smoothing prevents speakers clicking.
+      param(graph.master.gain,muted?0:targetVolume,real,.009);
+    }
+    selectedDoppler=space.doppler;
     const time=Number.isFinite(st.time)?st.time:real,dt=clamp(time-(lastTime??time),0,.15);lastTime=time;
-    if(lastRoute!==st.route||lastTrain!==st.trainId||(!old&&st)){
-      lastRoute=st.route;lastTrain=st.trainId;doorMotion=0;locator=t+.75;distance=0;latch=false;squelch=0;cancelVoice();
+    const switched=lastRoute!==st.route||lastTrain!==st.trainId||(!old&&st);
+    if(switched){
+      lastRoute=st.route;lastTrain=st.trainId;doorMotion=0;locator=t+.75;distance=0;latch=false;squelch=0;
+      pressure=.805;compressorOn=false;compressorUntil=0;previousGear=st.gear;previousNotch=null;cancelVoice();stopHorn(t);
     }else if(old){
       const delta=s.open-clamp(old.door);
       const cmd=st.doorCommand;
       if(cmd==='open'&&old.doorCommand!=='open'||delta>.005&&doorMotion!==1){
-        doorMotion=1;arrivalChime(s,t);locator=t+.78;latch=false;
+        doorMotion=1;if(!muted)arrivalChime(s,t);locator=t+.78;latch=false;pressure-=s.p.hiss*.063;
       }else if(cmd==='close'&&old.doorCommand!=='close'||delta<-.005&&doorMotion!==-1){
-        doorMotion=-1;closingChime(s,t,cmd==='close');locator=t+3.2;latch=false;
+        doorMotion=-1;if(!muted)closingChime(s,t,cmd==='close');locator=t+3.2;latch=false;pressure-=s.p.hiss*.051;
       }
-      if(s.open<.018&&doorMotion===-1&&!latch&&clamp(old.door)>.018){
+      if(!muted&&s.open<.018&&doorMotion===-1&&!latch&&clamp(old.door)>.018){
         latch=true;
         const pan=clamp((st.side ?? 0)*.33,-1,1);
-        tone(graph.room,t,145,.092,.22,{shape:'triangle',fall:77,pan});
+        if(st.route==='Red'&&s.p.door!=='crrc')playField('red-door-mech',t-.058,.49,pan);
+        else if(st.route==='Blue')playField('blue-door-mech',t,.38,pan,{rate:1.09,release:.15});
+        else tone(graph.vehicle,t,145,.092,.22,{shape:'triangle',fall:77,pan});
         hiss(t+.016,s.p.hiss*.069,.16,1360,pan);
       }
-      if(s.open>.20&&s.p.door==='crrc'&&doorMotion!==-1&&t>=locator){
+      if(!muted&&s.open>.20&&s.p.door==='crrc'&&doorMotion!==-1&&t>=locator){
         locator=t+.518+rand()*.045;
         const pan=clamp((st.side??0)*.33,-1,1), gain=s.ext?.30:s.cab?.18:.31;
         playField('crrc-locator',t,gain,pan,{release:.030}).then(ok=>{
           if(!ok&&usable())electricDoor(c.currentTime+.01,588,gain*.23,pan,.183)
         });
       }
-      if(old.muted!==st.muted&&muted)cancelVoice();
     }
     if(t-lastTick>.023){
       lastTick=t;
       param(graph.master.gain,muted?0:targetVolume,real,.06);
-      param(graph.track.frequency,s.airCutoff,real,.145);
+      param(graph.track.frequency,Math.min(s.airCutoff,space.cutoff),real,.145);
+      updateWindshield(st,s,space,t,time,switched||lastWindshieldTrain!==st.trainId);
+      lastWindshieldTrain=st.trainId;
+      // Interior equipment at power-line pitch is independent of moving traction and track speed.
+      const redRoom=st.route==='Red'&&space.mounted?(space.passenger?1:.71):0;
+      const warble=1+.070*Math.sin(real*1.51)+.039*Math.sin(real*3.31)+.025*Math.sin(real*8.93);
+      const cabinLevel=redRoom*(.041+.029*step(3,16,s.v))*(.33+.67*(1-s.open));
+      param(graph.cabinEquipment.gain,cabinLevel*warble,real,.26);
+      const rollLive=step(1,16,s.v),bridgeGain=s.bridge?1.17:1;
+      const carTimbre=[.54-.21*rollLive,.27+.27*rollLive,.084+.030*rollLive,.036+.015*rollLive];
+      graph.cabinetGains.forEach((g,i)=>param(g.gain,redRoom*bridgeGain*carTimbre[i]*Math.sqrt(warble),real,.24));
+      param(graph.carbodyEQ.gain,redRoom*(-3.5-.8*step(2,11,s.v)),real,.23);
       param(graph.tunnelSend.gain,s.tunnelWet,real,.23);
-      param(graph.pa.gain,s.ext?(.28+.43*s.open):s.cab?.67:1.14,real,.15);
-      param(graph.paH.frequency,(st.route==='Mattapan'||st.view==='exterior')?172:247,real,.1);
-      param(graph.paL.frequency,st.route==='Mattapan'?4500:s.ext?2900:3650,real,.1);
-      param(graph.tractionFilter.frequency,s.cab?1420:s.ext?3400:2250,real,.16);
+      const duck=voiceDuckUntil>real?(space.platform?.79:.65):1;
+      param(graph.vehicle.gain,space.trackGain*duck,real,.13);
+      if(graph.vehiclePan.pan)param(graph.vehiclePan.pan,space.trackPan,real,.13);
+      param(graph.local.gain,space.cab?.94:space.passenger?.40:.22,real,.15);
+      param(graph.pa.gain,s.ext?(.23+.48*s.open)*Math.sqrt(space.trackGain):s.cab?.77:1.23,real,.16);
+      param(graph.paH.frequency,st.route==='Mattapan'?143:space.cab?223:s.ext?235:193,real,.1);
+      param(graph.paL.frequency,st.route==='Mattapan'?5200:space.cab?3600:s.ext?3240:4790,real,.1);
+      param(graph.stagePA.gain,(space.platform?1:space.passenger?.29:.24),real,.15);
+      param(graph.tractionFilter.frequency,s.cab?1060:s.ext?3670:1930,real,.16);
       const w=Math.sin(real*.94)*1.45;
       const sched=[
         [s.shaft,.43],[s.shaft*2.018+w,.16],[s.shaft*3.005-w,.08],
@@ -472,7 +715,7 @@ export function createAudio({context=null,destination=null}={}){
       ];
       graph.motorOsc.forEach(([o,g],i)=>{
         const [pitch,amp]=sched[i];
-        param(o.frequency,pitch,t,i===3?.044:.073);
+        param(o.frequency,pitch*selectedDoppler,t,i===3?.064:.089);
         param(g.gain,s.driveGain*amp,t,.11);
       });
       const levels=[s.filteredNoise,s.filteredNoise*.42,s.windGain,s.rainGain,s.bodyNoise,s.brake*.155];
@@ -484,7 +727,28 @@ export function createAudio({context=null,destination=null}={}){
       });
       updateLoops(s,t);
       updatePassing(s,t,st.nearby);
+      updateRoomBed(space,s,st,real);
     }
+    if(!muted){
+      const stepInfo=planStep(st,dt);
+      if(stepInfo)footstep(stepInfo,t);
+      if(space.cab){
+        const gear=String(st.gear||'');
+        const notch=Number.isFinite(st.throttle)?Math.round(8*st.throttle)/8:null;
+        if(gear&&previousGear&&gear!==previousGear&&real>controlAt+.12)cabClick(t,'reverser',gear);
+        else if(notch!==null&&previousNotch!==null&&notch!==previousNotch&&Math.abs(notch-previousNotch)>.07&&real>controlAt+.12)cabClick(t,'notch',notch);
+        previousGear=gear;previousNotch=notch;
+      }
+      const airdraw=(s.brake*.10+s.regen*.009)*dt*s.p.hiss;
+      pressure=clamp(pressure-airdraw+(compressorOn?.069*dt:0),0,1);
+      if(s.p.hiss>.4&&!compressorOn&&pressure<.66){
+        compressorOn=true;compressorUntil=t+Math.max(3.4,(.88-pressure)/.069);
+        hiss(t,.045,.244,370);
+      }
+      if(compressorOn&&t>compressorUntil){compressorOn=false;hiss(t+.021,.058,.183,1280)}
+    }else planStep(st,0);
+    param(graph.pump.gain,compressorOn&&!muted?(space.cab?.14:space.passenger?.085:.071):0,real,.27);
+    param(graph.pumpOsc.frequency,57.2+2.85*step(.50,.97,pressure),real,.22);
     distance+=dt*s.v;
     if(distance>s.impactSpacing&&s.v>2.3&&!muted){distance-=s.impactSpacing;impact(t,s)}
     if((s.brake>.34&&s.v<5.1&&squelch===0)){
@@ -492,6 +756,7 @@ export function createAudio({context=null,destination=null}={}){
       if(/^Green-/i.test(st.route || '')&&!muted) sample('green-brake').then(b=>{
         if(usable()&&b)bufferShot(b,graph.track,Math.max(t,c.currentTime+.007),{amp:(s.ext?.39:.23)*(1-.25*s.w),rate:.95+rand()*.10,length:2.4,release:.7});
       });
+      if(st.route==='Blue'&&!muted)playField('blue-heavy-brake',t+.055,s.ext?.48:.30,space.trackPan*.13,{release:.39,bus:graph.track});
       if(st.route==='Mattapan'&&!muted)playField('pcc-brake',t+.06,s.ext?.56:.40,0,{release:.07});
       if(!muted&&s.p.hiss>.4)hiss(t+.05,.17*s.p.hiss,.54,1680);
     }
@@ -505,35 +770,49 @@ export function createAudio({context=null,destination=null}={}){
     if(!bank)return false;
     cancelVoice();
     const sequence=eventId;
-    const parts=keys.map(key=>bank.cues[key]).filter(Boolean);
+    const talkKeys=keys.slice();
+    if(talkKeys.length>1&&/^next:|^approach:/.test(talkKeys[0])&&/^(left|right|both)$/.test(talkKeys[1])){
+      const compound=talkKeys[0]+':'+talkKeys[1];
+      if(bank.cues[compound])talkKeys.splice(0,2,compound);
+    }
+    const parts=talkKeys.map(key=>bank.cues[key]).filter(Boolean);
     const clips=await Promise.all(parts.map(async ([chunk,offset,dur])=>{
       const buf=await decode(`pa:${voice}:${chunk}`,bank.chunks[chunk]);
       return{buf,offset,dur};
     }));
     if(sequence!==eventId||!usable()||muted)return false;
-    let t=c.currentTime+.025, count=0;
+    const platformVoice=voice==='platform';
+    let t=c.currentTime+.027,count=0;
+    if(!platformVoice&&parts.length&&event.route==='Orange'&&event.kind!=='close'){
+      playField('orange-pa-tone',t,.39,.04,{bus:graph.pa});t+=.47;
+    }
     for(const {buf,offset,dur} of clips){
       if(!buf)continue;
       const rate=event.route==='Mattapan'?1.02:1;
-      const hit=bufferShot(buf,graph.pa,t,{offset:Math.max(0,offset-.006),length:(dur+.011)/rate,rate,amp:voice==='pcc'?.69:1.03,attack:.006,release:.014,pan:.082});
+      const hit=bufferShot(buf,platformVoice?graph.stagePA:graph.pa,t,{offset:Math.max(0,offset-.006),length:(dur+.011)/rate,rate,
+        amp:voice==='pcc'?.84:platformVoice?.98:1.20,attack:.007,release:.020,pan:platformVoice?.16:.104});
       if(hit){speakers.add(hit);count++}
       t+=(dur+.011)/rate + .129;
     }
+    if(count)voiceDuckUntil=t+.13;
     return count>0;
   }
   function dispose(){
     if(disposed)return;
     disposed=true;cancelVoice();decoded.clear();effects.clear();
+    if(c&&c.state!=='closed')stopHorn(c.currentTime);
     for(const v of passers.values())retirePassingVoice(v,c.currentTime);
     passers.clear();
-    for(const loop of [loopA,...curveLoops.values()]){if(loop){try{loop.s.stop()}catch{};loop.g.disconnect()}}
+    if(recordedMotor){try{recordedMotor.v.stop()}catch{};recordedMotor.v.disconnect();recordedMotor.g.disconnect();recordedMotor=null}
+    for(const loop of [loopA,bedLoop,...curveLoops.values()]){if(loop){try{loop.s.stop()}catch{};loop.g.disconnect()}}
     curveLoops.clear();
     if(graph){
       for(const [o,g] of graph.motorOsc){try{o.stop()}catch{};o.disconnect();g.disconnect()}
       for(const [n,f,g] of graph.noiseLanes){try{n.stop()}catch{};n.disconnect();f.disconnect();g.disconnect()}
+      for(const n of [graph.stationSource,graph.pumpOsc,graph.pumpNoise,graph.carriageBed,graph.windshield.grain,graph.windshield.drops,graph.windshield.motor,...graph.cabinParts]){try{n.stop()}catch{};n.disconnect()}
       graph.master.disconnect();graph.compressor.disconnect();
     }
     if(c&&!context&&c.state!=='closed')c.close().catch(()=>{});
   }
-  return {resume,volume,update,announce,preload,dispose, get ready(){return Boolean(usable())}};
+  return {resume,volume,update,announce,control,preload,prepare,dispose, get ready(){return Boolean(usable())}};
 }

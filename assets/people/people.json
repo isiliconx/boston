@@ -1,0 +1,74 @@
+[
+  {
+    "id": "maya",
+    "lod": "near",
+    "offset": 0,
+    "bytes": 1633188,
+    "triangles": 32707,
+    "source": "https://www.innerscene.com/tools/library/3d-parts/locomotion-collection-maya-3d-person-animated-1499b2fd",
+    "sourceSha256": "fabac991096e806f87ac71013865d4e4fac38d041dd64337c0173859b8249b15"
+  },
+  {
+    "id": "maya",
+    "lod": "far",
+    "offset": 1633188,
+    "bytes": 715060,
+    "triangles": 11284,
+    "source": "https://www.innerscene.com/tools/library/3d-parts/locomotion-collection-maya-3d-person-animated-1499b2fd",
+    "sourceSha256": "fabac991096e806f87ac71013865d4e4fac38d041dd64337c0173859b8249b15"
+  },
+  {
+    "id": "sam",
+    "lod": "near",
+    "offset": 2348248,
+    "bytes": 2028632,
+    "triangles": 30491,
+    "source": "https://www.innerscene.com/tools/library/3d-parts/locomotion-collection-sam-3d-person-animated-dc23800f",
+    "sourceSha256": "b29700eeba1607d879f85f0a93a58ad458d5397ec509226826b0868b2ce40777"
+  },
+  {
+    "id": "sam",
+    "lod": "far",
+    "offset": 4376880,
+    "bytes": 844380,
+    "triangles": 10744,
+    "source": "https://www.innerscene.com/tools/library/3d-parts/locomotion-collection-sam-3d-person-animated-dc23800f",
+    "sourceSha256": "b29700eeba1607d879f85f0a93a58ad458d5397ec509226826b0868b2ce40777"
+  },
+  {
+    "id": "harper",
+    "lod": "near",
+    "offset": 5221260,
+    "bytes": 2135120,
+    "triangles": 32059,
+    "source": "https://www.innerscene.com/tools/library/3d-parts/locomotion-collection-harper-3d-person-animated-797e1e2a",
+    "sourceSha256": "90c1d54e35b2ee91f337fa7a5fdc3e49fc7b3798525d1aaf43f06644c12e6fc7"
+  },
+  {
+    "id": "harper",
+    "lod": "far",
+    "offset": 7356380,
+    "bytes": 860004,
+    "triangles": 11510,
+    "source": "https://www.innerscene.com/tools/library/3d-parts/locomotion-collection-harper-3d-person-animated-797e1e2a",
+    "sourceSha256": "90c1d54e35b2ee91f337fa7a5fdc3e49fc7b3798525d1aaf43f06644c12e6fc7"
+  },
+  {
+    "id": "jordan",
+    "lod": "near",
+    "offset": 8216384,
+    "bytes": 2302228,
+    "triangles": 31137,
+    "source": "https://www.innerscene.com/tools/library/3d-parts/locomotion-collection-jordan-3d-person-animated-911f1584",
+    "sourceSha256": "26aec78ad4f9596b497114e674fd329d125f5cc9764be4ad727e11eab797edee"
+  },
+  {
+    "id": "jordan",
+    "lod": "far",
+    "offset": 10518612,
+    "bytes": 904876,
+    "triangles": 11648,
+    "source": "https://www.innerscene.com/tools/library/3d-parts/locomotion-collection-jordan-3d-person-animated-911f1584",
+    "sourceSha256": "26aec78ad4f9596b497114e674fd329d125f5cc9764be4ad727e11eab797edee"
+  }
+]
