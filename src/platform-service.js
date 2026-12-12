@@ -1,8 +1,8 @@
 import {clamp,smooth} from './geometry.js';
-import {scheduledPlatformCalls} from './transit.js';
+import {scheduledPlatformCalls,LIVE_MAX_AGE_SECONDS,LIVE_BOARDING_MAX_AGE} from './transit.js';
 import {Run,lineOf,vehicleTag} from './service.js';
 
-export const LIVE_BOARDING_MAX_AGE=45;
+export {LIVE_BOARDING_MAX_AGE};
 const GATE=.92;
 const safeNum=(v,f=0)=>Number.isFinite(v)?v:f;
 const identity=v=>v?.id?String(v.id)+'/'+String(v.tripId??''):'';
@@ -129,6 +129,19 @@ class PlatformWait{
     }
     return this.snapshot('approach',{call:c,d:a.d,speed:a.speed,visible:true,eta,etaSource:'published timetable'});
   }
+  // Losing authority to board need not erase a standing consist. Hold its
+  // last observed berth only until the map cutoff, never across a confirmed
+  // replacement. This is a visual hold, not a scheduled extension or a
+  // prediction that the doors are open. The clock and the feed keep running.
+  holdOriginal(fleet,now){
+    if(this.mode!=='live'||!this.run.live||this.run.terminal||this.run.ended)return false;
+    const r=this.run,o=r.observation;
+    const age=Math.max(r.liveReportAge,now-(o?.updated??-Infinity));
+    if(!(age>=LIVE_BOARDING_MAX_AGE&&age<LIVE_MAX_AGE_SECONDS)||!r.docked||
+       !o||o.status!=='STOPPED_AT'||o.stopId!==this.stop.id||r.stop.id!==this.stop.id)return false;
+    this.wall=Math.max(this.wall,safeNum(now,this.wall));
+    return !this.liveMatches(fleet).some(c=>c.confirmed&&c.vehicle.updated>o.updated);
+  }
   liveMatches(fleet){
     const out=[];
     for(const v of fleet){
@@ -164,7 +177,7 @@ class PlatformWait{
       const moved=direct&&timestampValid(direct,this.wall)&&direct.updated>=last.updated&&
         (direct.pathId!==m.path.id||((direct.reportedD??direct.d)>m.stop.d+13)||
         (a.hadBerth&&direct.updated>last.updated&&direct.status!=='STOPPED_AT'&&!berthReport(direct,m)));
-      const fresh=!!fit&&timestampValid(fit.vehicle,this.wall);
+      const fresh=!!fit&&fit.vehicle.updated>=last.updated&&timestampValid(fit.vehicle,this.wall);
       if(moved&&!a.departed)a.departed=this.wall;
       if(!fresh&&!a.departed){
         a.lost??=this.wall;
@@ -172,11 +185,21 @@ class PlatformWait{
         a.speed=Math.max(0,a.speed-dt*1.05);
         // Preserve the original report's physical location; do not fabricate a
         // departure when the feed is unavailable. Let the HUD mark tracking lost.
-        if(this.wall-a.lost>7){
+        const replacement=current.find(c=>c.confirmed&&identity(c.vehicle)!==identity(last)&&c.vehicle.updated>last.updated);
+        if(replacement){
+          // The reports can miss the departure completely. A different
+          // vehicle at the berth supersedes the last observation immediately.
+          this.active=null;
+          return this.liveUpdate(fleet,dt,occupied);
+        }
+        const age=this.wall-last.updated;
+        const hold=a.hadBerth&&Math.abs(a.d-this.berth)<.20&&age<LIVE_MAX_AGE_SECONDS;
+        if(age>=LIVE_MAX_AGE_SECONDS||(!hold&&this.wall-a.lost>7)){
           this.active=null;
           return this.snapshot('untracked',{call:forecast,eta:forecast?.eta??null,etaSource:forecast?'position estimate':null});
         }
-        return this.snapshot('untracked',{call:a.call,d:a.d,speed:0,door:a.door,visible:!occupied});
+        const lost=this.snapshot('untracked',{call:a.call,d:a.d,speed:0,door:a.door,visible:!occupied});
+        return {...lost,next:null,lastReport:last};
       }
       if(fresh)a.lost=null;
       if(a.departed){

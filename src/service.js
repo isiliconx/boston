@@ -1,5 +1,5 @@
 import {clamp,mix,nearestStop,sectionAt,stopAfter,lightRail} from './geometry.js';
-import {scheduledStopWindow} from './transit.js';
+import {scheduledStopWindow,LIVE_BOARDING_MAX_AGE} from './transit.js';
 import {FLEET,chooseFleet} from './trainSpec.js';
 
 export const MPH=2.236936292;
@@ -102,7 +102,7 @@ export class Run{
     this.live=mode==='ride'&&!vehicle.manual&&!vehicle.isScheduled;
     this.schedule=mode==='ride'&&vehicle.isScheduled&&vehicle.schedule&&Number.isFinite(vehicle.sampledAt)?vehicle.schedule:null;
     this.serviceTime=this.schedule?vehicle.sampledAt:null;
-    this.dwell=0;this.terminal=false;this.ended=false;this.a=0;this.tripStart=this.d;
+    this.dwell=0;this.terminal=false;this.ended=false;this.lostBerth=null;this.a=0;this.tripStart=this.d;
     const reportedIndex=path.stops.findIndex(s=>s.id===vehicle.stopId);
     const index=vehicle.status==='STOPPED_AT'&&reportedIndex>=0?reportedIndex:nearestStop(path,this.d),s=path.stops[index];
     const stopped=vehicle.status==='STOPPED_AT'&&Math.abs(this.d-s.d)<=45;
@@ -130,7 +130,7 @@ export class Run{
   }
   get confirmedLiveBerth(){
     const obs=this.observation;
-    return !!obs&&this.liveReportAge<45&&obs.status==='STOPPED_AT'&&
+    return !!obs&&this.liveReportAge<LIVE_BOARDING_MAX_AGE&&obs.status==='STOPPED_AT'&&
       (!obs.stopId||obs.stopId===this.stop.id)&&Math.abs(obs.d-this.stop.d)<60;
   }
   get serviceWindow(){return this.schedule&&scheduledStopWindow(this.schedule,this.path,this.next)}
@@ -163,13 +163,16 @@ export class Run{
   call(kind){this.emit({kind,station:this.stop.name,headsign:this.path.headsign,route:this.path.route,side:this.stop.side})}
   open(initial=false){
     if(!this.docked||this.commandOpen||this.ended)return false;
-    this.speed=0;this.a=0;this.lever=0;this.commandOpen=true;
+    const reacquired=this.live&&this.lostBerth===this.stop.id;
+    this.speed=0;this.a=0;this.lever=0;this.commandOpen=true;this.lostBerth=null;
     this.side=this.stop.side;
     this.dwell=initial?(this.light?5:8):(this.light?11:18);
     this.terminal=this.next>=this.path.stops.length-1;
     if(this.schedule&&!this.terminal)this.dwell=Math.max(0,this.serviceWindow.closeAt-this.serviceTime);
-    if(!initial){this.served++;this.stopErrors.push(Math.abs(this.remaining))}
-    this.call(initial?'boarding':'arrive');
+    // Recovering a stationary report isn't a second arrival. The leaves can
+    // reopen, but don't replay the PA or award another station.
+    if(!initial&&!reacquired){this.served++;this.stopErrors.push(Math.abs(this.remaining))}
+    if(!reacquired)this.call(initial?'boarding':'arrive');
     return true;
   }
   close(force=false,advance=true){
@@ -219,7 +222,10 @@ export class Run{
           if(this.dwell<=1e-4)this.close(true);
         }else if(this.live){
           const o=this.observation;
-          if(this.liveReportAge>=45)this.close(true,false);
+          if(this.liveReportAge>=LIVE_BOARDING_MAX_AGE){
+            this.lostBerth=this.stop.id;
+            this.close(true,false);
+          }
           else if(o&&!this.confirmedLiveBerth&&
             (o.d>this.stop.d+2||o.stopId&&o.stopId!==this.stop.id||o.speed>1))this.close(true);
         }
@@ -234,8 +240,17 @@ export class Run{
       }else if(!this.door&&this.terminal)this.ended=true;
       return;
     }
-    if(this.live&&this.liveReportAge<45){
+    if(this.live&&this.liveReportAge<LIVE_BOARDING_MAX_AGE){
       const o=this.observation,targetIndex=this.path.stops.findIndex(s=>s.id===o?.stopId);
+      // A signal gap closed the doors without advancing the station. Some
+      // fresh Green Line reports name the next stop while the reported
+      // track point still lies within a few metres of the old berth. Apply
+      // that departure once, just as for an uninterrupted stream. A repeat
+      // of the same stop never authorizes onward movement on its own.
+      if(this.lostBerth===this.stop.id&&targetIndex>this.next&&
+          o.d>=this.stop.d-this.tolerance){
+        this.lostBerth=null;this.next++;this.call('depart');
+      }
       // An observed train may bypass a planned stop. Do not open for the
       // static pattern when a fresh report already puts it beyond the platform.
       while(this.next<targetIndex&&o.d>this.stop.d+10)this.next++;
@@ -254,7 +269,7 @@ export class Run{
         const rolling=obs.status==='STOPPED_AT'?0:obs.speed??(plan.target*.72);
         const projected=obs.d+rolling*elapsed;
         const error=projected-this.d;
-        target=this.liveReportAge>=45?0:Math.min(target*1.07,Math.max(0,rolling+error*.17));
+        target=this.liveReportAge>=LIVE_BOARDING_MAX_AGE?0:Math.min(target*1.07,Math.max(0,rolling+error*.17));
         if(this.confirmedLiveBerth)target=Math.min(plan.target,approach);
       }else if(this.schedule&&remaining>0){
         const eta=this.serviceWindow.arrival-this.serviceTime;

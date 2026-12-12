@@ -10,6 +10,25 @@ A platform is identified by the GTFS parent station, physical boarding stop ID a
 - **Timetable/scenic:** the waiting service looks beyond the currently drawn fleet into the saved MBTA schedule, including service-day rollover. A scenario train runs independently; the following service comes from the archive. Most published arrival and departure times are rounded to the same minute. Stops use a short modeled visual dwell before that scheduled departure rather than extending it to await the player. For adjacent stops given the same minute, a minor within-minute offset resolves the otherwise simultaneous calls.
 - **Driver control:** taking control detaches from observations/timetable authority. The traction interlock stays local. It does not affect any live service.
 
+### Brief reporting gaps
+
+The authority to board and the visible model have different lifetimes. The platform closes boarding on loss of a valid stop, including at the exact 45-second boundary. If a train was actually observed at the berth, the player can still see the last known position, with the report age and **boarding closed** on the HUD. There is no timetable fallback. An unconfirmed approach does not get this extended hold.
+
+- Fresh evidence that the same train is still there can reopen its doors. That is not a second scored station or a repeated arrival announcement.
+- If a new report identifies the next stop, the train can move off even if the reported track point has advanced by only a few metres. The game does not invent a departure across the gap itself.
+- A different verified train at the berth supersedes a stale one. The last known position expires at a report age of 120 seconds, even without a replacement. When the feed misses an entire departure the old train can still disappear.
+- `node tools/live-journey.mjs` and `node tools/live-journey.mjs --island` exercise loss and restoration of the original train, an incoming train losing its signal, expiry, and a fresh transfer in the browser. These are deterministic replays, not observations of specific live departures.
+
+### Optional test against a recorded sample of public reports
+
+`node qa/transit/platform-gaps.mjs --capture .tmp/feed.ndjson 81` makes at most 81 anonymous requests to the public MBTA vehicle endpoint. It starts polls at least 15 seconds apart and **deliberately** drops responses taking over 11.5 seconds. The app has a longer timeout; this stress test is not a network-uptime benchmark. Use a fresh output name. The local file is excluded from source and distribution archives.
+
+`node qa/transit/platform-gaps.mjs --replay .tmp/feed.ndjson` runs offline. Replay the same file before and after a service change for a fair comparison. It checks eligible boarding windows at quarter-second steps, rejects a transfer at the exact expiry boundary, and exercises the same ride handoff as the game. Only stops reported during the sample can be checked. A report received just before the sample ends may not leave enough time for an opening.
+
+A second pass tests what happens to the original train after a passenger steps off. It takes one example per train, trip and reported stop, allows four seconds to exit and requires at least two minutes of later sample coverage. A departure counts as moving while visible when the train model has not been discarded and has advanced more than two metres at over 0.5 m/s. The test calls the game’s service logic without rendering bodies or drawing frames. It does not infer actual door states or passenger behavior.
+
+In one timeout-heavy test on December 12, 2026 (4:07–4:27 pm Boston time), 50 of 81 polls returned 3,159 vehicle observations. Replaying the same file on both builds, 388 of 416 simulated exits lost sight of the original train before it moved on the earlier build, compared with 43 on this one. In the latter run, 362 moved while still visible and 11 were unresolved at the end of the observation window. All 455 attempted transfers at the 45-second expiry were refused. This is a comparison of service logic under deliberately sparse updates, not a real-world reliability estimate. No raw feed log is distributed.
+
 ## Integration
 
 Use `Traffic.platformInputs()` to get fresh raw positions and both epoch clocks in seconds. Keep a station session pinned to the initiating source even if the map switches source. `new PlatformService({network,timetable,alignment}).wait({run,stop,mode,departedId,now,scheduleNow})` records the scene berth. Call `wait.update({fleet,dt,now,scheduleNow,occupied})` while the passenger is on the platform; pass `occupied` until the original consist clears the boarding area. The reported `d` is a metric location along the old scene frame for the visual consist; the candidate vehicle uses native GTFS chainage on its own path.

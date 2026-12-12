@@ -58,6 +58,8 @@ try{
      return {time:+(now-base).toFixed(1),stage,location:a.location,train:r.vehicle.id,branch:r.path.id,
        original:j.original,gone:j.gone,stoppedAt:r.stop.name,live:r.live,paused:g.paused,rate:g.rate,
        status:el('serviceStatus').textContent,canBoard:a.canCross,phase:j.current?.phase,next:j.current?.vehicle?.id,transfer:j.current?.canBoard,
+       retained:j.current?.lastReport?.id,positionOnly:el('nextCaption').textContent==='Signal lost',discarded:!!w.departedDisposed,
+       confirmed:!!j.current?.next,shown:!!j.current?.visible,
        island:!!j.island,other:!!j.island?.selected,move:!!a.target,doorCount:a.doors.length,pan:+w.pan.toFixed(3),
        door:+r.door.toFixed(2),speed:+r.speed.toFixed(2),age:+r.liveReportAge.toFixed(1),
        distance:+(r.d-(j.atStation?.d??r.d)).toFixed(2),crossing:!!a.cross,
@@ -70,7 +72,7 @@ try{
    if(name){
      console.log(name,JSON.stringify(s));states[name]=s;
      assert.equal(s.diagnostics.error,0);
-     await page.screenshot({path:dir+name+'.jpg',quality:92});
+     await page.screenshot({path:dir+name+'.jpg',quality:92,animations:'disabled'});
    }
    return s;
  };
@@ -80,6 +82,12 @@ try{
  assert.ok(stop.live&&stop.original&&!stop.skip&&!stop.pause&&!stop.rateButton);
  await page.keyboard.press('Space');await page.keyboard.press('x');
  const still=await go(.4);assert.ok(still.live&&!still.paused&&still.rate===1);
+ await page.keyboard.press('r');
+ const held=await go(49,'empty','02a-signal-lost');
+ assert.ok(!held.canBoard&&!held.gone&&!held.discarded&&!held.original&&!held.door&&!held.speed);
+ assert.ok(held.retained==='fixture-A'&&held.positionOnly&&!held.confirmed);assert.match(held.status,/boarding closed/);
+ const back=await go(2,'start');assert.ok(back.original&&back.canBoard&&!back.retained);
+ const lostAgain=await go(48,'empty');assert.ok(lostAgain.positionOnly&&!lostAgain.canBoard&&!lostAgain.gone);
  const outbound=await go(8.8,'departA','03-leaving');assert.ok(!outbound.original&&!outbound.canBoard&&outbound.speed>1);
  const clear=await go(35);assert.ok(clear.gone&&!clear.next&&!clear.skip,JSON.stringify(clear));
  if(island){
@@ -91,7 +99,10 @@ try{
  const near=await go(9,'approach','04-unconfirmed');assert.equal(near.next,'fixture-B');assert.ok(!near.canBoard);assert.match(near.status,/estimated time/);
  const open=await go(6.7,'berth','05-at-stop');assert.ok(open.canBoard&&open.transfer);assert.match(open.status,/MBTA stop · modeled doors/);
  const lost=await go(.1,'lost');assert.ok(!lost.canBoard&&!lost.transfer&&lost.phase==='untracked',JSON.stringify(lost));
- const vanished=await go(8.1);assert.ok(!vanished.canBoard&&!vanished.next);
+ await page.keyboard.press('r');
+ const stale=await go(8.1,'','05a-last-position');
+ assert.ok(!stale.canBoard&&!stale.transfer&&stale.positionOnly&&stale.shown&&!stale.confirmed&&stale.retained==='fixture-B');
+ const vanished=await go(113);assert.ok(!vanished.canBoard&&!vanished.next&&!vanished.shown&&!vanished.retained);
  const fresh=await go(1.7,'berth','06-fresh');assert.ok(fresh.live&&fresh.canBoard&&fresh.transfer);
  await page.keyboard.press('e');
  const arrived=await go(4.4,'','07-changed');
@@ -99,6 +110,6 @@ try{
  assert.ok(arrived.live&&arrived.pause&&arrived.rateButton&&!arrived.paused);
  const left=await go(7,'departB','08-departed');assert.ok(left.live&&!left.door&&left.speed>1&&left.age<.15);
  assert.ok(!errors.length,errors.join('\n'));
- writeFileSync(dir+'result.json',JSON.stringify({states,still,waiting,lost,vanished,errors},null,2));
+ writeFileSync(dir+'result.json',JSON.stringify({states,still,held,back,lostAgain,waiting,lost,stale,vanished,errors},null,2));
  console.log(island?'PASS: replay crossed shared Orange island and boarded opposite service.':'PASS: replay switched live branches. No pause, skip, simulated, unconfirmed, stale or reverse boarding.');
 }finally{await browser.close()}

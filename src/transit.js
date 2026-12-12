@@ -6,6 +6,8 @@ const SOURCE = 'MBTA V3 Vehicle Positions';
 export const LIVE_ROUTES = ['Red', 'Orange', 'Blue', 'Green-B', 'Green-C', 'Green-D', 'Green-E', 'Mattapan'];
 export const LIVE_REFRESH_MS = 15_000;
 export const LIVE_MAX_AGE_SECONDS = 120;
+// A position can remain on the map after it loses permission to open a door.
+export const LIVE_BOARDING_MAX_AGE = 45;
 const V3 = new URL('https://api-v3.mbta.com/vehicles');
 V3.searchParams.set('filter[route]', LIVE_ROUTES.join(','));
 V3.searchParams.set('include', 'trip,stop');

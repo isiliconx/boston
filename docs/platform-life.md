@@ -14,7 +14,7 @@ The tour is a local simulation. To try a live interchange, start from **Live onl
 | Sit / Stand | Y | Move into a nearby empty seat and back to a clear aisle |
 | Step off / Board train | E | Walk toward a usable doorway and cross if it's open. Drag to look independently, or walk through manually. |
 | Face track | R | Face the train from the platform |
-| Opposite track | I | Walk across the same island at **Assembly** or **Malden Center** only |
+| Cross for destination | I | Walk across the same island at **Assembly** or **Malden Center** only |
 | Skip to approach | Button | Jump through a long **simulated** wait. There is no skip or pause on a live platform. |
 
 You can walk inside one car, including the joint of an articulated trolley. Sealed end doors stay closed. To change cars, step onto the platform, walk to another doorway and board there if the train is still stopped. Public areas stop at platform boundaries, not the street or concourse. Tracks are not walkable.
@@ -26,6 +26,8 @@ See [walking and steps](player-crossing.md), [seat selection](passenger-seats.md
 ## Following real service
 
 A live stop requires a current MBTA V3 `STOPPED_AT` report on the correct child stop, direction and berth. Reports at least 45 seconds old cannot authorize a passenger transfer. The broader map can still display an older position. The service layer distinguishes a position-based estimate from a confirmed stop. Traffic continues during a platform wait, including when the browser is hidden. A stale report or lost signal does **not** create an invented train.
+
+If a stopped train loses its signal, boarding closes. **Signal lost** identifies the last known position and the age of the report. The train can remain visible for up to two minutes from the last fix. A fresh stop can reopen the doors; a fresh departure can move the train away. A newly confirmed replacement takes priority. This does not extend the real train’s stop.
 
 The published MBTA feed describes vehicles, not individual door leaves. Berth approach, door timing and the interval between reports are modeled. A brief stop can be missed altogether when there is no fresh stop report. Disruptions can leave a platform without an eligible next train. Use the map for an unmodeled transfer, terminal turnaround, or a separate simulation. Taking the controls creates a local copy. Pausing a live ride or changing its rate also detaches it from live service. See the [service contract](platform-service.md).
 

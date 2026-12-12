@@ -56,7 +56,7 @@ The chart shows the game audio from **11.50–15.50** in the preview. The bright
 
 [![The interactive Boston dispatch map in timetable mode, with a Red Line train selected at the Charles River and the Ride and Drive controls visible.](media/09-Boston-Map.jpg)](docs/gallery.md)
 
-**Live only** reads [MBTA vehicle reports](https://api-v3.mbta.com/docs/swagger/index.html). Select a marker and press the crosshair to follow that vehicle. The map smooths movement between reports and drops observations over two minutes old. A train that stops reporting can disappear.
+**Live only** reads [MBTA vehicle reports](https://api-v3.mbta.com/docs/swagger/index.html). Select a marker and press the crosshair to follow that vehicle. The map smooths movement between reports and drops observations over two minutes old. At a platform, boarding closes when a stop report reaches 45 seconds old. If the feed goes quiet, **Signal lost** marks a stopped train’s last reported position until new evidence arrives or the two-minute display limit expires.
 
 **Automatic** switches to a clearly labeled weekday simulation when no recent reports match. **Timetable** lets you choose the time. Taking control of a live train puts you in a local simulation. It never changes the real train or sends commands to the T.
 

@@ -1,6 +1,7 @@
 import {cabKeys,notch} from './driver.js';
 import {preparePeople} from './people-assets.js';
 import {Journey} from './journey.js';
+import {LIVE_BOARDING_MAX_AGE} from './transit.js';
 import {Viewfinder} from './photo.js';
 import {prepareLayers} from './materials.js';
 import {calendarAt} from './sky-boston.js';
@@ -274,7 +275,7 @@ export class Experience{
   const f=prev?clamp(1-r.remaining/Math.max(1,r.stop.d-prev.d),0,1):1;
   $('stopLine').firstElementChild.style.width=(f*100).toFixed(2)+'%';
   const section=sectionAt(r.path,r.d);
-  setText('roadway',r.live?r.liveReportAge>=45?'Waiting for data':'Live · interpolated':categories[section.type]||'Surface');
+  setText('roadway',r.live?r.liveReportAge>=LIVE_BOARDING_MAX_AGE?'Waiting for data':'Live · interpolated':categories[section.type]||'Surface');
   setText('simTime',time4(this.hour??this.settings.hour));
   const mph=Math.max(0,Math.round(r.speed*MPH)),limit=Math.round(r.limit*MPH);
   setText('mph',mph);setText('cap',limit);$('cap').title='Modeled advisory speed, mph';
@@ -283,7 +284,7 @@ export class Experience{
   const reset=d.eb&&r.speed<=.055;
   $('eb').classList.toggle('latched',d.eb);$('eb').title=d.status('emergency')+' (Space)';
   $('eb').setAttribute('aria-label',$('eb').title);$('eb').setAttribute('aria-pressed',String(d.eb));
-  setText('warning',r.live&&r.liveReportAge>=45?'No recent report':reset?'Stopped · press EB to reset':d.eb?'Emergency brake':!d.traction?'Traction neutral · T':r.message);
+  setText('warning',r.live&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE?'No recent report':reset?'Stopped · press EB to reset':d.eb?'Emergency brake':!d.traction?'Traction neutral · T':r.message);
   const g=$('mph').closest('.gauges');g.classList.toggle('over',mph>limit+1);g.classList.toggle('warn',r.remaining<r.brakingDistance+10&&r.speed>.1);
   const c=$('effort').children;
   if(this.oldLever!==r.lever){
@@ -293,7 +294,7 @@ export class Experience{
    }
    this.oldLever=r.lever;
   }
-  setText('driveType',r.automatic?r.live?r.liveReportAge>=45?'SIGNAL':'FOLLOW':'AUTO':'MANUAL');
+  setText('driveType',r.automatic?r.live?r.liveReportAge>=LIVE_BOARDING_MAX_AGE?'SIGNAL':'FOLLOW':'AUTO':'MANUAL');
   const target=r.docked?'Doors '+(r.side<0?'left':r.side>0?'right':'both sides'):'Brake dist. '+formatDistance(Math.max(0,r.brakingDistance));
   setText('stopTarget',target);setText('notch',notch(r.lever));
   setHTML('doors',icon('door',17)+'<span>'+(r.commandOpen?'Close':'Open')+'</span>');
@@ -306,10 +307,10 @@ export class Experience{
   const raw=(ts-this.lastFrame)/1000;this.lastFrame=ts;
   if((this.paused||this.panelPause)&&!this.dirty&&Math.abs(w.walkGoal-w.walk)<.002)return;
   if(!this.paused&&!this.panelPause){
-   if(r.live&&!this.journey.outside&&r.liveReportAge>=45&&!this.lostNotice){
+   if(r.live&&!this.journey.outside&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE&&!this.lostNotice){
     this.lostNotice=true;toast('Signal lost. Waiting for fresh MBTA data. Choose Drive for a simulation.',4500);
    }
-   if(r.liveReportAge<45)this.lostNotice=false;
+   if(r.liveReportAge<LIVE_BOARDING_MAX_AGE)this.lostNotice=false;
    const seconds=trim(raw,0,this.journey.live?3:.40);
    this.journey.advance(seconds*this.rate);
   }

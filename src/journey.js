@@ -1,6 +1,6 @@
 import {availableSeat,sitNear,rise,stepSeat} from './seating.js';
 import {prepareIsland,routeAcross,farSide,returnDoors,returnCrossing} from './island-journey.js';
-import {PlatformService,boardRun} from './platform-service.js';
+import {PlatformService,boardRun,LIVE_BOARDING_MAX_AGE} from './platform-service.js';
 import {createMetricFrame,clamp} from './geometry.js';
 import {scheduledFleet} from './transit.js';
 import {vehicleTag} from './service.js';
@@ -225,7 +225,7 @@ export class Journey{
    const r=g.run;
    if(!event.clearedDoor||this.gone||event.state.train!==w.train||r.speed>.055||
       Math.abs(r.d-this.atStation.d)>r.tolerance||r.terminal||w.departedDisposed||
-      this.live&&r.liveReportAge>=45){toast(hint.missed);return}
+      this.live&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE){toast(hint.missed);return}
   }
   this.clear();a.accept(event);w.carIndex=a.car;
   this.island=null;this.wait=null;this.info=null;this.gone=false;this.mutedOld=false;
@@ -236,11 +236,15 @@ export class Journey{
   const {w,g,wait}=this,r=g.run;
   if(!wait)return;
   const left=Math.abs(r.d-this.atStation.d),clear=left>w.train.total+10;
-  if(clear||r.ended&&this.elapsed-this.exitedAt>24||this.live&&r.liveReportAge>=45)this.gone=true;
+  const stale=this.live&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE;
+  const lastKnown=stale&&!this.gone&&!clear&&wait.holdOriginal(input.fleet,input.now);
+  if(clear||r.ended&&this.elapsed-this.exitedAt>24||stale&&!lastKnown)this.gone=true;
   const occupied=!this.gone&&(!clear||r.door>0);
   const old=this.current;
-  const home=this.info=wait.update({...input,occupied,dt,scheduleNow:this.scheduleNow});
-  if(this.gone&&(left>w.train.total*.5+255||home.visible&&left>w.train.total+8||r.ended||this.live&&r.liveReportAge>=45))w.discardDeparted();
+  const observed=wait.update({...input,occupied,dt,scheduleNow:this.scheduleNow});
+  const home=this.info=lastKnown?{...observed,phase:'untracked',vehicle:null,next:null,eta:null,
+    etaSource:null,visible:false,canBoard:false,lastReport:{...r.vehicle,updated:r.observation.updated}}:observed;
+  if(this.gone&&(left>w.train.total*.5+255||home.visible&&left>w.train.total+8||r.ended||this.live&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE))w.discardDeparted();
   w.setIncoming(home);
   if(this.island){
    const back=this.island;
@@ -299,9 +303,8 @@ export class Journey{
   this.elapsed+=dt;this.scheduleNow+=dt;
   // Resume from recent train reports, not the passenger's paused wall time.
   // Never sweep a rider through a gate after an unseen departure.
-  if(!r.ended&&!this.gone)r.advance(Math.min(dt,45));
+  if(!r.ended&&!this.gone)r.advance(Math.min(dt,LIVE_BOARDING_MAX_AGE));
   if(this.outside){
-   if(r.liveReportAge>=45)this.gone=true;
    this.serviceStep(Math.min(dt,.35),this.g.platformInputs());
   }
   this.refresh();this.g.dirty=true;
@@ -333,7 +336,7 @@ export class Journey{
    }
   }
   return {time:this.elapsed,platformInfo:this.info,source:this.outside||g.run.live||g.run.schedule?source:undefined,fleet,
-    departedHidden:this.outside&&this.gone&&(g.run.ended||this.live&&g.run.liveReportAge>=45||Math.abs(g.run.d-this.atStation.d)>325)};
+    departedHidden:this.outside&&this.gone&&(g.run.ended||this.live&&g.run.liveReportAge>=LIVE_BOARDING_MAX_AGE||Math.abs(g.run.d-this.atStation.d)>325)};
  }
  staticHUD(){
   const {g,a}=this;
@@ -381,18 +384,19 @@ export class Journey{
    setText('islandTrack',a.target?.islandWalk?'Stop crossing':'Cross for '+dest);
    b.disabled=!!a.cross||!!a.target&&!a.target.islandWalk;
   }
-  const route=same?r.path.headsign:info?.next?.headsign||(far?this.island.path.headsign:this.island?r.path.headsign:null);
-  const who=same?vehicleTag(r.vehicle):info?.next?.label;
-  const next=info?.canWait===false?'End of the line':same?'Still at platform':info?.phase==='boarding'?'Now boarding':
+  const last=!same&&info?.phase==='untracked'&&info.lastReport;
+  const route=same?r.path.headsign:last?.headsign||info?.next?.headsign||(far?this.island.path.headsign:this.island?r.path.headsign:null);
+  const who=same?vehicleTag(r.vehicle):last?vehicleTag(last):info?.next?.label;
+  const next=last?'Signal lost':info?.canWait===false?'End of the line':same?'Still at platform':info?.phase==='boarding'?'Now boarding':
    info?.phase==='departing'?'Departing':info?.phase==='approach'?'Approaching':'Next train';
-  const eta=same?(this.live?'At stop':mins(r.dwell)):info?.phase==='boarding'?
+  const eta=last?Math.max(0,Math.floor(Date.now()/1000-last.updated))+' s ago':same?(this.live?'At stop':mins(r.dwell)):info?.phase==='boarding'?
     (info.remainingDwell==null?'At stop':mins(info.remainingDwell)):mins(info?.eta);
   setText('nextCaption',next);setText('nextName',route||this.atStation.name);
   setText('distance',eta);setText('roadway',who||(this.live?'No fresh report':'No departure listed'));
   setText('simTime',localClock(this.live?Date.now()/1000:this.scheduleNow));
   $('stopLine').firstElementChild.style.width=(!same&&!newTrain?0:same||info?.phase==='boarding'?100:
     info?.eta==null?0:Math.max(6,100-100*info.eta/240))+'%';
-  setText('serviceStatus',info?.canWait===false?'Choose a return trip on the map':
+  setText('serviceStatus',last?'Last known position · boarding closed':info?.canWait===false?'Choose a return trip on the map':
     this.live&&(same||info?.etaSource==='reported at station')?'MBTA stop · modeled doors':
     same?'Doors close on the train’s clock':this.live?
       (info?.phase==='untracked'?'Lost signal · waiting for a report':info?.phase==='departing'?'MBTA departure · modeled doors':

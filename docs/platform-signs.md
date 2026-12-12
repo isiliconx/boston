@@ -3,7 +3,7 @@
 The in-world boards repaint the existing modeled display faces; mounting, double-sided placement, platform clearance and emissive material stay part of the station asset. There is no extra in-world mesh or duplicate housing. An original amber matrix typeface draws the station/destination, route, and mode. There is no per-frame flicker or autonomous data request. A canvas is updated only when its displayed wording changes.
 
 - **Onboard:** Station and line/direction, no prediction.
-- **On the platform, live:** A matching trip and directional platform with a public vehicle report no more than 45 seconds old is eligible for a position-derived **LIVE EST**. No report or a lost signal shows a no-report message, not a timetable prediction.
+- **On the platform, live:** A matching trip and directional platform with a public vehicle report less than 45 seconds old is eligible for a position-derived **LIVE EST**. No report or a lost signal shows a no-report message, not a timetable prediction.
 - **On the platform, timetable:** **SIM TIMETABLE** clearly labels the saved schedule estimate.
 - **Last stop:** A terminal without an onward boarding match shows no onward train.
 
