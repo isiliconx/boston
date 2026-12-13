@@ -1,14 +1,18 @@
 [![Headway · Boston rail simulator. A Red Line train crosses the Charles River on the Longfellow Bridge between Kendall/MIT and Charles/MGH.](media/cover.jpg)](https://isiliconx.github.io/boston/)
 
-**[Play Interchanges 6.1](https://isiliconx.github.io/boston/)** &nbsp; / &nbsp; [Download for offline play](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) &nbsp; / &nbsp; [Original trailer · 19 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4) &nbsp; / &nbsp; [Controls](GUIDE.md#controls) &nbsp; / &nbsp; [Print the atlas](media/atlas.pdf) &nbsp; / &nbsp; [Gallery](docs/gallery.md)
+**[Play Rush Hour 7.1](https://isiliconx.github.io/boston/)** &nbsp; / &nbsp; [Download for offline play](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) &nbsp; / &nbsp; [Original trailer · 19 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4) &nbsp; / &nbsp; [Controls](GUIDE.md#controls) &nbsp; / &nbsp; [Print the atlas](media/atlas.pdf) &nbsp; / &nbsp; [Gallery](docs/gallery.md)
 
 # Headway · Boston
 
-### Rush Hour 7.1 · development preview
+### Rush Hour 7.1 · in active development
 
 Search the map for **Park Street** and choose **Explore on foot**. Step onto the Red Line’s center island. You can go upstairs to the gates, catch the Green Line, or turn around for Alewife. Take too long and the train will leave without you.
 
-**This checkout contains the new build.** Use `npm start` or open the standalone HTML supplied with the preview. The public links at the top point to the earlier Interchanges release until the preview is published.
+| [![Riding up at Porter between the tiled stairway and another passenger on the down escalator](media/porter-escalator.jpg)](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Porter-Square.mp4) | [![Approaching the fare gates on the paid side of Park Street](media/park-street-lobby.jpg)](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Park-Street-Arrival.mp4) |
+| :--- | :--- |
+| **[Porter · 18 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Porter-Square.mp4)** · Listen for the motor near the landing and the first footsteps on tile. | **[Park Street · 22 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Park-Street-Arrival.mp4)** · From the Red Line to the Boston Common gates. |
+
+Both clips use in-game frames and sound. They skip ahead between shots. In the simulator, the long escalator at Porter takes 90 seconds each way.
 
 | Where to go | What to try |
 | :--- | :--- |
@@ -138,7 +142,7 @@ npm start
 <details>
 <summary><strong>Downloads and production notes</strong></summary>
 
-- [Public source tree](https://github.com/isiliconx/boston/archive/refs/heads/main.zip) · [Interchanges 6.1 source ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Source.zip) · [Ready-to-host ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Static.zip)
+- [Public source tree](https://github.com/isiliconx/boston/archive/refs/heads/main.zip) · [Rush Hour 7.1 source ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Source.zip) · [Ready-to-host ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Static.zip)
 - [Offline player ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) · [Full-resolution gallery](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Gallery.zip) · [Public SHA-256 checksums](https://github.com/isiliconx/boston/blob/main/release/SHA256SUMS.txt)
 - [Player and developer guide](GUIDE.md) · [Preview and artwork pipeline](docs/gallery.md#rebuild-the-media) · [Vehicle passengers](docs/people.md) · [Bridge traffic](docs/bridge-traffic.md)
 

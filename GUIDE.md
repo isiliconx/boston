@@ -1,6 +1,6 @@
 # Headway · Boston
 
-**Rush Hour 7.1 · development preview**
+**[Play Rush Hour 7.1](https://isiliconx.github.io/boston/)** · In active development
 
 To explore without waiting for a particular train, search for a station and choose **Explore on foot**. Pick a direction. A local, simulated train opens its doors there and you start stepping off. All 124 locations have platform starts. **T** or the on-screen station control shows your options. Where there are both connections and walks, choose **Explore exits**. If only walks are available, choose an exit directly.
 
