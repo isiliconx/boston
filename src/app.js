@@ -1,4 +1,4 @@
-import {weatherFromLogan} from './sky-boston.js';
+import {weatherFromLogan,calendarAt,eveningHour} from './sky-boston.js';
 import network from '../data/network.json';
 import timetable from '../data/transit-schedule.json';
 import {Experience} from './game.js';
@@ -294,7 +294,9 @@ function launchTour(index){
  let v=scenario(p,t.at?p.stops.findIndex(s=>s.name===t.at):0);
  if(t.d!=null)v={...v,d:t.d,speed:t.speed,status:'IN_TRANSIT_TO',stationId:null,stopId:null};
  if(t.fleet)v.fleet=t.fleet;
- manualWeather();settings.hour=t.hour;settings.sun='normal';settings.weather=t.weather;
+ manualWeather();
+ settings.hour=Number.isFinite(t.sunHeight)?eveningHour(calendarAt(traffic.time),t.sunHeight):t.hour;
+ settings.sun='normal';settings.weather=t.weather;
  closeSearch();select(v);game.start(v,t.mode||'ride',t);
 }
 function command(b){

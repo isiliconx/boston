@@ -142,7 +142,7 @@ export class Journey{
  crossIsland(){
   const {island,a,g}=this;
   if(!island||!a.outside||a.cross||g.paused)return;
-  if(a.target){a.cancel();return}
+  if(a.target){const approach=a.target.platformWalk;a.cancel();if(!approach)return}
   const other=!island.selected,path=routeAcross(island,a,other);
   if(!path){toast('Walk toward the middle of the island for a clear path.');return}
   a.target={islandWalk:true,path,alight:false,door:{side:-1,across:other}};
@@ -363,7 +363,7 @@ export class Journey{
   if(outside){
    const r=g.run;
    $('routeBox').title='View platform route';
-   setHTML('routeBox',badgeHTML(r.path.route)+'<span><b>'+esc(this.atStation.name)+'</b><small>'+
+   setHTML('routeBox',badgeHTML(this.transfers.from().route)+'<span><b>'+esc(this.atStation.name)+'</b><small>'+
      (this.live?'Live platform':'Timetable platform')+'</small></span>'+icon('down',15));
   }
  }
@@ -373,7 +373,7 @@ export class Journey{
   if(!a.active)return;
   const outside=a.outside,closest=a.closest,info=this.current;
   if(this.transfers.active){this.transfers.hud();return}
-  if(outside)this.transfers.button();
+  if(outside){this.transfers.button();this.transfers.refreshBoard()}
   show('seatRide',!!a.rest||!!availableSeat(this.w));
   setText('seatRide',a.rest?'Stand':'Sit');
   $('seatRide').title=a.rest?'Stand up (Y)':'Take an empty seat (Y)';

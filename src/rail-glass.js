@@ -101,8 +101,8 @@ export function fitGlazing(m,p){
        float across=smoothstep(.57,.978,faceAngle);
        float shield=close*across;
        float highlights=smoothstep(.32,2.1,max(max(rc.r,rc.g),rc.b));
-       float darkening=mix(.58+.30*skim,.022+.17*(1.-across),shield);
-       fresnel*=darkening+highlights*(.44-.13*shield);
+       float darkening=mix(.58+.30*skim,.009+.113*(1.-across),shield);
+       fresnel*=darkening+highlights*(.44-.316*shield);
        alpha*=1.-.64*shield;
        coating*=1.-.78*shield;
        // Light caught between the two panes travels farther off-axis.

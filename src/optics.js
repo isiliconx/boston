@@ -209,7 +209,16 @@ void main(){
   rgb=groundImage(rgb,at(uv),normal);
  #endif
  vec3 glare=texture2D(glow,uv).rgb;
- rgb=rgb*ao+glare*(.055+.037*interior+.038*lowLight);
+ // Out on the bridge, the lamp streak is narrower than its scatter
+ // radius. Gather light farther afield only under a dark, open sky.
+ float openNight=lowLight*(1.-interior);
+ if(openNight>.08){
+  vec2 ring=pixel*17.5;
+  vec3 halo=texture2D(glow,uv+vec2(ring.x,0.)).rgb+texture2D(glow,uv-vec2(ring.x,0.)).rgb;
+  halo+=texture2D(glow,uv+vec2(0.,ring.y)).rgb+texture2D(glow,uv-vec2(0.,ring.y)).rgb;
+  glare+=halo*openNight*.086;
+ }
+ rgb=rgb*ao+glare*(.055+.037*interior+.038*lowLight+.064*openNight);
  float lum=dot(rgb,vec3(.2126,.7152,.0722));
  vec3 shade=vec3(.965,.99,1.016);
  vec3 light=vec3(1.025,1.008,.981);

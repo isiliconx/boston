@@ -31,7 +31,7 @@ export class Experience{
   // An observed train stays on the clock unless the user explicitly pauses.
   const modal=$('modal');
   new MutationObserver(()=>{
-   const next=Boolean(this.active&&modal.open&&!this.journey?.live&&(!this.run.ended||this.journey?.outside));
+   const next=Boolean(this.active&&modal.open&&modal.dataset.topic!=='transfers'&&!this.journey?.live&&(!this.run.ended||this.journey?.outside));
    if(this.panelPause===next)return;
    this.panelPause=next;
    if(this.active){this.lastFrame=performance.now();this.dirty=true;this.audioTick()}
@@ -279,7 +279,8 @@ export class Experience{
   $('stopLine').firstElementChild.style.width=(f*100).toFixed(2)+'%';
   const section=sectionAt(r.path,r.d);
   setText('roadway',r.live?r.liveReportAge>=LIVE_BOARDING_MAX_AGE?'Waiting for data':'Live · interpolated':categories[section.type]||'Surface');
-  setText('simTime',time4(this.hour??this.settings.hour));
+  setText('simTime',r.live?localClock(Date.now()/1000):
+   r.schedule&&this.journey?localClock(this.journey.scheduleNow):time4(this.hour??this.settings.hour));
   const mph=Math.max(0,Math.round(r.speed*MPH)),limit=Math.round(r.limit*MPH);
   setText('mph',mph);setText('cap',limit);$('cap').title='Modeled advisory speed, mph';
   $('dial').style.strokeDasharray=(Math.min(1,mph/55)*75)+' 100';
@@ -366,10 +367,17 @@ export class Experience{
   const w=this.world;
   if(w.view!=='passenger')return;
   this.windowSide=this.windowSide===0?1:this.windowSide===1?-1:0;
-  w.side=this.windowSide*.32;
-  w.pan=-this.windowSide*1.53;
-  w.tilt=this.windowSide?.036:0;
-  w.zoom=this.windowSide?.88:1;
+  // A drop to seated eye level puts the window, rather than the top
+  // weather strip, at eye height. Never lean into an occupied seat.
+  const sign=this.windowSide,car=w.train.cars[w.carIndex];
+  const z=w.train.passenger.z+w.walk;
+  const near=w.commuters?.people?.some(p=>p.car===car&&sign*p.seat.x>0&&Math.abs(p.seat.z-z)<.72);
+  const room=car.profile.width*.5-.61;
+  w.side=sign*(near?.29:Math.min(.79,room));
+  w.windowDrop=sign?(near?.096:.209):0;
+  w.pan=-sign*1.539;
+  w.tilt=sign?.061:0;
+  w.zoom=sign?.787:1;
   this.dirty=true;this.renderStatic();
  }
  take(){

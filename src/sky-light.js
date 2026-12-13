@@ -61,7 +61,7 @@ vec3 bostonSky(vec3 d,vec3 cloud,vec3 sunDir,vec3 horizon,float night,float weat
  dusk*=.45+.55*smoothstep(-.14,.046,e);
  vec3 sky=mix(day,dusk,max(dawn,twilight*.71));
  float evening=smoothstep(-.173,-.028,e);
- vec3 nocturne=mix(vec3(.0028,.0044,.009),vec3(.011,.012,.019),highAir);
+ vec3 nocturne=mix(vec3(.0035,.0042,.0079),vec3(.0128,.0118,.015),highAir);
  nocturne+=vec3(.0095,.0079,.0061)*grey*(.34+.66*air);
  sky=mix(nocturne,sky,evening);
  // At the very edge, distant scattering ties the sky to the city fog.

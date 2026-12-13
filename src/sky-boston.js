@@ -24,6 +24,18 @@ export function sunDirection(hour,calendar=DECEMBER){
  const f=Math.max(0,Math.min(1,(y+.125)/.22)),night=1-f*f*(3-2*f);
  return {x,y,z,night};
 }
+// Keep the scenic ride at the last light of the day even as the date
+// changes. The evening side of the solar curve is monotone in this range
+// around Boston through the year; no local-time or DST constants required.
+export function eveningHour(calendar=DECEMBER,elevation=-.6365){
+ let lo=13,hi=23;
+ const y=Math.sin(elevation*rad);
+ for(let i=0;i<19;i++){
+  const hour=(lo+hi)*.5;
+  if(sunDirection(hour,calendar).y>y)lo=hour;else hi=hour;
+ }
+ return (lo+hi)*.5;
+}
 export const LOGAN='https://api.weather.gov/stations/KBOS/observations/latest';
 export function decodeObservation(data,now=Date.now()){
  const p=data?.properties,description=String(p?.textDescription||'').trim(),updated=Date.parse(p?.timestamp);

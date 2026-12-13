@@ -37,7 +37,7 @@ export function displayReflectionMaterial(map){
     float d=panel.x;
     if(ray.z*d<.001||ray.y>=0.)discard;
     float t=offset.z/ray.z;
-    vec2 uv=vec2((offset.x-t*ray.x)*d/1.15,(offset.y+t*ray.y)/.131)+.5;
+    vec2 uv=vec2((offset.x-t*ray.x)*d/1.15,(offset.y+t*ray.y)/.157)+.5;
     if(uv.x<-.12||uv.x>1.12||uv.y<-.7||uv.y>1.7)discard;
     vec2 bx=vec2(.0048+.018*abs(offset.z),0.);
     vec2 by=vec2(0.,.068+.147*abs(offset.z));
@@ -48,7 +48,7 @@ export function displayReflectionMaterial(map){
     lit+=(bulb(uv+bx)+bulb(uv-bx))*.118;
     float roll=1.-smoothstep(.565,.639,abs(panel.y));
     float fade=1.-smoothstep(1.61,2.66,abs(offset.z));
-    gl_FragColor=vec4(vec3(1.14,.036,.009)*lit*fade*roll,1.);
+    gl_FragColor=vec4(vec3(1.83,.045,.012)*lit*fade*roll,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
    }

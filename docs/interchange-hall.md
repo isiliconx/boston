@@ -55,4 +55,15 @@ are visual reconstructions. The roughly 24–26 m Park Street Red–Green passag
 compresses the official platform approach distance and upper-platform walks;
 for accessibility or trip planning use the MBTA's station information.
 
-Test: `node --test test/interchange-hall.test.js`.
+## Transfer pedestrians
+
+Medium and high render two original station commuters in opposite lanes on
+the modeled underground stair transfers. They use Headway's existing people
+pack and skinned inverse-kinematics rig. Foot contacts are set to the rendered
+tread heights, with a slower pace on stairs and a smooth transition into and
+across the platform bays. The transverse turns stay behind the tactile strips;
+the central walking path remains reserved for the player. The distant actor
+uses the lower-detail rig, and this scenery does not represent measured
+ridership or passenger demand. Low and Reduce Motion omit the moving pair, as do the surface and fare-gate reconstructions.
+The host calls `hall.update({dt, eye, reduced})` with simulation-frame time
+in seconds. Test: `node --test test/interchange-hall*.test.js`.

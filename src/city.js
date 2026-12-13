@@ -680,7 +680,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   tourDetail.visible=Boolean(tourContext?.point&&Math.hypot(x-tourContext.point.x,z-tourContext.point.z)<570);
   for(const mesh of horizonMeshes){const {center,radius}=mesh.geometry.boundingSphere;mesh.visible=Math.hypot(center.x-x,center.z-z)+radius>horizonNear.value;}
   resources.wave.value=time%3600;resources.waterNight.value=night;resources.facadeNight.value=night;
-  for(let i=0;i<mat.facades.length;i++)mat.facades[i].emissiveIntensity=night*(i===10?.61:i>=11?.53:i===3||i>=7?.48:.39);
+  for(let i=0;i<mat.facades.length;i++)mat.facades[i].emissiveIntensity=night*(i===10?1.01:i>=11?.925:i===3||i>=7?.76:.56);
   mat.bulbs.emissiveIntensity=.05+night*.84;mat.towerlight.emissiveIntensity=night*.95;mat.retail.emissiveIntensity=night*.34;
   mat.road.roughness=.91-.54*wet;
   mat.road.bumpScale=.077-.034*wet;

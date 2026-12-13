@@ -61,7 +61,11 @@ const hashGLSL=`
   float l=mix(mask*rooms*vacancy,average,minification);
   float shade=.33+.67*stable(vec2(u+seed*73.,f*1.52));
   vec3 temp=mix(vec3(1.04,.77,.55),vec3(.83,.94,1.095),smoothstep(.66,.93,selection*.79+detail*.25));
-  return temp*l*shade*night;
+  // Concentrate the extra luminance in individual office bays, not the
+  // unlit floor plates. Far windows retain aggregate energy as they shrink.
+  float highRise=theme.x<2.?3.12:theme.x<5.?2.29:1.28;
+  float taskLamp=smoothstep(.77,.966,detail)*smoothstep(.53,.95,selection);
+  return temp*l*shade*night*highRise*(.82+1.96*taskLamp);
  }
 `;
 

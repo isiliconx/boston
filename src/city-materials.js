@@ -107,7 +107,11 @@ function nightWindows(material,cityLight,office=false,occupied=.38){
    float ambient=${office?'(.042+.15*floorLight)':'(.026+.050*wing)'};
    float intensity=mix(.011+level*roomOn,.025+.61*roomOn*level+ambient,unresolved);
    vec3 tint=mix(vec3(.59,.74,.90),vec3(1.17,.87,.64),smoothstep(.24,.77,cluster));
-   totalEmissiveRadiance*=intensity*tint;
+   // Give adjacent rooms independent lamps even on a whole lit floor.
+   // Preserve the broad silhouette when a pane goes subpixel.
+   float lamp=.61+.57*room+1.91*smoothstep(.79,.997,room);
+   float lampMix=mix(lamp,1.01,smoothstep(.56,2.1,distPane));
+   totalEmissiveRadiance*=intensity*tint*lampMix;
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
    // Directly viewed panes are darker than reflected sky. The existing IBL

@@ -10,6 +10,32 @@ const berthReport=(v,m)=>v.stopId===m.stop.id||(!v.stopId&&v.stationId===m.stop.
 const timestampValid=(v,now)=>Number.isFinite(v.updated)&&v.updated<=now+30&&now-v.updated<LIVE_BOARDING_MAX_AGE;
 const terminalClear=180;
 
+// The interchange departure board and the platform itself must agree on
+// route, direction, stale observations, stops passed and estimated journey
+// time. This function predicts arrival only. It never opens any doors.
+export function livePlatformCalls(fleet,matchesByPath,now,unwanted=()=>false){
+  const out=[];
+  for(const v of fleet){
+    if(v.manual||v.isScheduled||unwanted(v)||!timestampValid(v,now))continue;
+    const m=matchesByPath.get(v.pathId);
+    if(!m)continue;
+    const raw=safeNum(v.reportedD,safeNum(v.d,NaN));
+    if(!Number.isFinite(raw))continue;
+    const distance=m.stop.d-raw;
+    const confirmed=v.status==='STOPPED_AT'&&berthReport(v,m)&&Math.abs(distance)<45;
+    const speed=safeNum(v.speed);
+    const next=m.path.stops.findIndex(s=>s.id===v.stopId);
+    const passed=!confirmed&&(distance< -21||next>m.index&&distance<16);
+    if(passed)continue;
+    // STOPPED_AT a previous platform is not arrival here. Include conservative
+    // remaining stop time; the visible ETA is a distance estimate, not MBTA prediction.
+    const between=m.path.stops.filter(s=>s.d>raw+24&&s.d<m.stop.d-25).length;
+    const eta=confirmed?0:Math.max(0,distance)/clamp(speed||7.5,4,14)+between*19+(v.status==='STOPPED_AT'?12:0);
+    out.push({...m,vehicle:v,raw,distance,confirmed,eta});
+  }
+  return out.sort((a,b)=>a.eta-b.eta||b.vehicle.updated-a.vehicle.updated);
+}
+
 export function platformMatches(network,path,stop){
   const station=stop?.parentId||stop?.id;
   if(!station||!path)return [];
@@ -143,26 +169,7 @@ class PlatformWait{
     return !this.liveMatches(fleet).some(c=>c.confirmed&&c.vehicle.updated>o.updated);
   }
   liveMatches(fleet){
-    const out=[];
-    for(const v of fleet){
-      if(v.manual||v.isScheduled||this.unwanted(v)||!timestampValid(v,this.wall))continue;
-      const m=this.matchesByPath.get(v.pathId);
-      if(!m)continue;
-      const raw=safeNum(v.reportedD,safeNum(v.d,NaN));
-      if(!Number.isFinite(raw))continue;
-      const distance=m.stop.d-raw;
-      const confirmed=v.status==='STOPPED_AT'&&berthReport(v,m)&&Math.abs(distance)<45;
-      const speed=safeNum(v.speed);
-      const next=m.path.stops.findIndex(s=>s.id===v.stopId);
-      const passed=!confirmed&&(distance< -21||next>m.index&&distance<16);
-      if(passed)continue;
-      // STOPPED_AT a previous platform is not arrival here. Include conservative
-      // remaining stop time; the visible ETA is a distance estimate, not MBTA prediction.
-      const between=m.path.stops.filter(s=>s.d>raw+24&&s.d<m.stop.d-25).length;
-      const eta=confirmed?0:Math.max(0,distance)/clamp(speed||7.5,4,14)+between*19+(v.status==='STOPPED_AT'?12:0);
-      out.push({...m,vehicle:v,raw,distance,confirmed,eta});
-    }
-    return out.sort((a,b)=>a.eta-b.eta||b.vehicle.updated-a.vehicle.updated);
+    return livePlatformCalls(fleet,this.matchesByPath,this.wall,v=>this.unwanted(v));
   }
   liveUpdate(fleet,dt,occupied){
     let a=this.active;

@@ -3,6 +3,7 @@ import {makeHallProfile} from './interchange-hall-profile.js';
 import {createHallMaterials} from './interchange-hall-materials.js';
 import {createHallSigns} from './interchange-hall-signs.js';
 import {buildSurfaceHall} from './interchange-hall-surface.js';
+import {createInterchangeCrowd} from './interchange-hall-crowd.js';
 
 const UP=new T.Vector3(0,1,0);
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -10,7 +11,7 @@ const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const blend=(a,b,t)=>a+(b-a)*t;
 const noise=(i,s=0)=>{let t=Math.sin(i*12.9898+s*78.233)*43758.5453;return t-Math.floor(t);};
 
-export function createInterchangeHall({from={},option={},quality='medium'}={}){
+export function createInterchangeHall({from={},option={},quality='medium',reduced=false}={}){
   const path=makeHallProfile(from,option);
   const {a,b,park,linked,k0,k1,k2,k3,limit,headroom,hallWidth,floor,axes}=path;
   const scene=new T.Scene();
@@ -335,11 +336,11 @@ export function createInterchangeHall({from={},option={},quality='medium'}={}){
     // of the route are close enough to read before the next corner.
     const leading=path.change?k0-.84:k0-1.3;
     const trailing=path.change?k3+.68:k3+1.3;
-    signs.direction({side:b,pos:signPos(leading,0,2.086),yaw:yaw(leading),arrowDir:path.yB<path.yA?'down':'up'});
-    signs.direction({side:a,pos:signPos(trailing,0,2.080),yaw:yaw(trailing)+Math.PI,arrowDir:path.yA<path.yB?'down':'up'});
+    signs.direction({side:b,pos:signPos(leading,0,2.147),yaw:yaw(leading),arrowDir:path.yB<path.yA?'down':'up'});
+    signs.direction({side:a,pos:signPos(trailing,0,2.144),yaw:yaw(trailing)+Math.PI,arrowDir:path.yA<path.yB?'down':'up'});
     for(const s of [leading,trailing]){
       for(const x of [-1.035,1.035]){
-        tube(local(s,x,2.31),local(s,x,headroom(s)-.03),.013,mat.blackSteel);
+        tube(local(s,x,2.38),local(s,x,headroom(s)-.03),.013,mat.blackSteel);
       }
     }
     if(option.via){
@@ -426,6 +427,7 @@ export function createInterchangeHall({from={},option={},quality='medium'}={}){
     mesh.computeBoundingSphere();scene.add(mesh);
   }
   shell.clear();instanced.clear();
+  const crowd=createInterchangeCrowd({scene,path,quality,reduced:reduced||option.access==='fare-gate'});
   const matrix=new T.Matrix4(),center=V(),look=V();
   function pose(progress=0,side=0){
     const s=path.at(progress),x=clamp(Number.isFinite(side)?side:0,-.65,.65);
@@ -440,8 +442,8 @@ export function createInterchangeHall({from={},option={},quality='medium'}={}){
     return {position,quaternion:new T.Quaternion().setFromRotationMatrix(matrix)};
   }
   let disposed=false;
-  return {scene,length:path.length,exposure:1,pose,dispose(){
-    if(disposed)return;disposed=true;
+  return {scene,length:path.length,exposure:1,pose,people:crowd.people,update:crowd.update,dispose(){
+    if(disposed)return;disposed=true;crowd.dispose();
     scene.traverse(o=>{if(o.isInstancedMesh)o.dispose();});
     for(const g of geos)g.dispose();
     for(const m of materials)m.dispose();

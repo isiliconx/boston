@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createMetricFrame,sectionAt} from '../src/geometry.js';
 import {platformNavigation} from '../src/station-navigation.js';
 import {transferOptions} from '../src/interchanges.js';
-import {approachTransfer,planArrival,passageMotion} from '../src/transfer-walk.js';
+import {alongPlatform,approachTransfer,planArrival,passageMotion} from '../src/transfer-walk.js';
 import {PlatformService,boardRun} from '../src/platform-service.js';
 import {Traveler,BODY} from '../src/walking.js';
 import {scheduledPlatformCalls} from '../src/transit.js';
@@ -23,7 +23,8 @@ test('Park local reverse uses the real island only for the central exit',()=>{
  const island=options.find(o=>o.destination==='Alewife');
  assert.equal(island.access,'island');
  const outer=transferOptions(network,from,park,{sourceSide:1});
- assert.notEqual(outer.find(o=>o.destination==='Alewife')?.access,'island');
+ assert.ok(!outer.some(o=>o.destination==='Alewife'));
+ assert.ok(outer.some(o=>o.route==='Green-B'));
 });
 
 test('a transfer landing has no train or open door, even on a live ride',()=>{
@@ -112,4 +113,50 @@ test('taking over a passage, facing backwards and returning are bounded and reve
  s.auto=true;
  for(let i=0;i<140;i++)x=passageMotion(s,{dt:.1}).outcome;
  assert.equal(x,'arrive');assert.equal(s.step,22);
+});
+test('the walk upstairs connects the actual Red and Green floor levels, not just their labels',()=>{
+ const levels={};
+ for(const native of network.paths.filter(p=>p.stops.some(s=>s.name==='Park Street'))){
+  const frame=createMetricFrame(native,terrain,alignment),p=frame.path,stop=p.stops.find(s=>s.name==='Park Street');
+  const nav=platformNavigation({route:p.route,frame,stop,type:sectionAt(p,stop.d).type});
+  const q=nav.sample(stop.d,nav.sides[0]);
+  const y=frame.point(stop.d,q.edge,q.floor).y;
+  const line=p.route==='Red'?'Red':'Green';
+  levels[line]??=y;
+  assert.ok(Math.abs(levels[line]-y)<.002,native.id+' must meet the same platform height');
+ }
+ assert.ok(Math.abs(levels.Green-levels.Red-21*.174)<.002);
+});
+
+test('changing the Park B/D or C/E mark walks on the very same floor and changes the boarding stop',()=>{
+ let checked=0;
+ for(const [id,line,head] of [['Green-B-812-0','Green-D','Riverside'],['Green-C-832-0','Green-E','Heath Street'],
+    ['Green-D-855-0','Green-B','Boston College'],['Green-E-886-0','Green-C','Cleveland Circle']]){
+  const native=network.paths.find(p=>p.id===id);
+  const frame=createMetricFrame(native,terrain,alignment),p=frame.path,stop=p.stops.find(s=>s.name==='Park Street');
+  const orig={stop,path:p,frame,vehicle:{id:'platform/'+stop.id}};
+  const option=transferOptions(network,native,stop).find(o=>o.route===line&&o.destination===head);
+  assert.equal(option.access,'along-platform');assert.notEqual(option.platformKey,stop.id);
+  const t=planArrival(option,setup),nav=platformNavigation({route:p.route,frame,stop,type:sectionAt(p,stop.d).type});
+  const walker=new Traveler(),side=stop.side;
+  for(const u of [-22,0,18]){
+   const d=stop.d+u,q=nav.sample(d,side);
+   Object.assign(walker,nav.clamp(d,q.edge+side*1.2,{side,radius:BODY}),{location:'platform',station:stop,nav,side});
+   const deck=alongPlatform(option,orig,walker,t,setup);
+   assert.ok(deck,'same deck '+stop.id+' to '+t.stop.id+' at '+u);
+   const v1=frame.point(deck.stop.d),v2=t.frame.point(t.stop.d);
+   assert.ok(v1.distanceTo(v2)<.205);
+   assert.equal(deck.wait.run.frame,frame);
+   assert.ok(deck.wait.matches.every(c=>c.stop.id===t.stop.id));
+   walker.target={path:deck.approach.path,islandWalk:true,door:{side}};
+   for(let j=0;j<360&&walker.target;j++){
+    const {outcome}=walker.go(.062);
+    assert.notEqual(outcome?.kind,'blocked');
+    assert.ok(nav.canStand(walker.d,walker.x,{side,radius:BODY}));
+   }
+   assert.ok(Math.hypot(walker.d-deck.approach.landing.d,walker.x-deck.approach.landing.x)<.06);
+   checked++;
+  }
+ }
+ assert.equal(checked,12);
 });

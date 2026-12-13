@@ -2,6 +2,7 @@ import {loadAsset,readSlice} from './packs.js';
 import {foley, voices} from './audio-assets.js';
 import {listenerSpace,createStepPlan,acousticAperture} from './audio-spatial.js';
 import {wiperEnvelope} from './audio-wipers.js';
+import {murmurField,createMurmurPlan} from './car-murmur.js';
 
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const step=(a,b,x)=>{const y=clamp((x-a)/(b-a)); return y*y*(3-2*y)};
@@ -163,6 +164,9 @@ export function createAudio({context=null,destination=null}={}){
   const passers=new Map(), curveLoops=new Map(), beds=new Map(), bedRetryAt=new Map(), planStep=createStepPlan();
   const decoded=new Map(), effects=new Map(), rand=seedRandom();
   const rainRand=seedRandom(30861);
+  const murmurPlan=createMurmurPlan(seedRandom(28713));
+  let murmurBuffer=null,murmurPending=null,murmurRetryAt=0,murmurScene=null;
+  const murmurs=new Set();
   let lastWiperPhase,lastWiperClock,lastWindshieldTrain,nextDrop=0;
   const offline=typeof context?.startRendering==='function';
   const usable=()=>graph && (c.state==='running'||offline&&c.state==='suspended') && !disposed;
@@ -192,12 +196,15 @@ export function createAudio({context=null,destination=null}={}){
     const buffers=await Promise.all(Object.keys(foley).map(sample));
     return buffers.every(Boolean);
   }
-  function bufferShot(buffer,dest,t,{offset=0,length,rate=1,amp=1,pan=0,attack=.01,release=.07}={}){
+  function bufferShot(buffer,dest,t,{offset=0,length,rate=1,amp=1,pan=0,attack=.01,release=.07,mono=false}={}){
     if(!buffer||!usable())return null;
     const dur=Math.min((buffer.duration-offset)/rate,length??Infinity);
     if(dur<=0)return null;
     const v=c.createBufferSource();v.buffer=buffer;v.playbackRate.value=rate;
     const side=stereoPan(c,dest,clamp(pan,-1,1)),g=makeGain(c,side);
+    // A spatialized fragment is one point field. Downmix before panning
+    // so the recording's microphone bias cannot imply the wrong seat.
+    if(mono){g.channelCount=1;g.channelCountMode='explicit';}
     v.connect(g);g.gain.value=0;g.gain.setValueAtTime(0,t);
     g.gain.linearRampToValueAtTime(amp,t+Math.min(attack,dur*.22));
     g.gain.setValueAtTime(amp,Math.max(t+dur-release,t+Math.min(attack,dur*.22)));
@@ -395,6 +402,40 @@ export function createAudio({context=null,destination=null}={}){
     param(graph.stationAir.gain,space.mounted?0:space.ambience*(.040+.022*ap.depth),t,.31);
     param(graph.carStationAir.gain,space.mounted?ap.level*(.142+.068*(1-ap.surface)):0,t,.24);
   }
+  function updateMurmur(st,real){
+    const field=murmurField(st);
+    if(!murmurBuffer&&field.level&&!murmurPending&&real>=murmurRetryAt){
+      murmurPending=sample('ambient-boston').then(b=>{
+        murmurPending=null;
+        if(b&&!disposed)murmurBuffer=b;
+        else murmurRetryAt=real+2.1;
+      });
+    }
+    const speaking=voiceDuckUntil>real;
+    // A separate bus protects intelligibility. Scene changes cutoff old
+    // reflections; an announcement also ducks fragments already in flight.
+    const gain=muted?0:field.level*(speaking?.23:1);
+    param(graph.murmurGain.gain,gain,real,.061);
+    param(graph.murmurH.frequency,field.passing?235:184,real,.15);
+    param(graph.murmurL.frequency,field.passing?1180:1470,real,.15);
+    param(graph.murmurRoom.gain,field.passing?.36:0,real,.08);
+    param(graph.murmurCabin.gain,field.passing?0:.73,real,.08);
+    const scene=String(st.trainId??'')+'/'+(field.level?st.view:'absent');
+    if(scene!==murmurScene){
+      murmurScene=scene;
+      // A grain may have been queued across the seat or portal transition.
+      for(const source of murmurs){try{source.stop(real+.009)}catch{}}
+    }
+    const grains=murmurPlan.take(real+.016,field,scene,muted||speaking||!murmurBuffer);
+    for(const grain of grains){
+      const shot=bufferShot(murmurBuffer,graph.murmurGain,grain.when,{...grain,mono:true});
+      if(shot){
+        murmurs.add(shot);
+        const ended=shot.onended;
+        shot.onended=()=>{murmurs.delete(shot);ended()};
+      }
+    }
+  }
   function updateLoops(s,t){
     if(activeRoll!==s.p.road){
       const key=s.p.road;
@@ -576,6 +617,10 @@ export function createAudio({context=null,destination=null}={}){
     }
     cabinEarly.normalize=false;cabinEarly.buffer=shortIR;
     cabinSend.connect(cabinEarly).connect(filter(c,'highpass',257)).connect(filter(c,'lowpass',3650)).connect(master);
+    const murmurGain=makeGain(c,null,0),murmurH=filter(c,'highpass',184,.69),murmurL=filter(c,'lowpass',1470,.78);
+    const murmurRoom=makeGain(c,room,0),murmurCabin=makeGain(c,cabinSend,.73);
+    murmurGain.connect(murmurH).connect(murmurL).connect(master);
+    murmurL.connect(murmurRoom);murmurL.connect(murmurCabin);
     const bedEQ=filter(c,'lowpass',4500),bedPan=stereoPan(c,room);bedEQ.connect(bedPan);
     const footEq=filter(c,'lowpass',5600);footEq.connect(room);footEq.connect(cabinSend);
     const local=makeGain(c,room,.85);local.connect(cabinSend);
@@ -633,7 +678,7 @@ export function createAudio({context=null,destination=null}={}){
     drops.buffer=stereoNoise;drops.loop=true;drops.connect(glass).connect(rainLevel);drops.start(0,2.19);
     const windshield={movement,pan,sweep,rubber,grain,drops,motor,motorLevel,rainLevel};
     return{master,room,tunnelSend,track,vehicle,vehiclePan,pa,paH,paL,stagePA,noise,motorOsc,noiseLanes,tractionFilter,compressor,
-      bedEQ,bedPan,cabinSend,stationAir,carStationAir,stationSource:nv,footEq,local,pump,pumpOsc,pumpNoise,carbodyEQ,cabinEquipment,cabinParts,carriageBed,cabinetGains,windshield};
+      bedEQ,bedPan,cabinSend,stationAir,carStationAir,stationSource:nv,footEq,local,pump,pumpOsc,pumpNoise,carbodyEQ,cabinEquipment,cabinParts,carriageBed,cabinetGains,windshield,murmurGain,murmurH,murmurL,murmurRoom,murmurCabin};
   }
   async function resume(){
     if(disposed)return false;
@@ -758,6 +803,7 @@ export function createAudio({context=null,destination=null}={}){
       updateLoops(s,t);
       updatePassing(s,t,st.nearby);
       updateRoomBed(space,aperture,real);
+      updateMurmur(st,real);
     }
     if(!muted){
       const stepInfo=planStep(st,dt);
@@ -830,6 +876,8 @@ export function createAudio({context=null,destination=null}={}){
   function dispose(){
     if(disposed)return;
     disposed=true;cancelVoice();decoded.clear();effects.clear();
+    for(const source of murmurs){try{source.stop()}catch{}}
+    murmurs.clear();murmurBuffer=null;
     if(c&&c.state!=='closed')stopHorn(c.currentTime);
     for(const v of passers.values())retirePassingVoice(v,c.currentTime);
     passers.clear();

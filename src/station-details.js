@@ -174,10 +174,31 @@ export function lamp(b,x,y,d,width,length,{bright=true,warm=false}={}){
 export function stair(b,region,y,d,side,p,bright){
   const steel=surface('steel','#7e8989',bright),edge=surface('plain','#47575c',bright);
   const aquarium=p.kind==='aquarium', harvard=!!p.harvard;
-  const concrete=surface(aquarium?'iron':'paver',aquarium?'#4c4b45':'#a39e93',aquarium?bright*.71:bright),border=surface('concrete','#868581',bright);
-  const treads=aquarium?surface('tactile','#ca9b2c',bright*.84):harvard?surface('plain','#8b7351',bright*.89):edge;
   const [xa,xb]=region;
   const xc=(xa+xb)*.5, width=xb-xa;
+  if(p.parkLevel==='green'){
+    // The actual route descends. Keep the station-side enclosure and its
+    // footprint, but don't show the generic ascending stair above the deck.
+    // The separate passage scene renders the downward flight.
+    const tile=surface('glaze','#a63540',.22,double),trim=surface('steel','#b5b8b0',.24);
+    const rebate=surface('concrete','#383d38',.095,double),inside=surface('plain','#1e2522',.045);
+    const top=y+3.17;
+    for(const [i,x] of [xa,xb].entries()){
+      const s=i===0?-1:1;
+      b.strip(d-.35,d+5.72,[[x,y],[x,top]],tile,{tileU:1.18,tileD:1.18,swapUV:true});
+      b.box(trim,x,top-.008,d+2.68,.064,.061,6.03);
+      b.box(trim,x,y+1.59,d-.348,.073,3.18,.079);
+      b.rod(trim,[x-s*.07,y+1.0,d-.18],[x-s*.07,y+1.0,d+1.94],.049);
+      b.box(rebate,x+s*.027,y+.09,d+2.68,.045,.17,5.97);
+    }
+    b.box(rebate,xc,top+.02,d+2.70,width+.10,.10,6.1);
+    b.box(trim,xc,top-.04,d-.362,width+.12,.12,.082);
+    b.box(inside,xc,y+1.51,d+3.36,width-.01,3.05,.08);
+    lamp(b,xc,top-.13,d+.50,.169,1.33,{bright:true});
+    return;
+  }
+  const concrete=surface(aquarium?'iron':'paver',aquarium?'#4c4b45':'#a39e93',aquarium?bright*.71:bright),border=surface('concrete','#868581',bright);
+  const treads=aquarium||p.parkLevel?surface('tactile','#ca9b2c',bright*.84):harvard?surface('plain','#8b7351',bright*.89):edge;
   const n=18,g=.29,h=.16,l=g*n;
   for(let i=0;i<n;i++){
     const z=d+i*g;
@@ -194,7 +215,7 @@ export function stair(b,region,y,d,side,p,bright){
       b.rod(steel,[x,y+h*n*t+.16,z],[x,y+h*n*t+.96,z],.037);
     }
   }
-  const sleeve=surface('glaze',aquarium?'#637071':harvard?'#ae9781':'#acaa99',bright,double);
+  const sleeve=surface('glaze',p.parkLevel?'#962c36':aquarium?'#637071':harvard?'#ae9781':'#acaa99',bright,double);
   if(aquarium){
     const metal=surface('steel','#626e6d',.173),rubber=surface('plain','#423e36',.18);
     for(const sign of [-1,1]){
@@ -216,19 +237,21 @@ export function stair(b,region,y,d,side,p,bright){
     const wallTrim=surface('steel','#626d71',bright*.90);
     b.box(wallTrim,xc,y+4.52,d+l*.58,width+.15,.146,l*.87);
   }else{
-    b.strip(d-.38,d+l+.96,[[xa,y],[xa,y+4.5]],sleeve,{swapUV:true});
-    b.strip(d-.38,d+l+.96,[[xb,y],[xb,y+4.5]],sleeve,{swapUV:true});
+    for(const x of [xa,xb]){
+      b.strip(d-.38,d+l+.96,[[x,y],[x,y+4.5]],sleeve,{swapUV:true,tileU:p.parkLevel?.84:undefined,tileD:p.parkLevel?1.18:undefined});
+      if(p.parkLevel)b.strip(d-.37,d+l+.95,[[x,y+4.17],[x,y+4.26]],steel,{swapUV:true});
+    }
     b.box(edge,xc,y+4.52,d+l*.42,width+.15,.14,l+1.6);
   }
   b.box(concrete,xc,y+h*n-.1,d+l+.38,width,.2,1.1);
   b.box(surface(aquarium?'smalltile':'plain',aquarium?'#9aabab':'#404642',aquarium?.26:.18),xc,y+h*n+.85,d+l+.95,width,2.0,.2);
   lamp(b,xc,y+4.4,d+l*.46,.23,2.4);
 }
-export function elevator(b,x,y,d,side,bright,glass=false){
-  const frame=surface('steel','#788682',bright);
-  const door=surface('steel','#b3bcb8',bright);
+export function elevator(b,x,y,d,side,bright,glass=false,parkLevel=null){
+  const frame=surface('steel',parkLevel?'#a0aaa5':'#788682',bright);
+  const door=surface('steel',parkLevel?'#c8ccc5':'#b3bcb8',bright);
   const seam=surface('plain','#242729',bright);
-  const g=glass?transparentGlass('#a5c9c6'):frame;
+  const g=glass?transparentGlass('#a5c9c6'):parkLevel==='red'?surface('glaze','#285345',.226):frame;
   b.box(g,x,y+1.275,d,1.65,2.55,2.4);
   for(const sz of [-1,1])for(const dx of [-1,1])b.box(frame,x+dx*.84,y+1.28,d+sz*1.145,.1,2.56,.11);
   b.box(frame,x,y+2.61,d,1.82,.2,2.5);
@@ -244,7 +267,15 @@ export function column(b,x,y,d,roof,p,bright){
   const one=surface(p.kind==='state'?'smalltile':p.kind==='north'||p.kind==='park'?'steel':p.kind==='hv'?'brick':'plain',p.column,bright);
   const flange=surface('steel','#79817b',bright);
   const h=roof-y,lift=y+h*.5;
-  if(p.columnRound){
+  if(p.parkLevel==='green'){
+    // Brushed steel stops at the sleeve seam, below the exposed concrete head.
+    const sleeve=Math.min(2.92,h-.38),w=.58,z=.55;
+    b.box(one,x,y+sleeve*.5,d,w,sleeve,z);
+    b.box(surface('concrete','#b6b1a3',bright),x,y+(h+sleeve)*.5,d,w-.049,h-sleeve,z-.053);
+    b.box(flange,x,y+sleeve-.017,d,w+.013,.025,z+.014);
+    b.box(flange,x,y+.063,d,w+.025,.126,z+.025);
+    b.box(flange,x,y+1.06,d+.276,.046,.158,.011);
+  }else if(p.columnRound){
     // Painted circular steel on a shallow grouted foot, as at Assembly.
     b.cyl(one,x,lift,d,.342,h,.342);
     b.cyl(base,x,y+.021,d,.435,.042,.435);

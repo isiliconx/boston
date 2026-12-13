@@ -39,15 +39,20 @@ function connection(source,target,island){
   const [mode,distanceMeters,stairCount,levelIndex,label,sign,facility]=pathways[id];
   return {id,mode,distanceMeters,stairCount,levelIndex,label,sign,facility};
  });
+ // Westbound Green boarding markers are distinct GTFS stops along
+ // the same physical track. Do not invent stairs between them.
+ const sameTrack=source.parentId==='place-pktrm'&&target.parentId==='place-pktrm'&&
+  source.id.startsWith('7019')&&deckGroups[source.id]&&deckGroups[source.id]===deckGroups[target.id];
  const winter=steps.some(p=>p.id==='dwnxg-385'||p.id==='dwnxg-386');
  const ashmont=source.parentId==='place-asmnl'&&target.parentId==='place-asmnl';
  const via=winter?'Winter Street Concourse':ashmont?'Mattapan Line lobby':null;
- return {seconds,steps,via,access:island?'island':steps.some(p=>p.mode===6)?'fare-gate':
+ return {seconds,steps,via,access:island?'island':sameTrack?'along-platform':steps.some(p=>p.mode===6)?'fare-gate':
   surfaceStations.has(source.parentId)&&source.parentId===target.parentId?'surface':'passage'};
 }
 
 function describe({access,via},source,target,platform){
  if(access==='same-platform')return 'Wait at this boarding area.';
+ if(access==='along-platform')return 'Walk along this platform to the next boarding marker.';
  if(access==='island')return 'Cross the island to the other track.';
  if(access==='fare-gate')return 'Follow the Mattapan Line lobby signs to the Red Line fare gates.';
  if(via==='Mattapan Line lobby')return 'Go up to the Mattapan Line lobby and follow signs to the trolley.';
@@ -96,6 +101,9 @@ export function transferOptions(network,path,stop,flags={}){
   for(const candidate of calls.get(id)||[]){
    const {path:to,stop:target}=candidate;
    if(synthetic.has(to.id)||(!flags.includeArchived&&archiveOnly.has(to.id)))continue;
+   // Both doors use the same MBTA stop IDs at Park Street. The short
+   // Red-to-Red path links the two island edges, not the outer decks.
+   if(stop.parentId==='place-pktrm'&&flags.sourceSide===1&&current.route==='Red'&&to.route==='Red'&&id!==stop.id)continue;
    if(typeof available==='function'&&!available(to,target,candidate.index))continue;
    const destination=destinationOf(to);
    if(!destination||to.id===current.id)continue;

@@ -4,10 +4,12 @@ import {chromium} from 'playwright';
 import {existsSync,mkdirSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
-const mobile=process.argv.includes('--touch'),quality=process.env.QUALITY||'low';
+import {tours} from '../src/tours.js';
+const deck=process.argv.includes('--deck'),island=process.argv.includes('--island'),mobile=process.argv.includes('--touch'),quality=process.env.QUALITY||'low';
 const station=process.env.STOP||'Park Street',origin=process.env.PATH_ID||'Red-3-0';
-const route=process.env.TO||'Green-B',destination=process.env.DEST||'Boston College';
-const dir=process.env.OUT||'qa/journeys/interchange-'+(mobile?'touch-':'')+quality;
+const route=process.env.TO||(island?'Red':'Green-B'),destination=process.env.DEST||(island?'Alewife':'Boston College');
+const preset=station==='Park Street'&&origin==='Red-3-0'?tours.find(x=>x.poster==='Park'):null;
+const dir=process.env.OUT||'qa/journeys/interchange-'+(deck?'deck-':'')+(island?'island-':'')+(mobile?'touch-':'')+quality;
 mkdirSync(dir,{recursive:true});
 const browser=await chromium.launch({executablePath:process.env.CHROME||(existsSync('/tmp/chromium')?'/tmp/chromium':undefined),
  args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage','--ignore-gpu-blocklist']});
@@ -19,13 +21,13 @@ try{
  page.setDefaultTimeout(180000);
  await page.goto(pathToFileURL('qa/app/Headway-Boston.html').href);
  await page.waitForFunction(()=>window.__railTest?.atlas?.data);
- await page.evaluate(async({origin,station,quality})=>{
+ await page.evaluate(async({origin,station,quality,preset})=>{
   const {game:g,traffic,paths,settings}=window.__railTest;
   const path=paths.get(origin),stop=path.stops.find(s=>s.name===station);
   g.tick=()=>{};settings.quality=quality;settings.sound=false;settings.hints=true;
   traffic.jump(16*3600+28*60);
   await g.start({id:'qa-'+origin,manual:true,route:path.route,pathId:origin,headsign:path.headsign,
-   d:stop.d,stationId:stop.parentId,stopId:stop.id,status:'STOPPED_AT',speed:0},'ride');
+   d:stop.d,stationId:stop.parentId,stopId:stop.id,status:'STOPPED_AT',speed:0,fleet:preset?.fleet},'ride',preset??{});
   if(!g.active)throw Error(document.querySelector('#dialogBody')?.textContent);
   g.world.resolution=1;g.world.resize();
   window.go=(seconds=0,paint=false,stopAt=null)=>{
@@ -38,15 +40,15 @@ try{
    if(paint)w.render(g.params());
    g.audioTick();g.updateHUD();
    const t=j.transfers.walk;
-   return {location:a.location,stage:t?.stage,step:t?.step,length:t?.hall.length,auto:t?.auto,elapsed:+j.elapsed.toFixed(1),
-    platform:a.station?.id,route:g.run.path.route,side:a.side,island:!!j.island,car:a.car,open:a.canCross,
+   return {location:a.location,stage:t?.stage,step:t?.step,length:t?.hall?.length,auto:t?.auto,elapsed:+j.elapsed.toFixed(1),
+    platform:a.station?.id,route:g.run.path.route,side:a.side,island:!!j.island,far:j.island?.selected,car:a.car,open:a.canCross,
     source:j.current?.mode,departed:j.gone,live:j.live,phase:j.current?.phase,eta:j.current?.eta,
     vehicle:g.run.vehicle.id,incoming:j.current?.vehicle?.id,shown:w.incoming?.train?.cars?.length,
     available:j.current?.path?.route,headsign:j.current?.path?.headsign,
     safe:!a.outside||a.nav.canStand(a.d,a.x,{side:a.side,radius:.205}),
     triangles:paint?w.stats().triangles:undefined};
   };
- },{origin,station,quality});
+ },{origin,station,quality,preset});
  const go=(s=0,p=false,until=null)=>page.evaluate(([s,p,u])=>window.go(s,p,u),[s,p,until]);
  const click=async selector=>mobile?page.locator(selector).tap():page.locator(selector).click();
  const shot=async(name,paint=true)=>{
@@ -56,10 +58,12 @@ try{
   await page.screenshot({path:dir+'/'+name+'.jpg',quality:93});
   return state;
  };
- const choose=async()=>{
+ const choose=async(optionRoute=route,optionDestination=destination)=>{
   if(mobile)await click('#transferTrigger');else await page.keyboard.press('t');
-  const index=await page.evaluate(({route,destination})=>window.__railTest.game.journey.transfers.list?.findIndex(o=>o.route===route&&o.destination===destination),{route,destination});
+  const index=await page.evaluate(({route,destination})=>window.__railTest.game.journey.transfers.list?.findIndex(o=>o.route===route&&o.destination===destination),{route:optionRoute,destination:optionDestination});
   assert.ok(index>=0,'Missing option: '+route+' '+destination);
+  const rows=await page.locator('[data-next]').allTextContents();
+  assert.ok(rows.length>0&&rows.every(v=>v.startsWith('Train · ')));
   await shot('02-connections',false);
   await click('[data-do="transferSelect"][data-transfer="'+index+'"]');
  };
@@ -68,7 +72,15 @@ try{
  const start=await shot('01-platform');
  assert.equal(start.location,'platform');
  assert.ok(await page.locator('#transferTrigger').isVisible());
- await choose();
+ if(island){
+  assert.ok(start.island&&!start.far);
+  if(mobile)await click('#islandTrack');else await page.keyboard.press('i');
+  const other=await go(20);
+  assert.ok(other.far&&other.island,JSON.stringify(other));
+  assert.equal(other.stage,undefined);
+  await shot('04-across');
+ }else{
+ if(deck)await choose('Green-B','Boston College');else await choose();
  const stairs=await go(79,false,'passage');
  assert.equal(stairs.stage,'passage',JSON.stringify(stairs));
  await go(2.45);
@@ -84,7 +96,8 @@ try{
   assert.equal(back.platform,start.platform);
   assert.equal(back.location,'platform');
   assert.equal(back.stage,undefined);
-  await choose();await go(26,false,'passage');
+  if(deck)await choose('Green-B','Boston College');else await choose();
+  await go(52,false,'passage');
  }else {
   await click('[data-do="transferAuto"]');
   assert.equal((await go(.15)).auto,false);
@@ -94,12 +107,22 @@ try{
  if(midway.length)await go(Math.max(0,(midway.length*.46-midway.step)/1.83));
  await shot('04-midpoint');
  const next=await go(140,false,'arrive');
- assert.equal(next.route,route,JSON.stringify(next));
+ assert.equal(next.route,deck?'Green-B':route,JSON.stringify(next));
  assert.equal(next.location,'platform');
  assert.ok(next.departed&&next.safe&&next.source==='schedule');
  assert.equal(next.stage,undefined);
  await go(6.2);
  await shot('05-connected');
+ if(deck){
+  await page.evaluate(()=>{const {world,journey}=window.__railTest.game;
+   window.deckBefore={nav:journey.a.nav,rail:world.rail,frame:world.run.frame}});
+  await choose();await go(24,false,'arrive');
+  const after=await shot('05a-shared-deck');
+  assert.equal(after.platform,'70198');
+  assert.ok(await page.evaluate(()=>{const {world,journey}=window.__railTest.game;
+   return window.deckBefore.nav===journey.a.nav&&window.deckBefore.rail===world.rail&&window.deckBefore.frame===world.run.frame}));
+ }
+ }
  let r=await go();
  for(let attempt=0;attempt<5;attempt++){
   if(r.eta>41){await click('#skipWait');r=await go(.12)}

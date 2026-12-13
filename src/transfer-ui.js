@@ -10,6 +10,7 @@ const sections=[
 const accessNames={
  island:'Across the island',
  'same-platform':'Shared platform',
+ 'along-platform':'On this platform',
  passage:'Indoor passage',
  surface:'Via the street',
  'fare-gate':'Through the fare gates'
@@ -39,12 +40,13 @@ function row(option,index){
    badge(route,'transferBadge')+'<span class="transferChoice">'+
    '<span class="transferLine">'+esc(routeName(route))+'</span>'+
    '<strong>'+esc(to)+'</strong>'+
+   '<span class="transferTrain" data-next="'+index+'"></span>'+
    (qualifiers?'<span class="transferPlace">'+esc(qualifiers)+'</span>':'')+
    (detail?'<span class="transferDetail">'+esc(detail)+'</span>':'')+
    '<span class="transferMeta">'+
    (accessNames[option.access]?'<span>'+esc(accessNames[option.access])+'</span>':'')+
    (hasStairs?'<span>'+stairs+'Stairs on this route</span>':'')+
-   '</span></span><span class="transferGo">'+(eta?'<span>'+esc(eta)+'</span>':'')+
+   '</span></span><span class="transferGo">'+(eta?'<span class="transferDuration">Walk<br>'+esc(eta)+'</span>':'')+
    icon('arrow',20)+'</span></button>';
 }
 
@@ -60,7 +62,9 @@ function choices(options,station){
    across.get(place).push({option,index});
   }
  });
- const groups=sections.map(([kind,label])=>[label,onSite.filter(({option})=>(option.kind??'line')===kind)]);
+ const groups=sections.map(([kind,label])=>[label,onSite.filter(({option})=>!option.variant&&(option.kind??'line')===kind)
+  .sort((a,b)=>a.option.direction-b.option.direction)]);
+ groups.push(['Limited service',onSite.filter(({option})=>option.variant)]);
  for(const [place,items] of across)groups.push(['Walk to '+place,items]);
  return groups.map(([label,group])=>group.length?'<section class="transferGroup"><h3>'+esc(label)+'</h3>'+
    group.map(({option,index})=>row(option,index)).join('')+'</section>':'').join('');
@@ -123,7 +127,7 @@ export class TransferUI{
    this.stationName=name;this.trigger.setAttribute('aria-label',name?'Transfers at '+name:'Transfers');
   }
  }
- pick({station,route,options=[],live=false}){
+ pick({station,route,options=[],live=false,outer=false}){
   if(this.modal.open&&this.modal.dataset.topic!==topic)return false;
   this.originRoute=route;
   const sign='<div class="transferSign"><div><span class="transferPrompt">Choose a connecting platform</span>'+
@@ -131,13 +135,21 @@ export class TransferUI{
    (route?'<div class="transferFrom" data-route="'+esc(route)+'"><span>From</span>'+badge(route,'tiny')+'<span>'+esc(routeName(route))+'</span></div>':'')+
    '</div>';
   const items=choices(options,station);
-  const running=live&&items?'<div class="transferNotice transferLive">'+icon('live',15)+
-   '<span>Live trains keep moving while you choose.</span></div>':'';
+  const running=items?'<div class="transferNotice transferLive">'+icon(live?'live':'walk',15)+
+   '<span>'+(live?'Live estimates':'Timetable arrivals')+' · Trains keep moving while you choose.</span></div>':'';
   const note=items?'<div class="transferNotice">'+icon('walk',15)+
-   '<span>Times are for walking to the platform, not waiting for a train.</span></div>':'';
+   '<span>'+(outer?'To reverse direction from this side, take the stairs to Green and choose Red at the top. ':'')+
+   'Walk times are approximate. Check the destination on the train.</span></div>':'';
   panel(topic,'Transfers',sign+running+(items?'<div class="transferList">'+items+'</div>':
    '<p class="transferEmpty">No connecting platform is modeled here. Stay for the next train or return to the map.</p>')+note);
   return true;
+ }
+ updateTimes(labels){
+  if(!this.modal.open||this.modal.dataset.topic!==topic)return;
+  for(const slot of this.modal.querySelectorAll('[data-next]')){
+   const label=labels[Number(slot.dataset.next)];
+   if(label)setText(slot,'Train · '+label);
+  }
  }
  close(){
   if(this.modal.dataset.topic!==topic)return;
@@ -158,7 +170,7 @@ export class TransferUI{
   const from=stopName(option.fromStation)??stopName(option.from);
   const to=destination(option)??platform(option)??'Connecting platform';
   setText(this.parts.Destination,returning?(from??'Original platform'):to);
-  const approach=option.access==='island'?'Cross the platform':option.access==='surface'?'Head for the exit':
+  const approach=option.access==='along-platform'?'Follow this platform':option.access==='island'?'Cross the platform':option.access==='surface'?'Head for the exit':
    option.access==='fare-gate'?'Head to the fare gates':option.pathways?.some(p=>Number(p.mode)===2)?
     'Head to the stairs':'Head to the passage';
   setText(this.parts.Stage,returning?(from?'Returning to '+from:'Returning to the original platform'):

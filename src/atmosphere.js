@@ -234,7 +234,7 @@ export class Atmosphere{
     scene.fog.color.copy(haze).lerp(C(0x11161b),tunnel);
     const hazy=weather==='mist'||weather==='snow';
     scene.fog.near=mix(hazy?17:90,26,tunnel);
-    scene.fog.far=mix(weather==='mist'?420:weather==='snow'?620:weather==='rain'?1400:night>.7?3200:4800,164+tunnel*26,tunnel);
+    scene.fog.far=mix(weather==='mist'?420:weather==='snow'?620:weather==='rain'?1400:mix(4800,4150,night),164+tunnel*26,tunnel);
     const origin=view==='platform'||view==='passenger'?eye:lead;
     sun.position.copy(solar).multiplyScalar(116).add(origin);
     sun.target.position.copy(origin);

@@ -1,7 +1,7 @@
 import {Vector3,Quaternion,Euler} from 'three';
 import {getTerrain} from './city-terrain.js';
 import {distanceMeters} from './transit.js';
-import {platformHalfLength,stationHalfLength,profile as stationProfile} from './station-profiles.js';
+import {platformHalfLength,stationHalfLength,gaugeEnvelope,profile as stationProfile} from './station-profiles.js';
 
 export const project=(lon,lat)=>({x:(lon+71.06)*82200,z:(42.356-lat)*111100});
 export const unproject=(x,z)=>({lon:x/82200-71.06,lat:42.356-z/111100});
@@ -19,6 +19,8 @@ export const nearestStop=(p,d)=>{const i=stopAfter(p,d);return i>0&&d-p.stops[i-
 // modeled rail datum and equal/opposite grades instead. This is a design
 // elevation derived from the local terrain, not an MBTA survey benchmark.
 const parkDatum=project(-71.062947,42.356591);
+const parkGreenStops=new Set(['70196','70197','70198','70199','70200']);
+const parkGreenBerth=(path,stop)=>path.route.startsWith('Green-')&&stop.parentId==='place-pktrm'&&parkGreenStops.has(stop.id);
 const parkRedBerth=(path,stop)=>{
   const stopId=['70075','70076'][path.direction];
   return path.route==='Red'&&/^Red-[13]-[01]$/.test(path.id)&&
@@ -198,12 +200,17 @@ function fitBerths(path,x,y,z,terrain,border,limit){
   for(const stop of path.stops){
     const type=sectionAt(path,stop.d).type;
     if(type!=='tunnel'&&type!=='surface')continue;
-    const half=platformHalfLength(path.route,stop),reach=half+(lightRail(path)?215:340);
+    const half=platformHalfLength(path.route,stop),reach=half+(parkRedBerth(path,stop)?940:lightRail(path)?215:340);
     const hall=type==='tunnel'?stationHalfLength(path.route,stop):0;
     const hallRoof=hall?Math.max(5.37,stationProfile(path.route,stop,type,path.direction,path.headsign).roof??5.65)+.42:0;
-    const sharedPark=type==='tunnel'&&parkRedBerth(path,stop);
+    const redPark=type==='tunnel'&&parkRedBerth(path,stop);
+    const sharedPark=redPark||type==='tunnel'&&parkGreenBerth(path,stop);
     const grade=sharedPark?(path.direction===0?-.005:.005):clamp((read(stop.d+half)-read(stop.d-half))/(2*half),-.005,.005);
-    const anchor=sharedPark?getTerrain(terrain,parkDatum.x,parkDatum.z)-9.87:read(stop.d);
+    // The adjoining upper and lower platforms differ by the reconstructed
+    // 21 risers. Fit the platform elevations, not the heads of rail: Green
+    // has a low platform and Red is level with an elevated car floor.
+    const anchor=sharedPark?getTerrain(terrain,parkDatum.x,parkDatum.z)-13.0-
+      (redPark?21*.174:0)-gaugeEnvelope(path.route).height:read(stop.d);
     for(let i=Math.max(0,Math.ceil(border+stop.d-reach));i<Math.min(n,border+stop.d+reach);i++){
       const d=i-border-stop.d,dist=Math.abs(d);
       if(lock[i]||dist>=reach)continue;
@@ -213,7 +220,9 @@ function fitBerths(path,x,y,z,terrain,border,limit){
       const crown=smooth(half+4,half+(lightRail(path)?30:44),dist);
       cap[i]=Math.min(cap[i],mix(.005,ceiling,crown));
       if(roof[i]&&dist<hall+16)roof[i]=Math.max(roof[i],mix(hallRoof,roof[i],smooth(hall,hall+16,dist)));
-      if(dist<=half+3){
+      // Pitch uses three samples to each side and a sub-meter interpolation.
+      // Pin that full stencil at a shared deck, including the end door.
+      if(dist<=half+(sharedPark?5:3)){
         // Avoid washing out a station tangent with the neighboring ramp.
         delta[i]=(core[i]?delta[i]:0)+correction;core[i]++;
         if(sharedPark)parkCore[i]=anchor+d*grade;

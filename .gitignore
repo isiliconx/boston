@@ -1,5 +1,5 @@
 # Local dependency installs, caches, and secrets
-node_modules/
+node_modules
 .npmrc
 .env
 .env.*

@@ -45,16 +45,21 @@ function elements(points,mirror){
    vShine=shining;
    vec4 v=modelViewMatrix*vec4(position,1.0);
    gl_Position=projectionMatrix*v;
-   gl_PointSize=clamp(mix(2.93,2.01,mirror)+(155.+shining.a*42.)/max(-v.z,1.),1.5,8.1);
+   gl_PointSize=clamp(mix(3.78,2.39,mirror)+(155.+shining.a*42.)/max(-v.z,1.),1.5,8.1);
   }`,
   fragmentShader:`varying vec4 vShine;
   uniform float op,mirror;
   void main(){
    vec2 uv=gl_PointCoord-.5;
+   // The reflection target is much smaller than the main framebuffer.
+   // Spread the few surviving sources vertically instead of copying
+   // identical pinpoints across the whole surface of the water.
+   if(mirror>.5)uv*=vec2(1.53,.68);
    float r=length(uv)*2.;
    float bloom=exp(-16.*r*r);
    float soft=exp(-5.3*r*r)*(.13+.17*vShine.a);
-   float d=mirror>.5?1.31:1.65;
+   float d=mirror>.5?.49:2.27;
+   d*=.36+1.5*smoothstep(.53,.94,vShine.a);
    gl_FragColor=vec4(vShine.rgb*d*(bloom+soft),op*(1.-smoothstep(0.,1.,r)));
    #include <tonemapping_fragment>
    #include <colorspace_fragment>
@@ -69,6 +74,6 @@ export function createShore(data,ground,scene,proxy){
  scene.add(main.o);proxy.add(ref.o);
  return {update(night,visible){
   main.o.visible=ref.o.visible=night>.09&&visible;
-  main.op.value=night*.84;ref.op.value=night*.69;
+  main.op.value=night*.92;ref.op.value=night*.46;
  },dispose(){main.dispose();ref.dispose();}};
 }

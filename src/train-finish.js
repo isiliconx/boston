@@ -126,9 +126,9 @@ const response=`
     float path=1.-smoothstep(.3,.84,rside);
     float lip=pow(max(0.,1.-abs(rside-.532)*1.42),2.);
     float field=(.45+.55*path)*(.54+.28*broad+.18*lip);
-    vec3 flake=vec3(.055,.075,.088)*field*(.94+.083*scatter+.06*fine);
-    finish=finish*vec3(.71,.78,.83)+flake*(1.-shadeSeat);
-    finish+=vec3(.014,.022,.032)*(.82+.18*fine);
+    vec3 flake=vec3(.060,.071,.080)*field*(.94+.083*scatter+.06*fine);
+    finish=finish*vec3(.73,.77,.796)+flake*(1.-shadeSeat);
+    finish+=vec3(.017,.021,.025)*(.82+.18*fine);
     finish*=1.-.48*shadeSeat;
    }
   }else{
@@ -173,10 +173,10 @@ const response=`
      finish*=1.-.16*exp(-abs(height-.128)*13.);
      finish+=strip*(.26+.52*facing)+tint*(.005+swath+longitudinal*.127+.18*pow(abs(dot(rn,normalize(vec3(.52,.71,.21)))),18.));
      if(crrc){
-      vec3 enamel=vec3(1.,.646,.005);
+      vec3 enamel=vec3(1.,.595,.005);
       float gleam=.35*smoothstep(-.47,.36,rr.y)+.31*pow(1.-vl,3.);
       float body=1.02+.45*max(.0,rn.y)+.17*rn.x*sign(rp.x);
-      finish=finish*vec3(.86,.84,.27)+enamel*(body+.22*spill)*.56;
+      finish=finish*vec3(.792,.61,.082)+enamel*(body+.22*spill)*.485;
       finish+=strip*.12+vec3(1.,.98,.83)*(.10*longitudinal+.23*gleam);
      }
      finish*=mix(.64,1.,floorFade);break;

@@ -98,6 +98,41 @@ export function planArrival(option,{terrain,alignment,service,mode,now,scheduleN
  return {run,stop,frame,nav,landing,wait};
 }
 
+// Adjacent B/D and C/E boarding marks share the platform and rolling
+// geometry. Keep the player's original rail frame, find the native stop
+// along its tangent, and walk to the nearest served car on the same deck.
+export function alongPlatform(option,source,person,target,{service,now,scheduleNow,mode}){
+ if(option.access!=='along-platform'||!person?.outside||!target)return null;
+ const {frame}=source,{side,nav}=person,{stop}=target;
+ if(stop.side!==side||!nav.sides.includes(side))return null;
+ const world=target.frame.point(stop.d);
+ let d=person.station.d;
+ for(let i=0;i<6;i++){
+  const p=frame.point(d),a=frame.yaw(d);
+  d-=(world.x-p.x)*Math.sin(a)+(world.z-p.z)*Math.cos(a);
+ }
+ const here=frame.point(d);
+ if(Math.abs(d-person.station.d)>10||Math.hypot(world.x-here.x,world.z-here.z)>.19||
+    Math.abs(world.y-here.y)>.08||Math.cos(frame.yaw(d)-target.frame.yaw(stop.d))<.999)return null;
+ const modelStop=source.stop.id===stop.id?source.stop:{...stop,d};
+ const run={...target.run,frame,stop:modelStop,d:modelStop.d};
+ const wait=service.wait({run,stop:modelStop,mode,now,scheduleNow,departedId:source.vehicle.id});
+ if(!wait.matches.length)return null;
+ let mark=waitingMark({nav,landing:person,run,stop:modelStop});
+ // A car may stop beyond the outer end of a short consist. A passenger
+ // near the platform end should still be able to walk to it.
+ if(!mark){
+  const mid=nav.sample(d,side);
+  const landing=nav.clamp(d,mid.edge+side*1.16,{side,radius:BODY+.04});
+  if(!landing)return null;
+  const path=pathToDoor(nav,person,landing,side);
+  if(path)mark={path,target:landing};
+ }
+ if(!mark)return null;
+ const approach={landing:mark.target,path:mark.path,length:lengthOfWalk(person,mark.path)};
+ return {stop:modelStop,wait,approach,path:option.path};
+}
+
 export function passageMotion(state,{dt,forward=0,right=0,pan=0,brisk=false}){
  const manual=Math.hypot(forward,right);
  if(manual>.06){state.auto=false;state.turning=false}

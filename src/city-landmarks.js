@@ -347,7 +347,7 @@ export function landmarks(world,project,terrain){
   }
 
   cm.emissiveIntensity=night*.8;sm.emissiveIntensity=.105+.62*night;
-  skywalk.emissiveIntensity=.015+night*4.49;crownLight.emissiveIntensity=night*.81;crownGlass.emissiveIntensity=night*.24;
+  skywalk.emissiveIntensity=.015+night*8.69;crownLight.emissiveIntensity=night*1.83;crownGlass.emissiveIntensity=night*.74;
   campusLit.emissiveIntensity=night*.56;campusGlass.emissiveIntensity=night*.05;
   icy.emissiveIntensity=.08+night*1.07;aviation.emissiveIntensity=(.14+.95*night)*(.3+.7*Math.pow(Math.max(0,Math.cos(t*2.62)),4));
   engineGold.emissiveIntensity=.065+night*.28;

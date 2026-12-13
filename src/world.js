@@ -17,6 +17,7 @@ import {createPlatformPeople} from './platform-people.js';
 import {createCity} from './city.js';
 import {Atmosphere} from './atmosphere.js';
 import {RailScene} from './railworks.js';
+import {murmurField} from './murmur-field.js';
 import {stationHalfLength,platformNavigation} from './station.js';
 import {project,unproject,sectionAt,nearestStop,clamp,mix,smooth} from './geometry.js';
 
@@ -268,7 +269,7 @@ export class World{
   }
   scale(k){
     if(this.view==='exterior')this.orbitRadius=clamp(this.orbitRadius*k,3.25,75);
-    else this.zoom=clamp(this.zoom*k,.49,1.2);
+    else this.zoom=clamp(this.zoom*k,this.view==='passenger'?.405:.49,1.2);
   }
   cameraPose(){
     const {camera,run,train,view}=this,frame=run.frame;
@@ -376,15 +377,17 @@ export class World{
     }
     return {lead:front,front:look,eyeD,platform};
   }
-  renderPassage(skipDraw){
+  renderPassage(skipDraw,time){
     const {hall,step,x}=this.passage;
     const {camera,renderer,walker:a}=this;
     const pose=hall.pose(step/hall.length,x);
+    const dt=Math.max(0,time-(this.passage.drawTime??time));this.passage.drawTime=time;
     const pace=this.reduced?0:clamp(a.speed/1.7,0,1),phase=a.distance*Math.PI/.73;
     camera.position.copy(pose.position);
     camera.position.y-=.014*pace*Math.cos(phase*2);
     camera.quaternion.copy(pose.quaternion);
     camera.quaternion.multiply(offset.setFromEuler(rot.set(this.tilt,this.pan,.0024*pace*Math.sin(phase),'YXZ')));
+    hall.update?.({dt,eye:camera.position,reduced:this.reduced});
     const fov=clamp((camera.aspect<.9?78:70)*this.zoom,27,96);
     if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
     if(!skipDraw){
@@ -398,13 +401,13 @@ export class World{
     // Train sound leaks into the passage from the platform ends. No
     // motor, bell or powered door is attached to the listener.
     const separation=Math.min(step,hall.length-step);
-    return this.audioInfo={tunnel:this.passage.option.access==='surface'?0:1,wet:0,nearby:[],
-      walkSpeed:a.speed,stepDistance:a.distance,surface:'tile',
+    return this.audioInfo={murmur:murmurField(hall.people,camera),tunnel:this.passage.option.access==='surface'?0:1,wet:0,nearby:[],
+      walkSpeed:a.speed,stepDistance:a.distance,surface:this.passage.option.access==='surface'?'concrete':'tile',
       trainDistance:10+separation*4.8,trainPan:0,trainRadialVelocity:0};
   }
   render({hour=15.1,weather='clear',fleet=[],calendar,skipDraw=false,time=this.run.clock,source,departedHidden=false,platformInfo=null}={}){
     const {run,train,scene,camera,atmo,city,renderer,rail,view,walker:a,incoming,returning}=this;
-    if(this.passage)return this.renderPassage(skipDraw);
+    if(this.passage)return this.renderPassage(skipDraw,time);
     const solarPosition=sunDirection(hour,calendar),night=solarPosition.night;
     const platform=a.outside,mode=platform?'platform':view;
     const visible=!this.departedDisposed&&(!platform||!departedHidden&&Math.abs(run.d-a.station.d)<train.total*.5+310);
@@ -515,6 +518,7 @@ export class World{
       this._rendered=true;
     }
     this.audioInfo={tunnel,wet:wet*(1-tunnel),nearby};
+    if(mode==='passenger')this.audioInfo.murmur=murmurField(this.commuters.people,camera,train.cars[this.carIndex]);
     if(!platform&&(mode==='passenger'||mode==='cab')&&run.door>.0015){
       doorwayField(train.cars[mode==='cab'?0:this.carIndex],run.side,camera,this.audioInfo);
     }
