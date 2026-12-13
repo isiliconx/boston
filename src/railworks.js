@@ -920,6 +920,24 @@ export class RailScene{
       if(d<b)tube(d,b,d===a,true);
     }
   }
+  build(c){
+    c.entity=c.make();this.scene.add(c.entity.group);this.active.add(c);
+    return c.entity.group;
+  }
+  // While the passenger is still on the stairs, build at most one nearby
+  // piece per frame. This rail has a detached root: it never moves the
+  // original platform or changes which vehicles can open their doors.
+  stageNext(d){
+    if(!this.staged)this.staged=this.chunks
+      .filter(c=>c.b>=d-92&&c.a<=d+92)
+      .sort((a,b)=>Math.max(a.a-d,d-a.b)-Math.max(b.a-d,d-b.b));
+    const c=this.staged.shift();
+    return c&&!c.entity?this.build(c):null;
+  }
+  attach(scene){
+    for(const c of this.active)scene.add(c.entity.group);
+    this.scene=scene;this.staged=null;
+  }
   update(d,night,wet,time,initial=false,eyeD=d,enclosed=false){
     trackWet.value=wet;
     const horizon=this.quality==='low'?340:510;
@@ -934,7 +952,7 @@ export class RailScene{
     }
     pending.sort((a,b)=>Math.max(a.a-d,d-a.b)-Math.max(b.a-d,d-b.b));
     for(const c of pending){
-      c.entity=c.make();this.scene.add(c.entity.group);this.active.add(c);
+      this.build(c);
       if(!initial&&Math.max(c.a-d,d-c.b)>165)break;
     }
     const paved=cache.get('asphalt');

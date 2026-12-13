@@ -64,7 +64,20 @@ export function planPlatformWalk(nav,p,direction,distance=9,nearby=[]){
  for(let p=longest;p.prior;p=p.prior)result.unshift({d:p.d,x:p.x});
  return result;
 }
-function nearestAvailable(nav,d,side,depth,people=[],limit=2.8){
+// A passenger coming off a staircase still needs somewhere to stand.
+// Measure against the entire remaining polyline, not just its final mark:
+// during a turn the two ends of the path can both be far from a queue.
+export function approachGap(d,x,side,walk){
+ if(!walk||walk.side!==side)return Infinity;
+ let from=walk,best=Math.hypot(d-from.d,x-from.x);
+ for(const to of walk.path){
+  const dx=to.x-from.x,dd=to.d-from.d;
+  const t=clamp(((d-from.d)*dd+(x-from.x)*dx)/Math.max(.000001,dd*dd+dx*dx),0,1);
+  best=Math.min(best,Math.hypot(d-from.d-dd*t,x-from.x-dx*t));from=to;
+ }
+ return best;
+}
+function nearestAvailable(nav,d,side,depth,people=[],limit=2.8,walk=null){
  let best=null,score=Infinity;
  for(const shift of [0,.22,-.22,.51,-.51,.89,-.89,1.45,-1.45,2.1,-2.1,2.8,-2.8]){
   if(Math.abs(shift)>limit||Math.abs(shift)>score)continue;
@@ -74,6 +87,7 @@ function nearestAvailable(nav,d,side,depth,people=[],limit=2.8){
    const r=v.edge+v.side*Math.min(v.width-.32,depth);
    for(const x of [clamp(r,lo+.002,hi-.002),midpoint([lo,hi]),clamp(r+v.side*.52,lo+.002,hi-.002)]){
     if(people.some(p=>p.side===side&&Math.hypot(p.d-a,p.x-x)<.89))continue;
+    if(approachGap(a,x,side,walk)<1.09)continue;
     const e=Math.abs(x-r)+Math.abs(shift)*.83;
     if(e<score)best={d:a,x,side},score=e;
    }
@@ -163,6 +177,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
  }
  function init(state,anchor,actual,trainD,playerDoor){
   const {nav,people,rand}=state,s=nav.preferredSide, L=nav.length;
+  const berth=(d,side,depth,limit)=>nearestAvailable(nav,d,side,depth,people,limit,state.approach);
   const long=L>100, cap=q===2?long?15:10:q===1?long?11:7:long?7:5;
   const moves=Math.max(2,Math.floor(cap*.45));
   const route=normalizeRoute(run.path.route),profile=FLEET[route==='green'?'type8':route];
@@ -204,25 +219,25 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   for(const f of queue){
    if(reserved.length>=(q===2?4:q===1?3:2))break;
    if(reserved.some(d=>Math.abs(d-f.d)<3.7))continue;
-   const a=spawn(state,nearestAvailable(nav,f.d+(rand()-.5)*.42,s,.97+rand()*.23,people,.54),{role:'waiting'});
+   const a=spawn(state,berth(f.d+(rand()-.5)*.42,s,.97+rand()*.23,.54),{role:'waiting'});
    if(a)reserved.push(a.d);
   }
   for(let i=0;people.length<cap&&i<cap*5;i++){
    const m=i<moves;
    const delta=(i%2?1:-1)*(2.2+Math.floor(i/2)*3.9+rand()*2.9);
    const d=clamp(anchor+delta,nav.start+1.5,nav.end-1.5);
-   spawn(state,nearestAvailable(nav,d,s,m?1.65+rand()*.83:.86+rand()*1.75,people),{moving:m});
+   spawn(state,berth(d,s,m?1.65+rand()*.83:.86+rand()*1.75),{moving:m});
   }
   if(q===2&&long){
    for(const d of [nav.start+8.6,nav.end-9.2]){
     if(Math.abs(anchor-d)<34)continue;
-    spawn(state,nearestAvailable(nav,d,s,1.87,people),{moving:true});
+    spawn(state,berth(d,s,1.87),{moving:true});
    }
   }
   if(q>0&&long&&nav.sample(anchor,'opposite')){
    for(let i=0;i<(q>=2?4:2);i++){
     const d=clamp(anchor+(i%2?1:-1)*(5.5+i*6.7),nav.start+2,nav.end-2);
-    spawn(state,nearestAvailable(nav,d,'opposite',1.1+rand()*.71,people),{moving:i!==1});
+    spawn(state,berth(d,'opposite',1.1+rand()*.71),{moving:i!==1});
    }
   }
   state.initialized=true;
@@ -274,7 +289,9 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
    }else if(a.moving&&!reduced&&now>=a.pauseUntil){
     const neighbors=people.filter(u=>u!==a&&!u.locked&&u.side===a.side&&Math.abs(a.d-u.d)<9.5)
          .map(u=>({d:u.d,x:u.x,margin:a.actor.style?.id==='maya'&&u.actor.style?.id==='maya'?1.40:u.velocity>.15?.63:.74}));
-    if(player?.side===a.side&&metric(a,player)>1.32)neighbors.push({...player,margin:1.20});
+    // Keep the passenger solid even if a previous step brought them
+    // inside the normal clearance. A neighbor may retreat, not cut through.
+    if(player?.side===a.side)neighbors.push({...player,margin:Math.min(1.20,metric(a,player))});
     if(!a.path.length){
      const dist=7+rand()*9.5;
      a.path=planPlatformWalk(nav,a,a.direction,dist,neighbors);
@@ -289,7 +306,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
      yaw=frame.yaw(a.d)+Math.atan2(dest.x-a.x,a.d-dest.d);
      // Rotate before moving if the walker paused at an end of the platform.
      const turn=Math.abs(Math.atan2(Math.sin(yaw-a.yaw),Math.cos(yaw-a.yaw)));
-     if(turn<.80&&pathFree(nav,a.side,a,target,neighbors)){
+     if(turn<.80&&approachGap(target.d,target.x,a.side,state.approach)>.90&&pathFree(nav,a.side,a,target,neighbors)){
       a.d=target.d;a.x=target.x;a.velocity=w/Math.max(dt,.001);
       if(gap-w<.013)a.path.shift();
      }else if(turn<.80){a.path=[];a.pauseUntil=now+.40+rand()*.39;a.velocity=0;}
@@ -321,7 +338,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
     lighting:state.lighting,quality:range<(q===2?17:q===1?12:0)?'near':'far',shortStep:!!step});
   if(root.visible)a.actor.fadeNear?.(eye);
  }
- function update({time=0,door=0,station,view,night=0,weather='clear',reduced=false,eye,navigation,consist,trainD,trainState,playerDoor}={}){
+ function update({time=0,door=0,station,view,night=0,weather='clear',reduced=false,eye,navigation,consist,trainD,trainState,playerDoor,approach}={}){
   if(disposed||!Number.isFinite(time))return;
   group.visible=activeView(view);
   const key=station&&navigation?(station.id??station.name)+'@'+Number(station.d).toFixed(2):null;
@@ -338,7 +355,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
     currAnchor={key:state.key,d:nearD(frame,state.nav,eye,state.station.d)};lastEye=eye?.clone?.();
    }
    state.now=time;state.last=time;state.lighting=riderLight(run.path,state.station.d,{night});
-   state.player=null;
+   state.player=null;state.approach=approach;
    // A waiting passenger sees someone approaching the open gate long
    // before the camera physically reaches the platform. Reserve the landing
    // early enough for a turn and a real step aside, never an instant warp.

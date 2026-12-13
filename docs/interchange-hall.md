@@ -67,3 +67,24 @@ uses the lower-detail rig, and this scenery does not represent measured
 ridership or passenger demand. Low and Reduce Motion omit the moving pair, as do the surface and fare-gate reconstructions.
 The host calls `hall.update({dt, eye, reduced})` with simulation-frame time
 in seconds. Test: `node --test test/interchange-hall*.test.js`.
+
+## Stepping out of the passage
+
+On arrival, the crowd leaves space along the rest of your route, including bends between the stair landing and the waiting area. The reservation shrinks as you advance. Without it, a rider at Park Street could spawn on the guided walk's last step. The camera would pass through that rider and trigger an expensive close-range fade. The clearance test follows the last few metres, then waits at the mark, for all four Green destinations and all three quality settings.
+
+On browsers with parallel shader compilation, the loader prepares the first view against the same lights and render target used in play. The walk to the stairs prepares the hall in batches. Inside the hall the game starts building individual pieces of the destination platform offscreen. Turning back discards the staged platform. None of this advances, pauses or reserves a train.
+
+Run `node --test test/program-prep.test.js test/transfer-walk.test.js` to exercise the loader, cancellation, staging and crowd clearance.
+
+### Timing check, not a frame-rate guarantee
+
+One matched pair of headless Chrome runs used an Intel Arc 140V, WebGL 2 via D3D11, Balanced quality, a 1258 × 702 drawing buffer, local assets and timetable service. These are browser animation callback intervals, not physical display frames.
+
+| Park Street, Red to Green B | 6.0 | 6.1 |
+| --- | ---: | ---: |
+| Time to first ride, fresh profile | 42.7 s | 33.8 s |
+| Callbacks per second, first 12 s of walk | 21.1 | 37.6 |
+| Longest gap in that window | 4.74 s | 0.99 s |
+| Longest gap in the sample **after** reaching the B platform | 4.54 s | 0.08 s |
+
+A separate 1.43 s gap occurred in 6.1 between the walk sample and the B platform sample as the station changed. The night river crossing, tested separately in 6.1, averaged 55.8 callbacks/s over the last nine seconds of a 15-second sample. These tests do not cover a physical phone.

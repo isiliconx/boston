@@ -312,6 +312,7 @@ export function createOptics(renderer,quality){
  const triangle=new T.Mesh(geom,bloom);triangle.frustumCulled=false;
  const pass=(material,target)=>{triangle.material=material;renderer.setRenderTarget(target);renderer.render(triangle,camera)};
  return {
+  linearTarget:output,
   draw(scene,eye,tunnel,night,floor=null,lens=null,motion=null){
    renderer.getDrawingBufferSize(w);
    if(output.width!==w.x||output.height!==w.y){

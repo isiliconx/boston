@@ -4,9 +4,12 @@ import {readFileSync} from 'node:fs';
 import {createMetricFrame,sectionAt} from '../src/geometry.js';
 import {platformNavigation} from '../src/station-navigation.js';
 import {transferOptions} from '../src/interchanges.js';
-import {alongPlatform,approachTransfer,planArrival,passageMotion} from '../src/transfer-walk.js';
+import {alongPlatform,approachTransfer,planArrival,passageMotion,waitingMark} from '../src/transfer-walk.js';
 import {PlatformService,boardRun} from '../src/platform-service.js';
 import {Traveler,BODY} from '../src/walking.js';
+import {Group,Scene} from 'three';
+import {approachGap,createPlatformPeople} from '../src/platform-people.js';
+import {pedestrianStyles} from '../src/people-rig.js';
 import {scheduledPlatformCalls} from '../src/transit.js';
 
 const data=name=>JSON.parse(readFileSync(new URL('../data/'+name+'.json',import.meta.url)));
@@ -18,6 +21,45 @@ const from=network.paths.find(p=>p.id==='Red-3-0');
 const park=from.stops.find(s=>s.name==='Park Street');
 const options=transferOptions(network,from,park,{sourceSide:-1});
 const green=options.find(o=>o.route==='Green-B'&&o.destination==='Boston College');
+
+test('landing gap follows both legs of an approach and does not reserve the opposite side',()=>{
+ const walk={d:10,x:4,side:1,path:[{d:10,x:2},{d:10,x:2},{d:15,x:2}]};
+ assert.ok(Math.abs(approachGap(10.4,3,1,walk)-.4)<1e-6);
+ assert.equal(approachGap(12.5,2,1,walk),0);
+ assert.equal(approachGap(12.5,2,-1,walk),Infinity);
+ assert.equal(approachGap(12.5,2,1,null),Infinity);
+ assert.equal(approachGap(18,6,1,walk),5);
+});
+test('the four Green waiting areas leave the passenger a path off the Park Street stairs',()=>{
+ for(const destination of ['Boston College','Cleveland Circle','Riverside','Heath Street']){
+  const option=options.find(o=>o.destination===destination);
+  const t=planArrival(option,setup),{run,landing,nav,stop,frame}=t;
+  const mark=waitingMark(t);assert.ok(mark?.path.length,destination);
+  for(const quality of ['low','medium','high']){
+   const cast=createPlatformPeople({run,quality,scene:new Scene(),train:null,
+    makePassenger:({style})=>({root:new Group(),ready:true,style:pedestrianStyles[style],animate(){},dispose(){}})});
+   const a=new Traveler();
+   Object.assign(a,landing,{location:'platform',station:stop,nav,target:{platformWalk:true,islandWalk:true,
+    path:mark.path.map(p=>({...p})),door:{side:landing.side}}});
+   let closest=Infinity;
+   // Follow the last few metres, then wait nearly a minute. A pedestrian
+   // on an already planned route must not walk right through the player.
+   for(let i=0;i<1200;i++){
+    const eye=frame.point(a.d,a.x,a.y+1.61);
+    const approach=a.target?{x:a.x,d:a.d,side:a.side,path:a.target.path}:null;
+    cast.update({time:38+i/20,view:'platform',eye,station:stop,navigation:nav,consist:null,approach});
+    for(const p of cast.passengers)if(p.side===a.side){
+     closest=Math.min(closest,Math.hypot(a.x-p.x,a.d-p.d));
+    }
+    a.go(.05);
+   }
+   assert.ok(cast.passengers.length>=4,destination+' still has a crowd');
+   assert.ok(closest>.72,destination+' '+quality+' closest: '+closest);
+   assert.ok(Math.hypot(a.x-mark.target.x,a.d-mark.target.d)<.06,destination+' reaches the mark');
+   cast.dispose();
+  }
+ }
+});
 
 test('Park local reverse uses the real island only for the central exit',()=>{
  const island=options.find(o=>o.destination==='Alewife');

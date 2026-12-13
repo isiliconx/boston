@@ -1,3 +1,4 @@
+import {canPrepare,passageBatches} from './program-prep.js';
 import {connectingLabel} from './connection-board.js';
 import {transferOptions} from './interchanges.js';
 import {TransferUI} from './transfer-ui.js';
@@ -91,6 +92,9 @@ export class TransferController{
    auto:true,back:false,turning:false};
   j.clear();a.cancel();
   this.headTo(approach.path,deck);
+  // The initial platform walk buys time to link the different passage light
+  // model. Don't wait here: doors, announcements and movement remain live.
+  if(hall&&canPrepare(w.renderer))this.walk.warm=passageBatches(hall.scene);
   g.caption=null;g.pending.length=0;g.guideDismissed=true;
   g.dirty=true;g.renderStatic();this.hud();
  }
@@ -147,6 +151,11 @@ export class TransferController{
   s.target.wait.update({...g.platformInputs(),scheduleNow:j.scheduleNow,occupied:s.deck&&!j.gone,dt});
   const brisk=j.buttons.has('shift'),manual=Math.hypot(input.forward,input.right)>.06;
   if(s.stage==='approach'){
+   if(s.warm&&performance.now()>=(s.nextWarm??0)){
+    const batch=s.warm();s.nextWarm=performance.now()+19;
+    if(batch)w.preparePrograms(s.hall.scene,batch);
+    else s.warm=null;
+   }
    a.sync(null);
    if(manual){s.auto=false;a.cancel()}
    if(s.auto&&!a.target){
@@ -178,6 +187,7 @@ export class TransferController{
   const s=this.walk,j=this.j,{a,w,g}=j;
   if(!s)return;
   this.walk=null;w.passage=null;s.hall?.dispose();
+  if(!arrived)s.stagedRail?.dispose();
   a.cancel();j.clear();a.speed=0;a.hold=.55;
   if(arrived&&s.deck){
    // Do not re-instantiate the station or remove a departing trolley to
@@ -190,7 +200,7 @@ export class TransferController{
   }else if(arrived){
    this.deckPath=null;
    const {target,option}=s,{run,frame,nav,landing,wait}=target;
-   w.waitAt(run);
+   w.waitAt(run,s.stagedRail);
    g.run=run;g.frame=frame;g.vehicle=run.vehicle;g.isLiveFollow=wait.mode==='live';
    g.startDistance=run.d;g.via='';g.summaryShown=false;g.oldLever=undefined;g.pending.length=0;g.caption=null;
    g.bindCab();tint(run.path.route);
@@ -266,7 +276,7 @@ export class TransferController{
   this.deckPath=null;this.watch(null);this.list=null;this.ui.passage(null);this.ui.close();this.ui.button();
  }
  dispose(){
-  if(this.walk){this.walk.hall?.dispose();this.walk=null;this.j.w.passage=null}
+  if(this.walk){this.walk.hall?.dispose();this.walk.stagedRail?.dispose();this.walk=null;this.j.w.passage=null}
   this.ui.dispose();
  }
 }

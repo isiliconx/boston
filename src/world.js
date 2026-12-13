@@ -1,3 +1,4 @@
+import {canPrepare,queuePrograms,finishPrograms} from './program-prep.js';
 import {doorwayField} from './cabin-ear.js';
 import {drawingSize} from './drawing-size.js';
 import {PeopleFrustum} from './skin-budget.js';
@@ -58,6 +59,14 @@ export class World{
     this.resolution=this.quality==='low'?.84:1;this.resize();this.bindInputs();
   }
   get driver(){return this.cabinet.driver}
+  preparePrograms(scene=this.scene,root=scene){
+    return queuePrograms(this.renderer,scene,this.camera,this.optics?.linearTarget??null,root);
+  }
+  async prepareOpening(active,progress){
+    if(!canPrepare(this.renderer))return;
+    const jobs=this.preparePrograms();
+    await finishPrograms(jobs,()=>active()&&!this.renderer.getContext().isContextLost(),progress);
+  }
   stationNav(stop){
     if(!stop)return null;
     if(!this.stopNav.has(stop)){
@@ -117,11 +126,19 @@ export class World{
     this.setIncoming(null);
     this.incoming=far;this.returning=null;
   }
-  waitAt(run){
-    if(!run.platformOnly)throw new Error('A transfer needs an empty platform.');
-    this.setIncoming(null);this.follow(run,true);
+  stagePlatform(walk){
+    if(!walk?.target?.run||walk.back||walk.step<.8||!canPrepare(this.renderer))return;
+    const {run}=walk.target;
+    if(run.frame===this.run.frame)return;
+    const rail=walk.stagedRail??=new RailScene(new T.Group(),run.path,run.frame,this.quality);
+    const piece=rail.stageNext(run.d);
+    if(piece)this.preparePrograms(this.scene,piece);
   }
-  follow(run,empty=false){
+  waitAt(run,staged=null){
+    if(!run.platformOnly)throw new Error('A transfer needs an empty platform.');
+    this.setIncoming(null);this.follow(run,true,staged);
+  }
+  follow(run,empty=false,staged=null){
     this.setReturning(null);
     if(!this.incoming&&!empty)throw new Error('No train is at this platform.');
     const {scene,data,quality,network}=this;
@@ -140,7 +157,11 @@ export class World{
       const {path,frame}=run;
       const reuseGround=this.city.takeGround?.(this.camera.position);
       this.bridge.dispose();this.rail.dispose();this.city.dispose();
-      this.rail=new RailScene(scene,path,frame,quality);
+      if(staged&&staged.frame===frame&&staged.quality===quality){
+        staged.attach(scene);this.rail=staged;
+      }else{
+        staged?.dispose();this.rail=new RailScene(scene,path,frame,quality);
+      }
       this.bridge=createBridgeTraffic({scene,path,frame,quality});
       try{this.city=createCity({scene,data,path,frame,project,unproject,reuseGround})}
       catch(error){reuseGround?.dispose();throw error}
@@ -407,6 +428,7 @@ export class World{
       const open=this.passage.option.access==='surface';
       if(this.optics&&!this.ungraded)this.optics.draw(hall.scene,camera,open?0:1,0,null,this.lens);
       else renderer.render(hall.scene,camera);
+      this.stagePlatform(this.passage);
     }
     // Train sound leaks into the passage from the platform ends. No
     // motor, bell or powered door is attached to the listener.
@@ -500,7 +522,9 @@ export class World{
       d:reserved.d,active:!!(a.cross||a.target),
       landing:!platform&&run.docked&&run.commandOpen&&(a.cross||a.target?.alight)?reserved.landing:null}:null;
     this.platformPeople.update({time,view:mode,eye,night,weather,reduced:this.reduced,playerDoor,door:active.door,station:near?stop:null,
-      navigation:near?this.stationNav(stop):null,consist,trainD:active.d,trainState:incoming?
+      navigation:near?this.stationNav(stop):null,consist,trainD:active.d,
+      approach:platform&&a.target?.platformWalk?{side:a.side,d:a.d,x:a.x,path:a.target.path}:null,
+      trainState:incoming?
         {commandOpen:active.phase==='boarding',speed:active.speed,dwell:active.remainingDwell}:run});
     const nearby=this.opposing.update(fleet,eye,night,mode,camera,{eyeD:pose.eyeD,time,speed:platform?0:run.speed,
       source,excludedIds:[run.vehicle.id,incoming?.info.vehicle.id,returning?.info.vehicle.id].filter(Boolean)});

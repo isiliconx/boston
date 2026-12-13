@@ -137,6 +137,9 @@ export class Experience{
     if(!stats.visible||stats.remaining===0||stats.tiles>=26)break;
     if(n%12===10){await new Promise(resolve=>setTimeout(resolve,0));if(serial!==this.generation)return}
    }
+   await world.prepareOpening(()=>serial===this.generation,(n,total)=>
+    setText('loadingDetail','Preparing lighting · '+n+' of '+total));
+   if(serial!==this.generation)return;
    world.render(env);
    setText('loadingDetail','Opening '+(world.view==='cab'?'the cab':world.view==='passenger'?'the carriage':'the scene'));
    await nextPaint();if(serial!==this.generation)return;

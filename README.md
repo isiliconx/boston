@@ -6,7 +6,7 @@
 
 You have one stop to decide. At Park Street you can stay on Red, step across the center island for Alewife, or climb the stairs and try to catch a B to Boston College. The trains keep moving while you make up your mind.
 
-**Interchanges 6 · development preview** &nbsp; / &nbsp; [Station connections](docs/interchanges.md) · [Controls](GUIDE.md#controls) · [Run the source](#build-it-locally)
+**Interchanges 6.1 · development preview** &nbsp; / &nbsp; [Station connections](docs/interchanges.md) · [Controls](GUIDE.md#controls) · [Run the source](#build-it-locally)
 
 The public link and main-branch downloads above still open Platform Life 5. Use this source or its matching offline build to try the preview.
 
