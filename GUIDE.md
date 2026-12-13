@@ -1,8 +1,10 @@
 # Headway · Boston
 
-**Rush Hour 7 · development preview**
+**Rush Hour 7.1 · development preview**
 
 To explore without waiting for a particular train, search for a station and choose **Explore on foot**. Pick a direction. A local, simulated train opens its doors there and you start stepping off. All 124 locations have platform starts. **T** or the on-screen station control shows your options. Where there are both connections and walks, choose **Explore exits**. If only walks are available, choose an exit directly.
+
+**Try Scenic rides → Ride Porter’s escalator.** You step off the train, walk to the long run and ride up. Look around as another rider passes in the opposite direction. At the gates choose **Ride down** or **Take stairs**. While on the belt, **T** or **Esc** queues a turn at the next landing, and **E** or **Space** queues a pause there. Press again to cancel. You cannot stop or reverse the moving staircase. [Porter notes](docs/hall-horizon.md)
 
 **Try Park Street → Exit 1.** The approach to Boston Common goes up 26 steps from the center island. Use **WASD** or the thumbstick to move yourself, or let the guide handle the stairs. At a gate choose **To platform**. A visit returns to the same boarding area, not to the train you left. Trains continue to run. Visiting a gate does not pay a fare or put you on an outdoor street. [Walk coverage and station interiors](docs/visit-halls.md)
 

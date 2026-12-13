@@ -89,7 +89,7 @@ export class Experience{
   const stop=vehicle.status==='STOPPED_AT'||custom.stationStart;
   const stationPoster=stop&&({
    'Park Street':'Park','Kendall/MIT':'Kendall','Assembly':'Assembly','Boylston':'Boylston',
-   'Riverside':'Riverside','Charles/MGH':'Esplanade','Mission Park':'Huntington'
+   'Riverside':'Riverside','Porter':'Porter','Charles/MGH':'Esplanade','Mission Park':'Huntington'
   })[closest.name];
   const line=routeName(path.route),scene=custom.poster||(stationPoster==='Park'&&path.route!=='Red'?null:stationPoster);
   const image=previews[scene]||previews[lineOf(path.route)];
@@ -98,7 +98,7 @@ export class Experience{
   setText('loadingLine',line+'  /  '+(custom.stationStart?'On foot':mode==='ride'?'Passenger':'Operator'));
   setText('loadingText',custom.stationStart?closest.name:'To '+path.headsign);
   setText('loadingStation',custom.stationStart?'Platform for '+path.headsign:(stop?'At ':'Near ')+closest.name);
-  setText('loadingTip',custom.stationStart?'You’ll step off through the open doors. Use the station menu to see where you can go.':'The first ride on this device may take a minute while the lights and reflections load.');
+  setText('loadingTip',custom.guidedExit==='escalator'?'You’ll step off and walk to the escalator. Ride up, then take the stairs or ride back down.':custom.stationStart?'You’ll step off through the open doors. Use the station menu to see where you can go.':'The first ride on this device may take a minute while the lights and reflections load.');
   setText('loadingDetail',custom.stationStart?'Preparing the platform':'Preparing '+vehicleTag(vehicle));
   show('loading');show('guide',false);show('toast',false);show('ride');show('hud');show('unhide',false);show('home',false);
   this.audio=createAudio();this.audio.volume(this.settings.volume);
@@ -135,7 +135,9 @@ export class Experience{
    world.setView(custom.view||(mode==='drive'?'cab':'passenger'));
    if(custom.cam)Object.assign(world,custom.cam);
    if(custom.desk&&!run.automatic&&world.view==='cab')world.driver.focus=true;
-   this.journey=new Journey(this);this.journey.startOnFoot=Boolean(custom.stationStart&&vehicle.manual);this.bindCab();
+   this.journey=new Journey(this);this.journey.startOnFoot=Boolean(custom.stationStart&&vehicle.manual);
+   if(this.journey.startOnFoot)this.journey.guidedExit=custom.guidedExit;
+   this.bindCab();
    canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault();
     if(this.generation===serial)this.fail(new Error('Your browser reset the 3D scene. Try Performance quality or close other graphics-heavy tabs.'));

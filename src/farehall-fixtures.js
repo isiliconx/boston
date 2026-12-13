@@ -1,3 +1,4 @@
+import {bankPlan,boothWindow} from './fare-banks.js';
 import {platformDisplayRows,paintPlatformDisplay} from './platform-signs.js';
 const bone='#e8e8da',ink='#151a19';
 const hue=route=>route==='Orange'?'#cf6118':route==='Blue'?'#1761a0':
@@ -104,9 +105,9 @@ export function wayfinding(k,profile,o){
  return {back,exit,blade,update};
 }
 
-export function addFareControl(k,p){
+export function addFareControl(k,p,o){
  const {box,plate,tube,decal,dot,m,tilt}=k;
- const {room,top,gate,wide,exitOnly,paid}=p;
+ const {room,top,gate,exitOnly,paid}=p;
  if(!paid)return;
  const indic=decal('exit-sensor',224,160,({ctx,w,h,label,fill})=>{
   fill('#1d2628',0,0,w,h);fill('#394349',7,7,w-14,h-14);
@@ -130,9 +131,8 @@ export function addFareControl(k,p){
    if(on||Math.abs(Math.hypot(i,j)-5)<.33)circle(ctx,w/2+i*14,h/2+j*14,4.3,'#53f7c4');
   }
  });
- const stations=wide?9:7;
- const locations=Array.from({length:stations+1},(_,i)=>(i-stations/2)*1.018+(i<stations*.5?-.102:.102));
- const area=locations.at(-1)+.16,s=gate+.835;
+ const bank=bankPlan(p,o),{locations}=bank,s=gate+.835;
+ boothWindow(k,p,bank);
  // Exit side: oval optical sensor, sloping stainless brow, anti-scuff kick,
  // black service seam, screw caps and green status icon. The payment readers
  // live on the far (unpaid) end. An exit-only bank has none.
@@ -188,8 +188,14 @@ export function addFareControl(k,p){
  }
  // The opening cannot be bypassed by sidestepping around the end gates.
  for(const d of [-1,1]){
+  const area=d*(d<0?locations[0]:locations.at(-1))+.16;
   const x=d*(room+area)*.5,len=room-area;
   box(x,top+.758,s,len,1.341,.033,m.chromeGlass);
+  for(let j=1,n=Math.ceil(len/1.17);j<n;j++){
+   const post=d*(area+len*j/n);
+   box(post,top+.722,s,.053,1.444,.082,m.metal);
+   box(post,top+.044,s,.133,.083,.181,m.dull);
+  }
   for(const h of [.13,1.391])box(x,top+h,s,len,.042,.077,m.metal);
   for(const a of [area,room-.18])box(d*a,top+.743,s,.055,1.487,.079,m.silver);
  }

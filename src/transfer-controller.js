@@ -7,6 +7,7 @@ import {createInterchangeHall} from './interchange-hall.js';
 import {availableVisits,visitApproach} from './visit-approach.js';
 import {createStationVisit} from './station-farehall.js';
 import {exploreMotion} from './visit-profile.js';
+import {hasPorterFlight} from './porter-flight.js';
 import {pathToDoor} from './walking.js';
 import {routeAcross,farSide} from './island-journey.js';
 import {scheduledPlatformCalls} from './transit.js';
@@ -76,7 +77,12 @@ export class TransferController{
  watch(option){
   this.goal=option;this.cache=null;this.nextCheck=-Infinity;
  }
- start(idx){
+ startEscalator(){
+  const options=this.options(),idx=options.findIndex(o=>o.kind==='visit'&&hasPorterFlight(o));
+  if(idx<0||this.active||this.j.a.cross)return;
+  this.list=options;this.start(idx,true);
+ }
+ start(idx,escalator=false){
   const option=this.list?.[idx],j=this.j,{g,w,a}=j;
   this.ui.close();this.list=null;
   if(!option||!a.outside||a.cross||this.active||!this.options().includes(option))return;
@@ -103,6 +109,7 @@ export class TransferController{
   const hall=deck?null:buildHall({from,option,quality:w.quality,reduced:w.reduced,data:w.data,skySource:w.atmo?.sky,
    readPlatform:()=>j.current});
   this.walk={option,from,approach,target,hall,deck,visit,step:0,x:0,stage:'approach',
+   escalator:Boolean(escalator&&visit&&hall?.profile.shaft),shaftClock:0,
    auto:true,back:false,turning:false,origin:visit?{d:a.d,x:a.x,y:a.y,side:a.side}:null};
   j.clear();a.cancel();
   this.headTo(approach.path,deck);
@@ -120,8 +127,16 @@ export class TransferController{
   const s=this.walk,{a,w}=this.j;
   if(!s)return;
   this.j.clear();a.cancel();
+  if(s.flight){
+   s.flight.stopAtExit=!s.flight.stopAtExit;s.flight.turnAtExit=false;
+   this.j.g.dirty=true;
+   return;
+  }
   if(s.auto){s.auto=false;return}
-  if(s.visit&&s.atGate){this.reverse();return}
+  if(s.visit&&s.atGate){
+   if(s.hall.profile.shaft)s.escalator=!s.escalator;
+   this.reverse();return;
+  }
   if(s.stage==='approach'){
    const current=s.visit&&!s.rejoining?visitApproach(s.option,a,{stop:this.from().stop}):null;
    if(s.visit&&!s.rejoining&&!current){toast('Step away from the obstruction first.');return}
@@ -140,11 +155,16 @@ export class TransferController{
   if(!s)return;
   if(s.stage==='approach'){this.finish(false);return}
   this.j.clear();a.cancel();
+  if(s.flight){
+   s.flight.turnAtExit=!s.flight.turnAtExit;s.flight.stopAtExit=false;
+   g.dirty=true;
+   return;
+  }
   s.atGate=false;s.back=!s.back;s.turning=s.auto=true;g.dirty=true;
  }
  action(name,button){
   if(name==='transfers')this.choose();
-  else if(name==='transferSelect')this.start(Number(button?.dataset.transfer));
+  else if(name==='transferSelect')this.start(Number(button?.dataset.transfer),button?.dataset.via==='escalator');
   else if(name==='transferCancel')this.reverse();
   else if(name==='transferAuto')this.toggle();
   else return this.active&&['walk','seat','through','skipWait','crossIsland','lookTrain'].includes(name);
@@ -196,7 +216,10 @@ export class TransferController{
   if(s.turning&&!manual){
    const delta=wrap((s.back?Math.PI:0)-w.pan);
    if(Math.abs(delta)<.027)s.turning=false;
-   else {w.pan=wrap(w.pan+Math.sign(delta)*Math.min(Math.abs(delta),dt*3.6));a.speed=0;return}
+   else {
+    if(s.hall?.profile?.shaft)s.shaftClock+=dt;
+    w.pan=wrap(w.pan+Math.sign(delta)*Math.min(Math.abs(delta),dt*3.6));a.speed=0;return;
+   }
   }
   const r=(s.visit?exploreMotion:passageMotion)(s,{dt,...input,pan:w.pan,brisk});
   if(r.first)toast(s.hall.profile.paid?'Fare gates · Turn back to stay inside.':'Station exit · Turn back for the platform.',3100);
@@ -299,7 +322,7 @@ export class TransferController{
   const aim=path?.[0]??to;
   const bearing=wrap(Math.atan2(aim.x-a.x,aim.d-a.d)+w.pan);
   this.ui.passage({option:s.option,stage:s.stage,returning:s.back||s.rejoining,rejoining:s.rejoining,auto:s.auto,bearing,length,distance,progress:distance/length,
-   atGate:s.atGate,atLobby:s.visit&&s.stage==='passage'&&s.step>=s.hall.length-s.hall.profile.depth});
+   flight:s.flight,escalator:s.escalator,shaft:s.hall?.profile?.shaft,atGate:s.atGate,atLobby:s.visit&&s.stage==='passage'&&s.step>=s.hall.length-s.hall.profile.depth});
   const info=s.back||s.visit?this.j.current:s.target.wait.output;
   const live=this.j.live;
   setText('nextCaption',s.visit?'On your platform':s.back?'Returning to':info?.canBoard?'Boarding now':'Next on platform');

@@ -5,6 +5,7 @@ import {existsSync,mkdirSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
 import {tours} from '../src/tours.js';
+const via=process.argv.includes('--escalator');
 const mobile=process.argv.includes('--touch'),quality=process.env.QUALITY||'low';
 const station=process.env.STOP||'Park Street',origin=process.env.PATH_ID||'Red-3-0';
 const preset=station==='Park Street'&&origin==='Red-3-0'?tours.find(x=>x.poster==='Park'):null;
@@ -33,13 +34,13 @@ try{
    const j=g.journey,w=g.world,a=j.a;
    for(let i=0;i<Math.ceil(seconds*10);i++){
     j.advance(Math.min(.1,seconds-i*.1));
-    if(stopAt==='gate'&&j.transfers.walk?.atGate||stopAt==='passage'&&w.passage||stopAt==='arrive'&&!j.transfers.active||
+    if(stopAt==='ride'&&j.transfers.walk?.flight?.stage==='ride'||stopAt==='gate'&&j.transfers.walk?.atGate||stopAt==='passage'&&w.passage||stopAt==='arrive'&&!j.transfers.active||
      stopAt==='ready'&&a.canCross||stopAt==='board'&&!a.outside)break;
    }
    if(paint)w.render(g.params());
    g.audioTick();g.updateHUD();
    const t=j.transfers.walk;
-   return {location:a.location,stage:t?.stage,step:t?.step,length:t?.hall?.length,x:t?.x,atGate:t?.atGate,back:t?.back,access:t?.option.access,auto:t?.auto,elapsed:+j.elapsed.toFixed(1),
+   return {flight:t?.flight,shaftClock:t?.shaftClock,location:a.location,stage:t?.stage,step:t?.step,length:t?.hall?.length,x:t?.x,atGate:t?.atGate,back:t?.back,access:t?.option.access,auto:t?.auto,elapsed:+j.elapsed.toFixed(1),
     platform:a.station?.id,route:g.run.path.route,title:t?.option.title,side:a.side,island:!!j.island,far:j.island?.selected,car:a.car,open:a.canCross,
     source:j.current?.mode,departed:j.gone,live:j.live,phase:j.current?.phase,eta:j.current?.eta,
     vehicle:g.run.vehicle.id,incoming:j.current?.vehicle?.id,shown:w.incoming?.train?.cars?.length,
@@ -65,7 +66,7 @@ try{
   await click('[data-station-list=walk]');
   assert.equal(await page.locator('#transferChoices').isVisible(),false);
  }
- const row=page.locator('#visitChoices button').nth(Number(process.env.VISIT||0));
+ const row=via?page.locator('#visitChoices [data-via=escalator]'):page.locator('#visitChoices button:not([data-via])').nth(Number(process.env.VISIT||0));
  assert.equal(await row.isVisible(),true);
  await shot('02-exits',false);
  assert.ok(await page.evaluate(()=>{
@@ -73,12 +74,31 @@ try{
   return b.scrollWidth<=b.clientWidth+1;
  }));
  await row.scrollIntoViewIfNeeded();
- await click('#visitChoices button:nth-of-type('+(Number(process.env.VISIT||0)+1)+')');
+ if(mobile)await row.tap();else await row.click();
  assert.equal((await go(188,false,'passage')).stage,'passage','No station scene');
  await go(3.21);
  const first=await shot('03-transition');
  assert.ok(first.step>2);
- if(mobile){
+ if(via){
+  assert.equal((await go(42,false,'ride')).flight?.stage,'ride');
+  const up=await go(43);
+  assert.equal(up.flight?.lane,0);
+  assert.ok(up.flight.elapsed>=42.99&&up.flight.elapsed<43.11);
+  await shot('03-up');
+  // A momentary tap queues the reversal for a landing. Cancel it and
+  // verify that the underlying tread and its passenger both keep moving.
+  await click('[data-do=transferCancel]');
+  const turn=await go(1.74);
+  assert.equal(turn.flight?.turnAtExit,true);
+  assert.ok(turn.step>up.step&&!turn.back);
+  await click('[data-do=transferCancel]');
+  await click('[data-do=transferAuto]');
+  const stop=await go(1.74);
+  assert.equal(stop.flight?.stopAtExit,true);
+  assert.ok(stop.step>turn.step);
+  await click('[data-do=transferAuto]');
+  assert.equal((await go(.1)).flight?.stopAtExit,false);
+ }else if(mobile){
   await click('[data-do=transferAuto]');
   assert.equal((await go(.15)).auto,false);
   await click('[data-do=transferAuto]');
@@ -115,6 +135,13 @@ try{
  }else await click('[data-do=transferCancel]');
  const retreat=await go(1.2);assert.ok(retreat.back&&retreat.auto,JSON.stringify(retreat));
  await shot('07-return');
+ if(via){
+  const down=await go(78,false,'ride');
+  assert.equal(down.flight?.lane,2);
+  await go(43);
+  const middle=await shot('07-down');
+  assert.ok(middle.back&&middle.step<down.step);
+ }
  const outcome=await go(202,false,'arrive');
  assert.equal(outcome.location,'platform');
  assert.equal(outcome.stage,undefined);

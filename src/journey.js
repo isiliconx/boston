@@ -207,7 +207,13 @@ export class Journey{
   this.turnAt=null;g.renderStatic();
   // Entering from the map, finish with the train and platform in the same
   // frame, not facing a blank wall. Dragging always takes immediate priority.
-  if(this.startedAt===this.atStation.id&&!g.settings.reduced){
+  // A scenic exit is the same guided walk as the platform menu. Never
+  // force an alighting or retrigger the walk after returning to the train.
+  const startingHere=this.startedAt===this.atStation.id;
+  const guided=this.guidedExit;this.guidedExit=null;
+  if(startingHere&&guided==='escalator'&&!$('modal').open){
+   this.transfers.startEscalator();
+  }else if(startingHere&&!g.settings.reduced){
    this.turnAt={origin:w.pan,last:w.pan,tilt:w.tilt,elapsed:0,angle:a.side*.82};
   }
   this.startedAt=null;

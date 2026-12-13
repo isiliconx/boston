@@ -5,6 +5,8 @@
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const smooth=t=>(t=clamp(t,0,1),t*t*(3-2*t));
 import {stationCraft} from './farehall-craft.js';
+import {hallSection} from './hall-families.js';
+import {porterFlight,boardFlight,carryFlight,hasPorterFlight} from './porter-flight.js';
 const styleNames={
  brntn:'braintree',sull:'sullivan',welln:'wellington',river:'riverside',
  pktrm:'park',boyls:'historic',armnl:'historic',coecl:'historic',hymnl:'historic',symcl:'historic',
@@ -20,12 +22,15 @@ export function visitProfile(option){
  const id=option.stationId.slice(6),paid=option.access==='fare',glx=['mdftf','balsq','mgngl','gilmn','lech','unsqu'].includes(id);
  const craft=paid&&stationCraft(id);
  const style=paid?(styleNames[id]??craft?.id??'local'):glx?'viaduct':'path';
- const glass=!!craft?.glass||['civic','glass','viaduct','wellington','riverside'].includes(style);
+ const section=hallSection(id,paid)?.spec;
+ const glass=section?.glass??(!!craft?.glass||['civic','glass','viaduct','wellington','riverside'].includes(style));
  const old=['park','historic','kendall','junction'].includes(style);
- const deep=option.ascend+option.descend>65,wide=deep||!!craft?.wide||['harvard','civic','truss','junction'].includes(style);
- const half=style==='path'?1.56:deep?2.1:wide?2.03:old?1.64:1.83;
- const room=paid?(wide?6.26:old?4.92:5.35):glx?4.24:3.75;
- const rise=.171,run=.302,pieces=[];
+ const deep=option.ascend+option.descend>65;
+ const wide=section?.room?section.room>=5.58:deep||!!craft?.wide||['harvard','civic','truss','junction'].includes(style);
+ const porter=hasPorterFlight(option);
+ const half=porter?1.153:style==='path'?1.56:deep?2.1:wide?2.03:old?1.64:1.83;
+ const room=section?.room??(paid?(wide?6.26:old?4.92:5.35):glx?4.24:3.75);
+ const rise=.171,run=porter ? .292 : .302,pieces=[];
  let y=0,s=0,metric=0,stairs=0;
  const add=(length,risers=0,edge=null)=>{
   // GTFS's maximum slope is a bound, not an average. On a published
@@ -44,7 +49,7 @@ export function visitProfile(option){
    const n=Math.abs(e.stairCount),count=Math.ceil(n/16);
    for(let k=0;k<count;k++){
     const steps=Math.round(n*(k+1)/count)-Math.round(n*k/count);
-    if(k)add(deep?1.64:1.82);
+    if(k)add(porter&&e.id==='portr-041'?.655:deep?1.64:1.82);
     add(steps*run,steps*Math.sign(e.stairCount),e);
    }
   }else{
@@ -70,14 +75,19 @@ export function visitProfile(option){
  // The gallery widens only after clearing the last jamb. A full width
  // barrier remains between the walking eye and anything outside fare control.
  const lateral=d=>half-.54+(room-half-.40)*smooth((at(d)-hall-.37)/2.40);
- return {pieces,style,id,paid,glass,wide,deep,old,glx,end,hall,gate,rear,depth,half,room,rise,run,
+ const shaft=porterFlight(option,pieces);
+ return {pieces,shaft,style,id,paid,glass,wide,deep,old,glx,end,hall,gate,rear,depth,half,room,rise,run,
    stairs,top:y,length,at,eye,floor,lateral,pieceAt,surface:!paid||style==='riverside',ceiling:old?3.08:deep?3.85:3.34,
    sign:option.title,exitOnly:option.threshold.mode==='exit-only',
-   roomHeight:craft?.height??(style==='civic'?6.62:style==='wellington'?3.66:style==='braintree'?4.22:glass?5.04:style==='truss'?5.8:wide?3.92:3.28)};
+   roomHeight:section?.height??craft?.height??(style==='civic'?6.62:style==='wellington'?3.66:style==='braintree'?4.22:glass?5.04:style==='truss'?5.8:wide?3.92:3.28)};
 }
 
 export function exploreMotion(state,{dt,forward=0,right=0,pan=0,brisk=false}){
  const {profile:profile,length}=state.hall;
+ if(profile.shaft){
+  state.shaftClock=(state.shaftClock||0)+dt;
+  if(state.flight)return carryFlight(state,dt);
+ }
  const manual=Math.hypot(forward,right)>.06;
  if(manual){state.turning=false;state.auto=false}
  const before=state.step,x=state.x;
@@ -95,6 +105,10 @@ export function exploreMotion(state,{dt,forward=0,right=0,pan=0,brisk=false}){
  if(next<before&&Math.abs(localX)>profile.lateral(next)&&Math.abs(localX)>=Math.abs(x)-1e-6)next=before;
  if(next>=length-.001&&dz>0)next=length;
  if(next<=.0001&&dz<0)next=0;
+ if(profile.shaft&&state.escalator){
+  const boarding=boardFlight(state,before,next);
+  if(boarding)return boarding;
+ }
  const w=profile.lateral(next);
  state.x=clamp(localX,-w,w);state.step=next;
  const reached=next>=length-.001;

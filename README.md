@@ -4,7 +4,7 @@
 
 # Headway · Boston
 
-### Rush Hour 7 · development preview
+### Rush Hour 7.1 · development preview
 
 Search the map for **Park Street** and choose **Explore on foot**. Step onto the Red Line’s center island. You can go upstairs to the gates, catch the Green Line, or turn around for Alewife. Take too long and the train will leave without you.
 
@@ -12,6 +12,7 @@ Search the map for **Park Street** and choose **Explore on foot**. Step onto the
 
 | Where to go | What to try |
 | :--- | :--- |
+| **Porter** | Choose **Scenic rides → Ride Porter’s escalator**. Look up for a locomotive across the blue ceiling panels and down for a bronze glove. Ride back or walk the 117 stairs. [Inside Porter](docs/hall-horizon.md) · [Fare hall studies](docs/visit-halls.md#the-next-34-stations) |
 | **Park Street** | Press **T → Explore exits → Exit 1** from the Red center island. Walk the 26 steps toward Boston Common, listen for the train fading behind you and turn back at the gates. [348 walks in 80 stations](docs/visit-halls.md) |
 | **Kendall/MIT** | Compare a weekday evening peak train with a late train. Check the source beside the load bars. A live position need not mean a live crowd reading. [How demand changes the people on board](docs/crowding.md) |
 | **Riverside** | Watch a D train leave over Grove Street, then look back at the station lot. Out the window, wooded stretches in Newton now follow a [canopy map](docs/woodland.md). |

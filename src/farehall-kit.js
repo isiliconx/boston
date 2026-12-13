@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {createHallMaterials} from './interchange-hall-materials.js';
+import {visitPavement} from './hall-pavement.js';
 
 export const V=(x=0,y=0,s=0)=>new T.Vector3(x,y,-s);
 const up=V(0,1);
@@ -9,8 +10,9 @@ const tilt=(a,b,c)=>new T.Quaternion().setFromEuler(new T.Euler(a,b,c,'YXZ'));
 // Local coordinates in metres: +s points from the platform towards the exit.
 // Large surfaces have metre UVs and baked occlusion. Repeated hardware of
 // each kind shares a single draw call, irrespective of the number of stairs.
-export function fareKit(scene,quality){
- const props=createHallMaterials(quality,{surface:true,visit:true});
+export function fareKit(scene,quality,profile,option){
+ const pavement=profile?.paid?visitPavement(profile.id,option):null;
+ const props=createHallMaterials(quality,{surface:true,visit:true,pavement});
  const {mat:m,materials,textures,standard,basic,environment}=props;
  const chip=(c,params)=>standard({color:c,roughness:.63,...params});
  const tile=(base,color)=>{
@@ -32,7 +34,20 @@ export function fareKit(scene,quality){
    sidelight:basic({color:new T.Color(.66,.79,.84),side:T.DoubleSide}),
    fire:basic({color:new T.Color(.13,1.46,.57)})
  });
- scene.environment=environment;scene.environmentIntensity=.43;
+ if(profile?.shaft){
+  const brushed=tile(m.cladding,0xffffff);
+  // Satin finish, a cooler reflected room and a strip of indirect ceiling
+  // light. This belongs to the long runs, not the folding rubber belts.
+  brushed.emissive.set(0x343536);
+  brushed.metalness=.38;brushed.roughness=.28;
+  const lid=tile(m.cladding,0xf9fcff);
+  lid.emissive.set(0x6e7076);lid.metalness=.39;
+  const skirt=tile(brushed,0xfafcff);
+  Object.assign(m,{brushed,skirt,lid,cast:chip(0x917055,{metalness:.69,roughness:.32,emissive:0x291505}),
+   patina:chip(0xcd9961,{metalness:.57,roughness:.28}),
+   enamel:chip(0xdedad1,{roughness:.41,emissive:0x393832})});
+ }
+ scene.environment=environment;scene.environmentIntensity=profile?.shaft ? .83 : .43;
  const geo=new Set(),sheets=new Map(),batches=new Map(),signs=new Map();
  function remember(g){
   geo.add(g);

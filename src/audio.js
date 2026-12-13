@@ -2,6 +2,7 @@ import {loadAsset,readSlice} from './packs.js';
 import {foley, voices} from './audio-assets.js';
 import {listenerSpace,createStepPlan,acousticAperture} from './audio-spatial.js';
 import {wiperEnvelope} from './audio-wipers.js';
+import {createPorterSound} from './porter-sound.js';
 import {authoredPA,jointBeat,phraseGap,speakerCharacter} from './audio-character.js';
 import {murmurField,createMurmurPlan} from './car-murmur.js';
 
@@ -180,6 +181,7 @@ export function createAudio({context=null,destination=null}={}){
   let murmurBuffer=null,murmurPending=null,murmurRetryAt=0,murmurScene=null;
   const murmurs=new Set();
   let lastWiperPhase,lastWiperClock,lastWindshieldTrain,nextDrop=0;
+  let porterSound=null;
   const offline=typeof context?.startRendering==='function';
   const usable=()=>graph && (c.state==='running'||offline&&c.state==='suspended') && !disposed;
   function decode(key,base64,cache=decoded,cacheCount=9){
@@ -845,6 +847,9 @@ export function createAudio({context=null,destination=null}={}){
       updatePassing(s,t,st.nearby);
       updateRoomBed(space,aperture,real);
       updateMurmur(st,real);
+      const shaft=st.passage&&st.porter?.family==='porter'?st.porter:null;
+      if(shaft&&!muted&&!porterSound)porterSound=createPorterSound(c,graph.room);
+      porterSound?.update(shaft,{muted,duck:voiceDuckUntil>real});
     }
     if(!muted){
       const stepInfo=planStep(st,dt);
@@ -930,6 +935,7 @@ export function createAudio({context=null,destination=null}={}){
   function dispose(){
     if(disposed)return;
     disposed=true;cancelVoice();decoded.clear();effects.clear();
+    porterSound?.dispose();porterSound=null;
     for(const source of murmurs){try{source.stop()}catch{}}
     murmurs.clear();murmurBuffer=null;
     if(c&&c.state!=='closed')stopHorn(c.currentTime);

@@ -9,6 +9,10 @@ import {glassPortal,lowEGlass} from './farehall-portal.js';
 import {gateSheen} from './farehall-sheen.js';
 import {wayfinding,addFareControl,machines} from './farehall-fixtures.js';
 import {visitProfile} from './visit-profile.js';
+import {flightPose} from './porter-flight.js';
+import {porterMachinery} from './porter-machinery.js';
+import {porterCrowd} from './porter-riders.js';
+import {applySectionPalette,hallSection} from './hall-families.js';
 import {lobbyCommuters} from './farehall-people.js';
 import {createPedestrian} from './people-rig.js';
 
@@ -66,26 +70,38 @@ function stairwell(k,p,c){
  const first=[{s0:-3.4,s1:0,y0:0,y1:0,risers:0},...p.pieces.slice(0,-1)];
  for(const part of first){
   const {s0:a,s1:b,y0:y,y1:z,risers}=part,L=b-a;
+  const sh=p.shaft,wing=sh&&a>=sh.begin&&b<=sh.finish,shaft=wing&&a>=sh.s0&&b<=sh.s1;
+  const left=shaft?sh.curb:wing?sh.wall:-w;
   if(risers){
    const sign=Math.sign(risers),step=p.rise*sign;
    for(let i=0;i<Math.abs(risers);i++){
     const v=y+i*step,s=a+p.run*i;
-    across(m.sand,s,-w,w,v,v+step,sign>0?[.48,.48,.77,.77]:[.77,.77,.48,.48]);
-    horizontal(m.step,s,s+p.run,-w,w,v+step,v+step,[.95,.95,.74,.74]);
+    across(shaft?m.soot:m.sand,s,left,w,v,v+step,sign>0?[.48,.48,.77,.77]:[.77,.77,.48,.48]);
+    horizontal(shaft?m.soot:m.step,s,s+p.run,left,w,v+step,v+step,[.95,.95,.74,.74]);
     const lip=s+(sign>0?.035:p.run-.035);
-    box(0,v+step+.004,lip-.006,2*w,.009,.072,m.nosing);
-    for(const d of [-1,1])box(0,v+step+.010,lip+d*.018,2*w-.087,.005,.011,m.runner);
-    if(i===0||i===Math.abs(risers)-1)
+    box((w+left)*.5,v+step+.004,lip-.006,w-left,.009,.072,shaft?m.yellow:m.nosing);
+    for(const d of [-1,1])box((w+left)*.5,v+step+.010,lip+d*.018,w-left-.087,.005,.011,shaft?m.yellow:m.runner);
+    if(!shaft&&(i===0||i===Math.abs(risers)-1))
      box(0,v+step+.012,lip+sign*.07,2*w-.059,.004,.067,m.yellow);
    }
   }else if(y!==z)horizontal(m.step,a,b,-w,w,y,z,[.82,.82,.95,.95]);
   else paving(k,c.floor,a,b,y,w,old);
-  if(!surface)horizontal(m.ceiling,a,b,-w,w,y+h,z+h,[.83,.83,.91,.91]);
+  if(!risers&&wing){
+   horizontal(shaft?m.soot:c.floor,a,b,sh.curb,-w,y,z);
+   // The return tread is underneath the comb, not coplanar with a piece
+   // of the tiled landing (z-fighting is especially visible when moving).
+   if(!shaft)horizontal(c.floor,a<sh.low?a:sh.high,b>sh.high?b:sh.low,left,sh.curb,y,z);
+  }
+  if(!surface&&!shaft)horizontal(m.ceiling,a,b,-w,w,y+h,z+h,[.83,.83,.91,.91]);
   if(glx)horizontal(m.cladding,a,b,-w,w,y+h,z+h);
   for(const d of sides){
-   const x=d*w,rail=d*(w-.18);
-   if(!surface)stripes(k,c,x,a,b,y,z,h);
-   else{
+   if(d<0&&wing&&!shaft)continue;
+   const x=d*w,rail=d*(w-.18),center=d<0&&shaft;
+   if(shaft&&d>0){
+    wall(m.paidFloor,x,a,b,y,z,-.189,1.161);
+    beam(x-.046,y+1.16,a,x-.046,z+1.16,b,.135,.043,m.dull);
+   }else if(!surface&&!center)stripes(k,c,x,a,b,y,z,h);
+   else if(surface){
     wall(m.step,x,a,b,y,z,-.49,.23);
     beam(x,y+.19,a,x,z+.19,b,.102,.102,m.dull);
     beam(x,y+1.32,a,x,z+1.32,b,.057,.053,c.rail);
@@ -96,10 +112,17 @@ function stairwell(k,p,c){
    }
    // One continuous stainless rail. Brackets terminate at the wall, not at
    // the user's eye; the path's lateral limits already reserve knuckle room.
-   tube(rail,y+.955,a,rail,z+.955,b,.024,c.rail);
-   tube(rail,y+.7,a,rail,z+.7,b,.019,m.dull);
+   tube(rail,y+.955,a,rail,z+.955,b,.024,shaft?m.enamel:c.rail);
+   if(center)tube(rail+.098,y+.955,a,rail+.098,z+.955,b,.026,m.enamel);
+   if(!shaft)tube(rail,y+.7,a,rail,z+.7,b,.019,m.dull);
    for(let j=0,n=Math.ceil(L/1.46);j<n;j++){
     const s=a+L*(j+.1)/n,v=y+(z-y)*(j+.1)/n;
+    if(center){
+     tube(rail+.049,v+.916,s,rail+.049,v-.071,s,.028,m.enamel);
+     tube(rail,v+.955,s,rail+.098,v+.955,s,.024,m.enamel);
+     tube(rail,v+.082,s,rail,v+.11,s,.054,m.dull);
+     continue;
+    }
     tube(rail,v+.947,s,rail,v+.54,s,.016,m.metal);
     tube(rail,v+.54,s,x,v+.54,s,.015,m.metal);
     tube(x,v+.54,s,x-d*.021,v+.54,s,.051,m.nosing);
@@ -114,7 +137,7 @@ function stairwell(k,p,c){
     tube(d*(w-.385),y+h-.185,a,d*(w-.385),z+h-.185,b,.034,m.cable);
    }
   }
-  if(covered){
+  if(covered&&!shaft){
    for(let j=0,n=Math.ceil(L/3.25);j<n;j++){
     const s=a+L*(j+.5)/n,v=y+(z-y)*(j+.5)/n;
     box(0,v+h-.094,s,2*w,.132,.144,c.beam);
@@ -133,14 +156,15 @@ function stairwell(k,p,c){
  const t=p.top,roof=Math.max(h,p.roomHeight);
  if(!surface){
   for(const d of sides){
-   const x=d*w,l=d<0?-p.room:w,r=d<0?-w:p.room;
+   const x=d<0&&p.shaft?p.shaft.wall:d*w,l=d<0?-p.room:w,r=d<0?x:p.room;
    across(c.wall,hall,l,r,t,t+roof);
    box(x,t+h/2,hall,.119,h,.164,m.silver);
    box((l+r)/2,t+.138,hall+.017,r-l,.276,.04,c.base);
    box((l+r)/2,t+1.64,hall+.017,r-l,.29,.04,c.accent);
   }
-  across(m.paint,hall,-w,w,t+2.69,t+roof);
-  box(0,t+2.676,hall,2*w,.058,.15,m.metal);
+  const left=p.shaft?.wall??-w;
+  across(m.paint,hall,left,w,t+2.69,t+roof);
+  box((w+left)*.5,t+2.676,hall,w-left,.058,.15,m.metal);
  }
 }
 
@@ -302,6 +326,8 @@ function outerEnd(k,p,c,o,signs){
   fill('#354049',8,112,w-16,37);label('PUSH FOR HELP',w*.5,132,18,'#edede4');
  });
  for(const d of sides){
+  // Copley's curved booth occupies the left equipment bay.
+  if(d<0&&p.id==='coecl')continue;
   const x=d*(w-.174),s=gate-1.803,face=x-d*.204,angle=-d*Math.PI/2;
   // A wall-mounted intercom, its metal backplate, microphone recess, conduit
   // and pilot lamp. Scenery only, set well outside the walking lane.
@@ -354,7 +380,8 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
  scene.name=o.station+' / '+o.title+' · '+(p.paid?'paid concourse':'station walk');
  scene.background=new T.Color(0x252826);
  scene.fog=new T.FogExp2(0x393735,p.surface?.0087:p.glass?.011:.017);
- const k=fareKit(scene,quality),c=craftPalette(p,palette(k.m,p,o),k.m);
+ const k=fareKit(scene,quality,p,o),c=applySectionPalette(p,craftPalette(p,palette(k.m,p,o),k.m),k.m);
+ if(k.m.paidFloor)c.floor=k.m.paidFloor;
  const {m,box,plate,tilt}=k;
  const {room:w,top:t,gate,paid,hall,rear}=p;
  gateSheen(k,p);
@@ -374,19 +401,22 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
   // Narrow drainage channels sit flush at the gate thresholds.
   for(const x of [-.035,.035])box(0,t+.0025,gate-.302+x,w*2,.004,.014,m.nosing);
  }
- lobbyRoof(k,p,c);
+ const section=hallSection(p.id,p.paid);
+ if(section)section.build(k,p,c,o);
+ else lobbyRoof(k,p,c);
  const signs=wayfinding(k,p,o);
- addFareControl(k,p);machines(k,p);
+ addFareControl(k,p,o);machines(k,p);
  const vaultRise={glazed:1.827,barrel:1.449,vault:.705}[stationCraft(p.id)?.roof];
  outerEnd(k,vaultRise?{...p,roomHeight:p.roomHeight-vaultRise}:p,c,o,signs);
  if(!paid||p.glass)backdropSkirt(k,p);
  if(!paid){
   if(p.glx)addExtensionApproach(k,p,o,signs);else addParkwayApproach(k,p,o);
  }
- const sky=new T.HemisphereLight(0xfaf7e8,0x9f8a74,1.55);
+ const skyGain=section?.spec.skyGain??1,lightGain=section?.spec.lightGain??1;
+ const sky=new T.HemisphereLight(section?.spec.sky??0xfaf7e8,0x9f8a74,1.55*skyGain);
  const sun=new T.DirectionalLight(0xffefda,.65);
  sun.position.set(-2,5,3);
- const light=new T.PointLight(p.glass?0xdff9ff:0xffebc9,19,9.1,1.76);
+ const light=new T.PointLight(section?.spec.light??(p.glass?0xdff9ff:0xffebc9),19*lightGain,9.1,1.76);
  light.position.set(.86,t+2.63,-gate+1.961);
  scene.add(sky,sun,light);
  if(quality!=='low'){
@@ -398,19 +428,34 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
  // second renderer. Only the sky mesh transform is local to this walk.
  const canopy=(!paid||p.glass)&&skySource?.clone(false);
  if(canopy)scene.add(canopy);
+ const machinery=porterMachinery(k,p);
  k.finish();
  const crowd=lobbyCommuters(k,p,quality,reduced,actorFactory);
+ const beltRiders=porterCrowd(k,p,quality,reduced,actorFactory);
  const day=new T.Color(0x9cc4e5),nightSky=new T.Color(0x0a1324);
  const lightDay=new T.Color(1.48,1.763,1.87),lightNight=new T.Color(.047,.072,.095);
  let disposed=false;
- function pose(progress=0,x=0){
+ function pose(progress=0,x=0,passage=null){
   const d=clamp(progress,0,1)*p.length,s=p.at(d),l=p.lateral(d);
+  if(p.shaft&&passage?.flight){
+   const f=flightPose(passage,s);
+   return {position:V(f.x,f.y,s),yawOffset:f.yaw,quaternion:new T.Quaternion().setFromEuler(new T.Euler(f.pitch,f.yaw,0,'YXZ'))};
+  }
   const slope=(p.floor(s+1.24)-p.floor(s-1.12))/2.36;
+  let pitch=Math.atan(slope)*.41-.04;
+  if(p.shaft&&passage?.back){
+   // Looking down the long fixed stair needs a lower vanishing point
+   // than a flat lobby. Smooth over a landing rather than nodding each
+   // time a foot crosses the boundary between flights.
+   const angle=Math.atan((p.floor(s+1.96)-p.floor(s-2.04))*.25);
+   pitch=angle*.94+.031;
+  }
   return {position:V(clamp(x,-l,l),p.eye(s),s),
-   quaternion:new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.atan(slope)*.41-.04)};
+   quaternion:new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),pitch)};
  }
- function update({dt,eye,reduced,night=0,wet=0,ordinal,weather,time,solar}={}){
+ function update({dt,eye,reduced,night=0,wet=0,ordinal,weather,time,solar,passage}={}){
   if(disposed)return;
+  machinery?.update(passage?.shaftClock??time??0);
   if(canopy&&eye){
    canopy.position.copy(eye);
    const u=canopy.material.uniforms;
@@ -428,12 +473,13 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
   }else if(p.glass){
    scene.background.lerpColors(day,nightSky,dark);scene.fog.color.copy(scene.background);
    scene.fog.density=weather==='mist'?.019:.0079;
-   sky.intensity=2.06-.635*dark;sun.intensity=.88-.66*dark;
+   sky.intensity=(2.06-.635*dark)*skyGain;sun.intensity=.88-.66*dark;
   }
   signs.update(readPlatform?.());
   outlook?.update({night,wet,ordinal});
   crowd.update({dt,eye,reduced});
+  beltRiders?.update({dt,eye,passage,reduced,time});
  }
- return {scene,profile:p,outlook:outlook?.stats,length:p.length,pose,exposure:1.055,people:crowd.people,update,
-  dispose(){if(disposed)return;disposed=true;if(canopy)scene.remove(canopy);outlook?.dispose();crowd.dispose();k.dispose()}};
+ return {scene,profile:p,outlook:outlook?.stats,length:p.length,pose,exposure:1.055,people:beltRiders?[...crowd.people,...beltRiders.riders]:crowd.people,update,
+  dispose(){if(disposed)return;disposed=true;if(canopy)scene.remove(canopy);outlook?.dispose();crowd.dispose();beltRiders?.dispose();machinery?.dispose();k.dispose()}};
 }

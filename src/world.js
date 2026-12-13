@@ -426,14 +426,14 @@ export class World{
     const solar=visit?sunDirection(hour,calendar):null;
     const night=solar?.night??0,wet=visit&&open&&weather==='rain'?1:0;
     const {camera,renderer,walker:a}=this;
-    const pose=hall.pose(step/hall.length,x);
+    const pose=hall.pose(step/hall.length,x,this.passage);
     const dt=Math.max(0,time-(this.passage.drawTime??time));this.passage.drawTime=time;
     const pace=this.reduced?0:clamp(a.speed/1.7,0,1),phase=a.distance*Math.PI/.73;
     camera.position.copy(pose.position);
     camera.position.y-=.014*pace*Math.cos(phase*2);
     camera.quaternion.copy(pose.quaternion);
     camera.quaternion.multiply(offset.setFromEuler(rot.set(this.tilt,this.pan,.0024*pace*Math.sin(phase),'YXZ')));
-    hall.update?.({dt,eye:camera.position,reduced:this.reduced,night,wet,ordinal:calendar?.ordinal,weather,time,solar});
+    hall.update?.({passage:this.passage,dt,eye:camera.position,reduced:this.reduced,night,wet,ordinal:calendar?.ordinal,weather,time,solar});
     const fov=clamp((camera.aspect<.9?78:70)*this.zoom,27,96);
     if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
     if(!skipDraw){
@@ -448,7 +448,7 @@ export class World{
     // motor, bell or powered door is attached to the listener.
     const acoustic=passageAcoustics({passage:this.passage,run:this.run,train:this.train,
       incoming:this.incoming,returning:this.returning,stop:a.station,
-      departedHidden:departedHidden||this.departedDisposed,pan:this.pan,now:Date.now()/1000});
+      departedHidden:departedHidden||this.departedDisposed,pan:this.pan+(pose.yawOffset||0),now:Date.now()/1000});
     return this.audioInfo={murmur:murmurField(hall.people,camera),tunnel:open?0:1,wet,
       walkSpeed:a.speed,stepDistance:a.distance,...acoustic};
   }

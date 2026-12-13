@@ -1,4 +1,5 @@
 import {LIVE_BOARDING_MAX_AGE} from './transit.js';
+import {porterField} from './porter-sound.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const ease=(a,b,x)=>{
@@ -63,6 +64,7 @@ export function passageAcoustics({passage,run,train,incoming,returning,stop,depa
  if(!departedHidden&&run&&!run.ended&&(!run.live||run.liveReportAge<LIVE_BOARDING_MAX_AGE))add(run,train,stop?.d);
  if(reliable(incoming?.info,now))add(incoming.info,incoming.train,stop?.d);
  if(reliable(returning?.info,now))add(returning.info,returning.train,returning.source?.stop?.d,true);
- return {nearby:[...sources.values()],passage:true,passageDepth:depth,
+ const porter=porterField(profile,d,lateral,forward,passage?.flight,passage?.shaftClock);
+ return {nearby:[...sources.values()],passage:true,passageDepth:depth,...(porter?{porter}:null),
   passageProgress:progress,surface:stairs?'stair':open?'concrete':'tile'};
 }
