@@ -57,10 +57,40 @@ uniform float strength;
 uniform float interior;
 uniform float lowLight;
 uniform vec3 spot;
+uniform vec4 railTravel;
+uniform vec4 railSide;
 ${radiance}
 float pd(vec2 uv){
  float z=texture2D(depthMap,clamp(uv,vec2(0.),vec2(1.))).r;
  return (planes.x*planes.y)/(planes.y-z*(planes.y-planes.x));
+}
+// Integrate a short exposure *only* outside the side of a moving car.
+ // The renderer has not written glass into the depth buffer. The first
+ // solid fragment is tested against the actual car plane, per tap, to
+ // preserve trim, people, grab rails and the sharp edge of the window.
+vec3 sideExposure(vec2 uv,vec3 original){
+ vec3 ray=vec3((uv*2.-1.)*frustum,-1.);
+ float across=dot(railSide.xyz,ray);
+ if(abs(across)<.30)return original;
+ float z=pd(uv);
+ float x=across*z+railSide.w;
+ if(abs(x)<railTravel.w)return original;
+ vec2 d=(railTravel.xy+ray.xy*railTravel.z)/max(.01,z)*.5/frustum;
+ float span=length(d/pixel);
+ if(span<.30)return original;
+ d*=min(1.,min(6.,.007/pixel.y)/span);
+ vec3 total=original;
+ float weight=1.;
+ for(int i=0;i<6;i++){
+  float t=(float(i)-2.5)/2.5;
+  vec2 hit=clamp(uv+d*t,vec2(0.),vec2(1.));
+  vec3 newRay=vec3((hit*2.-1.)*frustum,-1.);
+  float localX=dot(railSide.xyz,newRay)*pd(hit)+railSide.w;
+  float keep=step(railTravel.w,localX*sign(x));
+  total+=cleanRadiance(hit)*keep;
+  weight+=keep;
+ }
+ return mix(original,total/weight,.86*smoothstep(.30,1.,span));
 }
 // Optional thin-lens approximation for the viewfinder. Distances are in
 // metres. A spot is tied to a ray in the frame, not the mesh behind it.
@@ -203,6 +233,7 @@ void main(){
  vec2 q=(uv-.5)*2.;
  vec3 rgb=baseRadiance(uv);
  if(spot.z>.5)rgb=focusSample(uv,rgb);
+ else if(railTravel.w>.01)rgb=sideExposure(uv,rgb);
  vec3 normal;
  float ao=contact(uv,normal);
  #ifdef FLOOR_LIGHT
@@ -241,6 +272,22 @@ const fullVertex=[-1,-1,0, 3,-1,0, -1,3,0];
 function shader(fragmentShader,uniforms={},toneMapped=false,defines={}){
  return new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,defines,depthTest:false,depthWrite:false,toneMapped});
 }
+const lateral=new T.Vector3(),relative=new T.Vector3(),forward=new T.Vector3();
+// Distances are metres. Convert train displacement and the lateral clipping
+// plane to optical coordinates, using the actual coach (not a compass axis).
+export function railShutter(eye,motion,night,tunnel,travel,side){
+ travel.set(0,0,0,0);side.set(0,0,0,0);
+ if(!motion?.car||!(motion.speed>.35))return;
+ const {car,speed}=motion;
+ const pitch=car.group.quaternion;
+ lateral.set(1,0,0).applyQuaternion(pitch);
+ const x=relative.copy(eye.position).sub(car.group.position).dot(lateral);
+ lateral.transformDirection(eye.matrixWorldInverse);
+ side.set(lateral.x,lateral.y,lateral.z,x);
+ const seconds=.003+.008*Math.max(night,tunnel);
+ forward.set(0,0,-1).applyQuaternion(pitch).transformDirection(eye.matrixWorldInverse).multiplyScalar(.5*speed*seconds);
+ travel.set(forward.x,forward.y,forward.z,car.profile.width*.5+.06);
+}
 export function createOptics(renderer,quality){
  const gl=renderer.getContext();
  if(quality==='low'||!gl.getExtension('EXT_color_buffer_float'))return null;
@@ -259,12 +306,13 @@ export function createOptics(renderer,quality){
  const horizontal=shader(blur,{source:{value:tempA.texture},pixel:{value:new T.Vector2()}});
  const vertical=shader(blur,{source:{value:tempB.texture},pixel:{value:new T.Vector2()}});
  const finish=shader(imaging,{source,pixel,spot:{value:new T.Vector3(.5,.5,0)},glow:{value:tempA.texture},depthMap:{value:depth},frustum:{value:new T.Vector2()},planes:{value:new T.Vector2()},strength:{value:high?.97:.82},interior:{value:0},lowLight:{value:0},
+  railTravel:{value:new T.Vector4()},railSide:{value:new T.Vector4()},
   eyeUp:{value:new T.Vector3()},floorState:{value:new T.Vector4()},eyeBasis:{value:new T.Matrix3()},opticalOrigin:{value:new T.Vector3()}},
   true,high?{SAMPLES:15,FLOOR_LIGHT:1}:{SAMPLES:10});
  const triangle=new T.Mesh(geom,bloom);triangle.frustumCulled=false;
  const pass=(material,target)=>{triangle.material=material;renderer.setRenderTarget(target);renderer.render(triangle,camera)};
  return {
-  draw(scene,eye,tunnel,night,floor=null,lens=null){
+  draw(scene,eye,tunnel,night,floor=null,lens=null,motion=null){
    renderer.getDrawingBufferSize(w);
    if(output.width!==w.x||output.height!==w.y){
     output.setSize(w.x,w.y);
@@ -278,6 +326,7 @@ export function createOptics(renderer,quality){
    un.frustum.value.set(1/eye.projectionMatrix.elements[0],1/eye.projectionMatrix.elements[5]);
    un.planes.value.set(eye.near,eye.far);un.interior.value=tunnel;un.lowLight.value=night;
    renderer.setRenderTarget(output);renderer.render(scene,eye);
+   railShutter(eye,lens?null:motion,night,tunnel,un.railTravel.value,un.railSide.value);
    if(high){
     const m=eye.matrixWorld.elements;
     un.eyeUp.value.set(m[1],m[5],m[9]);

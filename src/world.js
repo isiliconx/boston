@@ -79,14 +79,19 @@ export class World{
     const valid=info?.visible&&info.path&&info.vehicle;
     const key=valid?info.vehicle.id+'/'+info.path.id:null;
     if(this.incoming&&key!==this.incoming.key){
-      this.incoming.train.dispose();this.incoming=null;
+      this.incoming.people.dispose();this.incoming.train.dispose();this.incoming=null;
     }
     if(!key)return;
     if(!this.incoming){
       const train=createConsist(this.scene,info.path,info.vehicle,false,this.quality);
-      this.incoming={key,train};
+      // Cast seats before the player can see through the arriving windows.
+      // The station exchange separately owns people at the threshold.
+      const source={vehicle:info.vehicle,path:info.path,stop:this.walker.station,d:info.d,speed:info.speed};
+      const people=createCommuters({train,run:source,quality:this.quality,arriving:true});
+      this.incoming={key,train,people,source};
     }
     this.incoming.info=info;
+    this.incoming.source.d=info.d;this.incoming.source.speed=info.speed;
   }
   // Independently timed service at the far edge of a verified island.
   // Its cars move in their own metric track frame. The visible platform and
@@ -109,8 +114,8 @@ export class World{
   boardReturning(){
     const far=this.returning;
     if(!far)throw new Error('Return train is no longer at this platform.');
-    this.setIncoming(null);far.people.dispose();
-    this.incoming={key:far.key,train:far.train,info:far.info};this.returning=null;
+    this.setIncoming(null);
+    this.incoming=far;this.returning=null;
   }
   waitAt(run){
     if(!run.platformOnly)throw new Error('A transfer needs an empty platform.');
@@ -121,6 +126,7 @@ export class World{
     if(!this.incoming&&!empty)throw new Error('No train is at this platform.');
     const {scene,data,quality,network}=this;
     const shared=run.frame===this.run.frame;
+    const cabin=this.incoming?.people;
     const existing=empty?[]:this.platformPeople.takeOnboard?.(this.incoming.train);
     this.windowMirror.reset();this.platformSigns.dispose();this.opposing.dispose();this.platformPeople.dispose();this.commuters.dispose();
     this.cabinet.dispose();this.train.dispose();
@@ -141,7 +147,11 @@ export class World{
       this._rendered=false;
     }
     this.opposing=new Opposing(scene,run,network,data.alignment);
-    this.commuters=empty?{people:[],update(){},dispose(){}}:createCommuters({train:this.train,run,quality,existing});
+    if(cabin?.continueAboard){cabin.continueAboard(run,existing);this.commuters=cabin}
+    else{
+      cabin?.dispose();
+      this.commuters=empty?{people:[],update(){},dispose(){}}:createCommuters({train:this.train,run,quality,existing});
+    }
     this.platformSigns=createPlatformSigns({scene,run,quality});
     this.platformPeople=createPlatformPeople({scene,run,train:empty?null:this.train,quality,commuters:this.commuters});
     this.departedDisposed=empty;
@@ -451,7 +461,10 @@ export class World{
         u.railMotion.value.x=state.d;u.railMotion.value.y=state.side;
       }
     };
-    if(incoming)relight(incoming.train,incoming.info);
+    if(incoming){
+      relight(incoming.train,incoming.info);
+      incoming.people.update({view:mode,night,time,door:incoming.info.door,station:a.station,eye,reduced:this.reduced});
+    }
     if(returning){
       const {train,info:i,people,source}=returning;
       relight(train,i);train.signs?.update({...i,stop:source.stop,remaining:source.stop.d-i.d},time);
@@ -504,6 +517,8 @@ export class World{
       this.prepassCalls=renderer.info.render.calls;this.prepassTriangles=renderer.info.render.triangles;
       renderer.info.reset();
       this.peopleFrustum.begin(camera,this.commuters.people||[],this.platformPeople.passengers||[]);
+      if(incoming)for(const p of incoming.people.people)this.peopleFrustum.test(p.root);
+      if(returning)for(const p of returning.people.people)this.peopleFrustum.test(p.root);
       try{
         if(this.optics&&this.quality!=='low'&&!this.ungraded){
           const ground=run.frame.point(pose.eyeD).y,delta=eye.y-ground;
@@ -511,7 +526,9 @@ export class World{
           const floor=mode==='passenger'?{height:a.rest?.pose?a.rest.pose.y-a.rest.seat.cushion.floor:a.active?1.61:1.54-(this.windowDrop||0),tolerance:.24,strength:.120,wet:0}:
             platform?{height:1.61,tolerance:.23,strength:.16+.17*rain,wet:rain}:
             rain>.15?{height:delta+.16,tolerance:.65,strength:.32*rain,wet:rain}:null;
-          this.optics.draw(scene,camera,tunnel,night,floor,this.lens);
+          const motion=mode==='passenger'&&!this.reduced&&!a.cross&&run.speed>.35?
+            {car:train.cars[this.carIndex],speed:run.speed}:null;
+          this.optics.draw(scene,camera,tunnel,night,floor,this.lens,motion);
         }
         else renderer.render(scene,camera);
       }finally{this.peopleFrustum.end()}
@@ -546,7 +563,7 @@ export class World{
   }
   dispose(){
     this.inputAbort.abort();this.releaseKeys?.();this.cabinet.dispose();
-    this.windowMirror.dispose();this.platformSigns.dispose();this.platformPeople.dispose();this.incoming?.train.dispose();this.setReturning(null);
+    this.windowMirror.dispose();this.platformSigns.dispose();this.platformPeople.dispose();this.setIncoming(null);this.setReturning(null);
     this.bridge.dispose();this.commuters.dispose();this.rail.dispose();this.train.dispose();this.city.dispose();this.opposing.dispose();this.atmo.dispose();
     this.optics?.dispose();this.scene.clear();this.renderer.resetState();this.renderer.dispose();
   }

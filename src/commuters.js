@@ -614,7 +614,8 @@ function carSeatPoint(seat){
  return p;
 }
 export function createCommuters(options={}){
- const {train,run,quality='medium',existing=[],openingCam}=options;
+ const {train,quality='medium',existing=[],openingCam,arriving=false}=options;
+ let run=options.run;
  if(typeof document==='undefined')return proceduralCommuters(options);
  const people=[];
  if(!train?.cars?.length)return {people,update(){},dispose(){},pickExit(){return null;},adopt(){return false;}};
@@ -622,6 +623,24 @@ export function createCommuters(options={}){
  const q=qualityValue(quality);
  let frozen=false,last=null;
  const knownBerthSeats=new WeakMap();
+ function addFromThreshold(rider,car,index,s){
+  const {actor}=rider,root=actor.root,p0=root.position,settled=rider.circulation?.path.end??p0;
+  const seat={x:settled.x,y:settled.y,z:settled.z,s:Math.sign(settled.x)||s,
+   section:Number(car.profile.articulated&&p0.z>0),angle:root.rotation.y,stance:'standing'};
+  const pose=actor.style.id!=='jordan'&&rand()>.42?'phone':'idle';
+  people.push({...actor,actor,car,index,seat,phase:rand()*7,pose,claimed:false,isNew:rider.adopted===true,
+   circulation:rider.circulation,boardedAtD:run?.d});
+ }
+ // Boarding transfers ownership of the same cabin, not a fresh roll of its
+ // occupants. Only door-crossing actors were managed by the platform.
+ function continueAboard(next,transferred=[]){
+  run=next;
+  for(const p of transferred){
+   const index=train.cars.indexOf(p.car);
+   if(index<0||people.some(o=>o.actor===p.actor))continue;
+   addFromThreshold(p,p.car,index,run.stop?.side<0?-1:1);
+  }
+ }
  function berthSeats(car,index){
   if(!knownBerthSeats.has(car))knownBerthSeats.set(car,seatAnchors(car,index===0).seated);
   return knownBerthSeats.get(car);
@@ -669,19 +688,12 @@ export function createCommuters(options={}){
   const z=sideDoors(p,s).slice().sort((a,b)=>Math.abs(a-(index===0?eye-4.1:0))-Math.abs(b-(index===0?eye-4.1:0)))[0];
   const windowEye=(openingCam?.carIndex??0)===index&&Math.abs(openingCam?.side??0)>.45?
    {x:openingCam.side,z:train.passenger.z+(openingCam.walk??0)}:null;
-  let stand=!inherited.length&&Number.isFinite(z)&&(q>=1||index===0)&&(p.width>2.58||p.heritage)?cabinStandingAnchor(car,s,z,rand()):null;
+  let stand=!arriving&&!inherited.length&&Number.isFinite(z)&&(q>=1||index===0)&&(p.width>2.58||p.heritage)?cabinStandingAnchor(car,s,z,rand()):null;
   if(!clearOfWindow(stand,windowEye))stand=null;
-  const count=Math.max(2,n-(stand?1:0)-Math.min(2,inherited.length));
+  const count=Math.max(2,n-(stand||arriving?1:0)-Math.min(2,inherited.length));
   const slots=cabinSlots(car,{lead:index===0,eye,count,standing:stand,windowEye,rand});
   if(stand)slots.push(stand);
-  for(const inheritedRider of inherited){
-   const actor=inheritedRider.actor,root=actor.root,p0=root.position;
-   const settled=inheritedRider.circulation?.path.end??p0;
-   const seat={x:settled.x,y:settled.y,z:settled.z,s:Math.sign(settled.x)||s,section:Number(p.articulated&&p0.z>0),angle:root.rotation.y,stance:'standing'};
-   const pose=actor.style.id!=='jordan'&&rand()>.42?'phone':'idle';
-   people.push({...actor,actor,car,index,seat,phase:rand()*7,pose,claimed:false,isNew:inheritedRider.adopted===true,
-    circulation:inheritedRider.circulation,boardedAtD:run?.d});
-  }
+  for(const rider of inherited)addFromThreshold(rider,car,index,s);
   for(const [k,x]of slots.entries())people.push(make(car,index,x,k,rand()*8.2));
  }
 
@@ -744,5 +756,5 @@ export function createCommuters(options={}){
  }
  function returnRider(p){if(p&&people.includes(p))p.claimed=false;}
  function dispose(){if(frozen)return;frozen=true;for(const p of people)p.dispose();people.length=0;}
- return {people,update,dispose,pickExit,release,forget,adopt,returnRider,berthSeats};
+ return {people,update,dispose,pickExit,release,forget,adopt,returnRider,berthSeats,continueAboard};
 }

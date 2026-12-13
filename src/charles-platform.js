@@ -79,6 +79,9 @@ export function charlesPlatform(b,deck,begin,end,y,kit,quality){
  const front=(d,t)=>a(d)+side*t,back=(d,t)=>z(d)-side*t;
  const {name,directions,assistance,call,porcelain}=graphics();
  const yaw=-side*Math.PI/2;
+ const levels=b.artificial;
+ levels.set(porcelain,[.18,.56]);levels.set(name,[.2,.46]);
+ for(const sign of directions)levels.set(sign,[.29,.59]);
  const metal=surface('steel','#afb0a4',.171,{...two,roughness:.41});
  const aged=surface('steel','#777974',.073,two),iron=surface('steel','#272d2c',.078,two);
  const red=surface('plain','#7f2127',.174,{...two,clearcoat:.52,clearcoatRoughness:.19,roughness:.37});
@@ -88,7 +91,9 @@ export function charlesPlatform(b,deck,begin,end,y,kit,quality){
  const glass=surface('plain','#192426',.018,{roughness:.43,metalness:.59});
  const green=surface('steel','#688c80',.078,{...two,roughness:.48});
  const cream=surface('plain','#c8c3b3',.143,{...two,metalness:.13,roughness:.46});
- const tube=glow('#fff4da',2.1), sodium=glow('#ffe6a3',1.74), cold=glow('#fffcf5',1.49);
+ const tube=glow('#fff4da',3.66), sodium=glow('#ffe6a3',2.79), cold=glow('#fffcf5',3.18);
+ const mastLight=glow('#f2faff',7.52);
+ levels.set(metal,[.11,.34]);levels.set(red,[.16,.41]);levels.set(cream,[.109,.27]);
  const roof=surface('steel','#728f84',.053,{...two,roughness:.51,userData:{stationRoofCaster:quality==='high'}});
  const h=y+2.70;
  const soffit=(u,v)=>d=>[front(d,u),h+v];
@@ -257,6 +262,6 @@ export function charlesPlatform(b,deck,begin,end,y,kit,quality){
   b.box(iron,x-side*.466,y+3.044,d,.994,.073,.111);
   b.rod(iron,[x-side*.041,y+3.015,d],[x-side*.651,y+2.875,d],.029);
   b.box(iron,x-side*.733,y+2.957,d,.64,.11,.352);
-  b.box(cold,x-side*.733,y+2.891,d,.561,.024,.292);
+  b.box(mastLight,x-side*.733,y+2.891,d,.561,.024,.292);
  }
 }

@@ -2,6 +2,7 @@
 // neutral slab pours, flush drains and twin detectable edges. No photo pixels
 // or official signs are used; modeled end barriers are representative.
 import * as T from 'three';
+import {charlesLux} from './charles-layout.js';
 import {surface,textureSign} from './station-materials.js';
 
 const ds={side:T.DoubleSide},vertex={...ds,vertexColors:true};
@@ -35,6 +36,7 @@ function floorContact(p,deck,b,d,x,begin,end) {
 export function outdoorDeckMaterial(p,bright){
   // Lighter cast concrete before light transport; wall concrete and floor
   // retain separate maps so damp wall albedo cannot turn the deck charcoal.
+  if(p.kind==='charles')return surface('deckcast','#c2bdae',.35,{...vertex,name:'Charles · backlit platform concrete'});
   const color=p.outdoorPaving==='assembly'?'#c3c2b8':new T.Color(p.floor).lerp(new T.Color('#c4bfb4'),.72).getStyle();
   return surface('deckcast',color,Math.max(.043,bright*.72),{...vertex,name:'Exposed platform cast surface'});
 }
@@ -57,7 +59,9 @@ export function finishOutdoorDeck(b,p,deck,begin,end,y,rows,floor,quality='high'
     // slabs; nothing changes the deck's shared walking height.
     const replacement=i%13===8?.06:0, gain=.925+.095*noise(i+deck.side*29.2)+replacement;
     b.strip(d0,d1,rows,floor,{tileU:3.74,tileD:5.38,texOffset:noise(i*17.6+deck.side)*10.8,step:1.20,
-      shade:(x,y,d)=>shade(x,y,d)*gain});
+      shade:(x,y,d)=>p.kind==='charles'?
+        charlesLux(d-(begin+end)*.5,Math.abs(x-deck.edge(d,b.frameAt(d).spacing??4.35)),shade(x,y,d)*gain):
+        shade(x,y,d)*gain});
     if(i===0)continue;
     const s=b.frameAt(d0).spacing??4.35,l=aa(d0,s),r=bb(d0,s),span=Math.abs(r-l);
     if(span<.35)continue;

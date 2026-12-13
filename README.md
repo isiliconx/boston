@@ -4,9 +4,21 @@
 
 # Headway · Boston
 
-The doors are closing at Kendall/MIT. Step off and the train leaves without you. Stay aboard and the tunnel gives way to the Charles.
+You have one stop to decide. At Park Street you can stay on Red, step across the center island for Alewife, or climb the stairs and try to catch a B to Boston College. The trains keep moving while you make up your mind.
 
-**Platform Life 5 · in development** &nbsp; / &nbsp; [What's playable](docs/platform-life.md) · [Controls](GUIDE.md#controls) · [Run the source](#build-it-locally)
+**Interchanges 6 · development preview** &nbsp; / &nbsp; [Station connections](docs/interchanges.md) · [Controls](GUIDE.md#controls) · [Run the source](#build-it-locally)
+
+The public link and main-branch downloads above still open Platform Life 5. Use this source or its matching offline build to try the preview.
+
+| [![A Red Line car with the low sun over the Charles](assets/previews/LastLight.webp)](docs/city.md) | [![Back Bay at night through the window of a moving Red Line car](assets/previews/NightWindow.webp)](docs/rail-realism.md) |
+| :--- | :--- |
+| **Last light on the Charles.** The departure time follows the season. | **Back Bay through the glass.** A moving shoreline, lights across the water and the reflection of your car. |
+
+[![Looking out at the center platform through the open doors of a Red Line car](assets/previews/Park.webp)](docs/interchange-hall.md)
+
+**Try the change at Park Street.** Open *Scenic rides → Change at Park Street*. Press **E** to step off, then **T** to compare the walk with the next trains. Pick *Boston College*. Take over the walk with the movement keys or let the guide lead you to Green. Wait for an open door and press **E** again. For a shorter trip, step off onto the center island and press **I** instead.
+
+The same system links Green and Blue at Government Center, Red and Orange at Downtown Crossing, and Red with the Mattapan trolley at Ashmont. [How station connections work](docs/interchanges.md) · [Where you can cross an island](docs/island.md) · [How fresh reports affect boarding](docs/platform-service.md)
 
 | [![Looking down the aisle of a Red Line car at Kendall/MIT](assets/previews/Kendall.webp)](docs/passenger-seats.md) | [![Blue Line train beside the crowd at Aquarium](assets/previews/Blue.webp)](docs/platform-service.md) | [![PCC trolley controls and treadles at Cedar Grove](assets/previews/PccDesk.webp)](docs/platform-life.md#cab) |
 | :--- | :--- | :--- |
@@ -46,6 +58,7 @@ Both views are rendered in the game. The cover, original trailer and [nine-frame
 | `1` Cab · `2` Passenger | `W` Power · `S` Brake | `V` Switch window |
 | `3` Exterior · `4` Trackside | `X` Coast · `Space` Emergency brake | `G` Walk · `Y` Sit or stand |
 | `R` Face train from platform | `Z` Look at controls · `B` Horn or bell | `E` Board or step off |
+| `I` Cross a supported island | `T` Traction or neutral | `T` Transfers on a platform |
 | Drag to look · Wheel or pinch to zoom | `D` Doors · `A` Change driver | `P` Pause · `M` Sound · `H` Hide HUD |
 
 ## Listen for Boylston

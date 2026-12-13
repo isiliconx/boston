@@ -1,4 +1,5 @@
 import {charlesPlatform} from './charles-platform.js';
+import {charlesLux} from './charles-layout.js';
 import * as T from 'three';
 import {surface,glow,transparentGlass} from './station-materials.js';
 import {stationIrradiance,bakeContact,wallFoot} from './station-irradiance.js';
@@ -223,7 +224,13 @@ function addPlatformDeck(b,p,deck,stop,begin,end,y,inside,bright,quality){
   }
   const nose=surface('concrete',inside?'#635e55':'#9a978d',bright*.68,vertex);
   const trackLedge=surface('tar','#4c4842',bright*.36,vertex);
-  const alert=surface('tactile',inside?'#e4b834':'#e3b72a',Math.max(.02,bright*.94),vertex);
+  const charles=p.kind==='charles';
+  const alert=charles?surface('tactile','#f1c82f',.35,{...vertex,name:'Charles · lit warning strip'}):
+    surface('tactile',inside?'#e4b834':'#e3b72a',Math.max(.02,bright*.94),vertex);
+  if(charles){
+    b.artificial.set(floor,[.085,.76]);b.artificial.set(alert,[.135,1.06]);
+  }
+  const edgeLight=charles?(x,y,d)=>charlesLux(d-stop.d,.27,.96):lampShade;
   const edgeTh=.51;
   const inset=(d,s)=>[edge(d,s)+side*edgeTh,y];
   const insetBack=(d,s)=>[back(d,s)-side*(deck.inside?edgeTh:.02),y];
@@ -249,7 +256,7 @@ function addPlatformDeck(b,p,deck,stop,begin,end,y,inside,bright,quality){
   };
   if(inside)b.strip(begin,end,floorRows,floor,{tileU:p.floorU??1.38,tileD:p.floorD??1.38,step:quality==='low'?.97:p.kind==='kendall'?.57:.84,shade:floorShade});
   else finishOutdoorDeck(b,p,deck,begin,end,y,floorRows,floor,quality);
-  b.strip(begin,end,[(d,s)=>[edge(d,s)+side*.019,y+.006],(d,s)=>[edge(d,s)+side*edgeTh,y+.006]],alert,{tileU:.49,tileD:.49,shade:lampShade});
+  b.strip(begin,end,[(d,s)=>[edge(d,s)+side*.019,y+.006],(d,s)=>[edge(d,s)+side*edgeTh,y+.006]],alert,{tileU:.49,tileD:.49,step:charles?.72:undefined,shade:edgeLight});
   const granite=surface('concrete',inside?'#8e8b7e':'#aaa399',inside?.09:.02,vertex);
   b.strip(begin,end,[(d,s)=>[edge(d,s)+side*.019,y+.002],(d,s)=>[edge(d,s)-side*.001,y-.016],
     (d,s)=>[edge(d,s)+side*.003,y-.049]],granite,{tileU:.098,tileD:2.14,shade:lampShade});
@@ -404,6 +411,7 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
   const {edge,height}=gaugeEnvelope(route),y=p.height??height;
   const side=stop.side??1, base=frame(d).position.clone();
   const b=maker(frame,base);
+  if(p.kind==='charles')b.artificial=new Map();
   b.frameAt.curve=frame.curve;b.frameAt.path=frame.path;
   const {platforms,walls}=platformSpecs(b.frameAt,d,edge,side,p,route);
   const hl=platformHalfLength(route,stop),half=stationHalfLength(route,stop);
@@ -462,6 +470,10 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
   const qLamp=new T.Quaternion().setFromEuler(new T.Euler(-Math.PI*.5,0,0));
   result.update=({night=0,d:viewerD=stop.d,hour,time}={})=>{
     for(const setClock of clocks)setClock({hour,time});
+    if(b.artificial){
+      const k=T.MathUtils.smoothstep(night,.08,.82);
+      for(const [mat,[lo,hi]]of b.artificial)mat.emissiveIntensity=lo+(hi-lo)*k;
+    }
     if(!inside)for(const l of lamps)l.intensity=(p.canopy??.31)>0?Math.max(0,night-.36)*(p.kind==='charles'?27:24):0;
     for(const a of areas){
       const z=T.MathUtils.clamp(viewerD+a.slot*11.6,begin+2.45,end-2.45),f=frame(z),s=f.spacing??4.35;

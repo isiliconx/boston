@@ -52,7 +52,11 @@ function doorInterior(b,m,p,at,s,z,H,detail) {
     }
   }
   if(!p.heritage) {
-    silk(b,at,'warning',[x-s*.027,Math.min(top+.04,H-.10),z],.54,.101,[0,0,s]);
+    // The warning is fixed to the aisle face of the operator cover. It
+    // must clear the service panels running behind it on articulated cars.
+    const panelX=s*(p.width*.5-.293),panelY=Math.min(top+.044,H-.276);
+    b.round(m.ivory,panelX+s*.012,panelY,z,.026,.125,.598,.009);
+    silk(b,at,'warning',[panelX-s*.004,panelY,z],.54,.101,[0,0,s]);
     b.box(m.rubber,x+s*.027,top-.112,z+w-.097,.018,.093,.16);
     b.box(s<0?m.portDoor:m.starDoor,x+s*.015,top-.112,z+w-.097,.018,.052,.093);
   }

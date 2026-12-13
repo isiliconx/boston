@@ -68,3 +68,9 @@ The bundled CC0 figures now vary by hair cut and hair flow, not just hue. Short 
 Riders have a persistent weight-bearing stance and differently placed planted feet. Their gaze alternates short, individual glances with periods of rest. A saloon can have a few passengers with an original open paperback or a cardboard coffee cup; some people keep their cups while waiting or walking on a platform. Both props use the real finger-joint positions after animation, with one mesh each; the cup stays upright and the book faces its reader. A prop does not appear in a doorway, during a transfer, or when the held stance would conflict with using a grab rail. Reduce Motion holds an individual pose and gaze.
 
 Run the expanded numerical checks with `node --test test/people-realism.test.js`. Those checks decode the same four models and both detail levels, test scalp bounds and silhouette differences, inspect weather wardrobe clearances, and check actual arm/prop distances in the seated and standing cases. They do not replace visual review of motion or guarantee perfect fit at all angles.
+
+## Crossing into an arriving car
+
+The approaching train is populated before its windows come alongside. At the sill, the arriving cabin changes ownership without reseeding the seated crowd. People who go through a door have a separate exchange controller until they reach their berth. On boarding, those still in the car join the same group of riders. This also applies to the opposite track on a supported island. The browser transfer check compares actual actor roots, seats and car identities across this transition, not just headcounts. Passenger placement and clothing are generated, never a live ridership claim.
+
+The nearby passenger sound field uses those same people, their current world positions and the direction you face. Invisible or temporarily claimed riders do not contribute. The car or passage can be silent. See [audio](audio.md).

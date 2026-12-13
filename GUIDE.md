@@ -2,7 +2,13 @@
 
 **Choose a train, find a seat, or take the controls.**
 
-To move through a train yourself, start **Scenic rides → Step off at Kendall/MIT**. Select **Walk** and drag to look around. Walk up to an empty cushion, tap **Sit** and then **Stand**, or use **Step off** at an open door. You can walk along the platform and board the next train. At Assembly and Malden Center you can also cross the island to change direction. See [Platform Life](docs/platform-life.md) for the full sequence and limits.
+Start **Scenic rides → Change at Park Street** for a transfer. Use **E** to step onto the Red Line center island. Press **I** to cross for the other direction, or **T** to pick a connection. On touchscreens use **Step off**, **Cross for…** or **Transfers**. The train keeps going. Compare your estimated walk with the next departure before you pick a branch.
+
+The guide starts walking to the new platform. Move with WASD or the thumbstick to take over. Use **E** or **Space** to pause or resume the guided walk, and **T** or **Esc** to turn back. These controls do not stop the trains. On arrival, check the train's destination and board at an open door with **E**. On Park Street's outer Red platforms there is no walk across the tracks: go up to Green first, then choose Red in the opposite direction.
+
+To move through a train yourself, start **Scenic rides → Step off at Kendall/MIT**. Select **Walk** and drag to look around. Walk up to an empty cushion, tap **Sit** and then **Stand**, or use **Step off** at an open door. You can walk along the platform and board the next train. Assembly and Malden Center on Orange also have an island crossing. See [Platform Life](docs/platform-life.md) for the full sequence and limits.
+
+Try **Last light on the Charles** for a sunset crossing or **Back Bay through the glass** for a passenger's view of the city across the river.
 
 For a night ride, try **Scenic rides → Esplanade after dark**. Face the side window at Charles/MGH. Press **O** to frame the station sign or capture the bridge as you leave.
 
@@ -37,6 +43,8 @@ In **Settings**, change the weather, set the light with the time slider, acceler
 | Y | Sit in a vacant nearby seat, or stand up |
 | E | Step off or board at an open door. You can also walk through manually. |
 | R / I | Face the train / change sides of a supported island |
+| T | On a platform, choose another boarding area. During the walk, turn back. |
+| E or Space | During a transfer, stop or resume guided walking. |
 | Q / E | Shift exterior focus, or move the fixed passenger view when not at open doors |
 | A | Alternate between automatic riding and manual driving |
 | W / S, ↑ / ↓ | Add power or brake by one notch |
@@ -76,6 +84,8 @@ In **Settings**, change the weather, set the light with the time slider, acceler
 | `npm run stations` | Browser geometry checks across route, station and platform variants |
 | `npm run qa` | Builds a diagnostic app and exercises desktop map controls in Playwright |
 | `node tools/qa.mjs mobile` | Runs phone-size map tests after the diagnostic build |
+| `node tools/transfer-check.mjs` | Take a Red-to-Green trip in the diagnostic app. Also try `--island`, `--touch` or `--deck`. |
+| `node tools/live-transfer.mjs` | Check live boarding against repeatable V3-shaped reports, without contacting the agency |
 | `node tools/qa.mjs drive` | Exercises a drive from Kendall, a camera change and map return |
 | `node tools/qa.mjs live` | Uses the real HTTP feed and optional Logan observation |
 | `node tools/release-check.mjs` | Smoke-tests the production file, without debug hooks |

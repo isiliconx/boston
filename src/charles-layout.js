@@ -27,10 +27,34 @@ export function charlesLayout(mid,side){
  }
  for(const end of [-1,1]){
   const turn=mid+end*CANOPY_HALF;
-  for(const offset of [5.7,15.65,25.6,34]){
+  for(const offset of CHARLES_MASTS){
    const d=turn+end*offset;rails.push(d);
    fixtures.push(['platform light',d,.20,.23,.23,3.22]);
   }
  }
  return {bays,rails,fixtures};
+}
+
+// Soft pools on BOTH platforms, including the one across the opposite track.
+// Distances match the paired tubes, wall washers and open-air mast positions
+// in charlesPlatform. Keep the falloff continuous past the roof's end.
+export const CHARLES_MASTS=[5.7,15.65,25.6,34];
+const lampAttenuation=(a,b,h)=>1/(1+(a*a+b*b)/(h*h))**1.5;
+export function charlesLux(delta,fromEdge,contact=1){
+ const a=Math.abs(delta),t=a-CANOPY_HALF;
+ let covered=0,open=0;
+ {
+  for(let j=-6;j<6;j++){
+   const u=(j+.5)*BAY;
+   for(const d of [u-1.27,u+1.27]){
+    covered+=.43*lampAttenuation(a-d,fromEdge-.81,2.64)
+            +.29*lampAttenuation(a-d,fromEdge-2.76,2.34);
+   }
+  }
+ }
+ for(const m of CHARLES_MASTS)open+=.92*(lampAttenuation(t-m,fromEdge-1.54,2.88)
+  +lampAttenuation(a+CANOPY_HALF+m,fromEdge-1.54,2.88));
+ const c=contact*(.16+covered*.76+open);
+ const warm=covered/(.16+covered+open);
+ return [c*(.95+.10*warm),c,c*(1.01-.19*warm)];
 }

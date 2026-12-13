@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createFrame,sectionAt} from '../src/geometry.js';
-import {charlesLayout,CANOPY_HALF} from '../src/charles-layout.js';
+import {charlesLayout,CANOPY_HALF,CHARLES_MASTS,charlesLux} from '../src/charles-layout.js';
 import {platformNavigation} from '../src/station-navigation.js';
 
 const {paths}=JSON.parse(readFileSync(new URL('../data/network.json',import.meta.url)));
@@ -40,4 +40,27 @@ test('Charles/MGH keeps both Esplanade help bays open; no bench, column or poste
   }
  }
  assert.ok(ids.size>=4);
+});
+
+test('Charles platform light is continuous at both exits and follows the actual masts',()=>{
+ const layout=charlesLayout(0,1);
+ for(const d of layout.rails){
+  assert.ok(CHARLES_MASTS.some(m=>Math.abs(Math.abs(d)-m-CANOPY_HALF)<1e-7));
+  const here=charlesLux(d,1.54),between=charlesLux(d-Math.sign(d)*4.4,1.54);
+  assert.ok(here[1]>between[1]*1.55);
+  assert.deepEqual(here,charlesLux(-d,1.54));
+ }
+ const mid=charlesLux(0,1.5);
+ assert.ok(mid[0]>mid[2]*1.18);
+ for(const x of [.29,1.5,2.4]){
+  let last=charlesLux(-67,x);
+  for(let d=-66.95;d<67;d+=.05){
+   const sample=charlesLux(d,x);
+   sample.forEach((channel,i)=>{
+    assert.ok(channel>.20&&channel<1.28);
+    assert.ok(Math.abs(channel-last[i])<.023);
+   });
+   last=sample;
+  }
+ }
 });

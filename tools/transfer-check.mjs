@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {tours} from '../src/tours.js';
 const deck=process.argv.includes('--deck'),island=process.argv.includes('--island'),mobile=process.argv.includes('--touch'),quality=process.env.QUALITY||'low';
 const station=process.env.STOP||'Park Street',origin=process.env.PATH_ID||'Red-3-0';
-const route=process.env.TO||(island?'Red':'Green-B'),destination=process.env.DEST||(island?'Alewife':'Boston College');
+const route=process.env.TO||(island?'Red':deck?'Green-D':'Green-B'),destination=process.env.DEST||(island?'Alewife':deck?'Riverside':'Boston College');
 const preset=station==='Park Street'&&origin==='Red-3-0'?tours.find(x=>x.poster==='Park'):null;
 const dir=process.env.OUT||'qa/journeys/interchange-'+(deck?'deck-':'')+(island?'island-':'')+(mobile?'touch-':'')+quality;
 mkdirSync(dir,{recursive:true});
@@ -135,6 +135,13 @@ try{
  assert.equal(r.available,route);
  assert.equal(r.headsign,destination);
  const boarding=await shot('06-boarding');
+ const passengers=await page.evaluate(()=>{
+  const w=window.__railTest.game.world;
+  const set=(w.returning&&w.walker.outside&&window.__railTest.game.journey.island?.selected?w.returning:w.incoming).people;
+  window.seatedBefore=set.people.filter(p=>p.pose==='sit').map(p=>({actor:p.actor,root:p.root,seat:p.seat,car:p.car}));
+  return window.seatedBefore.length;
+ });
+ assert.ok(passengers>0,'expected occupied seats before crossing the threshold');
  await click('#useDoor');
  const aboard=await go(24,false,'board');
  assert.equal(aboard.location,'car',JSON.stringify(aboard));
@@ -142,6 +149,11 @@ try{
  assert.notEqual(aboard.vehicle,start.vehicle);
  assert.equal(aboard.route,route);
  await shot('07-aboard');
+ assert.equal(await page.evaluate(()=>{
+  const cast=window.__railTest.game.world.commuters.people;
+  return window.seatedBefore.every(({actor,root,car,seat})=>cast.some(p=>p.actor===actor&&p.root===root&&p.seat===seat&&p.car===car));
+ }),true,'boarding must not replace the passengers in view');
+ console.log('Seated riders preserved',passengers);
  assert.deepEqual(errors,[]);
  console.log('Transfer PASS',station,origin,route,destination,mobile?'touch':'desktop');
 }finally{await browser.close()}
