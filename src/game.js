@@ -31,7 +31,7 @@ export class Experience{
   // An observed train stays on the clock unless the user explicitly pauses.
   const modal=$('modal');
   new MutationObserver(()=>{
-   const next=Boolean(this.active&&modal.open&&!this.journey?.live&&(!this.run.ended||this.journey?.outside));
+   const next=Boolean(this.active&&modal.open&&modal.dataset.topic!=='transfers'&&!this.journey?.live&&(!this.run.ended||this.journey?.outside));
    if(this.panelPause===next)return;
    this.panelPause=next;
    if(this.active){this.lastFrame=performance.now();this.dirty=true;this.audioTick()}
@@ -137,6 +137,9 @@ export class Experience{
     if(!stats.visible||stats.remaining===0||stats.tiles>=26)break;
     if(n%12===10){await new Promise(resolve=>setTimeout(resolve,0));if(serial!==this.generation)return}
    }
+   await world.prepareOpening(()=>serial===this.generation,(n,total)=>
+    setText('loadingDetail','Preparing lighting · '+n+' of '+total));
+   if(serial!==this.generation)return;
    world.render(env);
    setText('loadingDetail','Opening '+(world.view==='cab'?'the cab':world.view==='passenger'?'the carriage':'the scene'));
    await nextPaint();if(serial!==this.generation)return;
@@ -211,6 +214,8 @@ export class Experience{
    if(i)Object.assign(base,{speed:i.speed,acceleration:i.phase==='approach'?-.65:i.phase==='departing'?.8:0,door:i.door,side:i.side,
       route:i.path.route,trainId:i.vehicle.id,variant:next.train.fleet,doorCommand:i.phase==='boarding'?'open':'close'});
   }
+  if(w.passage)Object.assign(base,{speed:0,acceleration:0,door:0,doorCommand:'',curve:0,trainId:'passage',
+   station:this.journey.atStation.name,section:w.passage.option.access==='surface'?'surface':'tunnel'});
   base.throttle=r.lever/4;base.gear=w.driver.gear;
   base.wiperMode=w.driver.wipers;base.wiperPhase=w.driver.wiperPhase;
   audio.update(base);
@@ -224,7 +229,7 @@ export class Experience{
   let hint;
   const duration=r.automatic?10:23;
   if(this.journey?.running){
-   hint=this.journey.outside?'Walk with WASD or the joystick. When doors open, use E to board. Trains leave on their own.':
+   hint=this.journey.outside?(this.journey.transfers.options().length?'T for transfers. Walk with WASD or the joystick. E boards an open train.':'Walk with WASD or the joystick. When doors open, use E to board. Trains leave on their own.'):
     'Walk with WASD or the joystick. Y sits in a nearby empty seat. E walks to the exit.';
   }else if(r.automatic){
    hint=this.world.view==='passenger'?'Tap Walk or press G, then use WASD to explore. E takes you to an open door.':'Drag to look around. Pinch or scroll to zoom. Switch cameras above or take the controls.';
@@ -277,7 +282,8 @@ export class Experience{
   $('stopLine').firstElementChild.style.width=(f*100).toFixed(2)+'%';
   const section=sectionAt(r.path,r.d);
   setText('roadway',r.live?r.liveReportAge>=LIVE_BOARDING_MAX_AGE?'Waiting for data':'Live · interpolated':categories[section.type]||'Surface');
-  setText('simTime',time4(this.hour??this.settings.hour));
+  setText('simTime',r.live?localClock(Date.now()/1000):
+   r.schedule&&this.journey?localClock(this.journey.scheduleNow):time4(this.hour??this.settings.hour));
   const mph=Math.max(0,Math.round(r.speed*MPH)),limit=Math.round(r.limit*MPH);
   setText('mph',mph);setText('cap',limit);$('cap').title='Modeled advisory speed, mph';
   $('dial').style.strokeDasharray=(Math.min(1,mph/55)*75)+' 100';
@@ -364,10 +370,17 @@ export class Experience{
   const w=this.world;
   if(w.view!=='passenger')return;
   this.windowSide=this.windowSide===0?1:this.windowSide===1?-1:0;
-  w.side=this.windowSide*.32;
-  w.pan=-this.windowSide*1.53;
-  w.tilt=this.windowSide?.036:0;
-  w.zoom=this.windowSide?.88:1;
+  // A drop to seated eye level puts the window, rather than the top
+  // weather strip, at eye height. Never lean into an occupied seat.
+  const sign=this.windowSide,car=w.train.cars[w.carIndex];
+  const z=w.train.passenger.z+w.walk;
+  const near=w.commuters?.people?.some(p=>p.car===car&&sign*p.seat.x>0&&Math.abs(p.seat.z-z)<.72);
+  const room=car.profile.width*.5-.61;
+  w.side=sign*(near?.29:Math.min(.79,room));
+  w.windowDrop=sign?(near?.096:.209):0;
+  w.pan=-sign*1.539;
+  w.tilt=sign?.061:0;
+  w.zoom=sign?.787:1;
   this.dirty=true;this.renderStatic();
  }
  take(){
@@ -426,7 +439,7 @@ export class Experience{
   if(!this.active)return false;
   const r=this.run,w=this.world;
   if(this.photo.action(name))return true;
-  if(this.journey.action(name))return true;
+  if(this.journey.action(name,button))return true;
   if((this.journey.running||this.journey.a.cross)&&['control','power','brake','coast','emergency','door','desk','signal'].includes(name))return true;
   if(this.journey.outside&&['window','cycle','camera'].includes(name))return true;
   if(this.journey.outside&&this.journey.live&&(name==='rate'||name==='pause')){

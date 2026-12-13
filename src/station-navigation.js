@@ -41,6 +41,7 @@ export function miniHighRange(begin,end,stop){
   const center=stop.d+(end-begin)*.23;
   return {begin:center-1.8,end:center+1.8,ramp:2.6,rise:.56,width:1.08};
 }
+export const harvardColumnSites=(a,b)=>[.09,.205,.41,.58,.927].map(k=>a+(b-a)*k);
 const columnStep=p=>p.kind==='state'?6.35:p.kind==='aquarium'?12.1:p.kind==='north'?8.4:7.4;
 export function stairPosition(deck,d,spacing){
   const a=deck.edge(d,spacing),b=deck.back(d,spacing),w=Math.abs(a-b);
@@ -64,6 +65,9 @@ function deckFixtures(frame,deck,p,stop,type,begin,end,y){
     return obstacles;
   }
   if(inside){
+    if(p.harvard==='lower')for(const d of harvardColumnSites(begin,end)){
+      const [a,z]=dims(d);put('round clad column',d,between(a,z,.43),.66,.66,3.6);
+    }
     if(!['aquarium','kendall','atrium','south'].includes(p.kind)||deck.inside&&p.kind==='south')
       for(let d=begin+4.1;d<end-1;d+=columnStep(p)){
         const [a,,w,c]=dims(d);if(w<.87)continue;
@@ -98,7 +102,7 @@ function deckFixtures(frame,deck,p,stop,type,begin,end,y){
   }
   for(let d=begin+L*.1;d<end-2.5;d+=Math.min(L*.33,28)){
     const [a,z,w]=dims(d);
-    if(w>=1.68&&!deck.opposite&&p.feature!=='band'&&p.kind!=='atrium'){
+    if(w>=1.68&&!deck.opposite&&(p.kind!=='atrium'||p.harvard)&&(p.kind!=='kendall'||d>begin+L*.27&&d<begin+L*.79)){
       const x=z-side*.44;
       if(!deck.inside||w>3.18)put('bench',d+2.5,x+side*.078,.64,2.28,1.1);
       put('bin',d+4.3,x,.47,.47,.98);

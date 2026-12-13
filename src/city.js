@@ -14,11 +14,13 @@ import {farragutFence,streetFurniture,surfaceGrate,luminaire,surveyedLights} fro
 import {createPedestrians,streetWalk} from './city-pedestrians.js';
 import {addMissionChurch,missionChurchIds} from './city-church.js';
 import {addKendallTowers} from './city-kendall.js';
+import {buildRiverTowers,RIVER_TOWER_IDS} from './city-river-towers.js';
+import {createRiverfront,RIVERFRONT_IDS} from './city-riverfront.js';
 import {addAssemblyCorridor,assemblyRoofs,ASSEMBLY_ROOFS} from './city-assembly.js';
 import {addTourArchitecture,addTourContext,addTourCars,TOUR_BUILDING_IDS} from './city-tour-blocks.js';
 export {getTerrain} from './city-terrain.js';
 const C=n=>new T.Color(n);
-const CUSTOM_SURVEYED=new Set([34619,31014,...missionChurchIds,...ASSEMBLY_ROOFS,...TOUR_BUILDING_IDS]);
+const CUSTOM_SURVEYED=new Set([34619,31014,...missionChurchIds,...ASSEMBLY_ROOFS,...TOUR_BUILDING_IDS,...RIVER_TOWER_IDS,...RIVERFRONT_IDS]);
 const roadPoints=(flat,s)=>{
  const p=[];
  for(let k=0;k+1<flat.length;k+=2)p.push([flat[k]/s,flat[k+1]/s]);
@@ -199,6 +201,7 @@ export function createCity({scene,data,terrain=data?.terrain,project,unproject,p
  const pedestrians=createPedestrians(world);
  const resources=materials(),{mat}=resources,ground=createGround(data.ground,reuseGround),forest=createTrees();
  const far=new T.Group();far.name='Boston skyline';
+ const riverfront=createRiverfront(data,worldTerrain,forest,mat);world.add(riverfront.group);
  const allWater=new T.Group();allWater.name='Boston water horizons';world.add(allWater);
  const backdrop=new T.Mesh(new T.PlaneGeometry(85000,85000),new T.MeshStandardMaterial({color:0x3c4844,roughness:1,depthWrite:false}));
  backdrop.name='City distant ground backdrop';
@@ -262,6 +265,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    }
   }
  }
+ const riverTowers=buildRiverTowers(data,worldTerrain);world.add(riverTowers.group);
  const authoredSkyline=addKendallTowers(skyline,project,worldTerrain);
  const assemblyBlocks=assemblyRoofs(skyline,data,worldTerrain);
  const tourBuildings=addTourArchitecture(skyline,data,worldTerrain);
@@ -676,13 +680,13 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   tourDetail.visible=Boolean(tourContext?.point&&Math.hypot(x-tourContext.point.x,z-tourContext.point.z)<570);
   for(const mesh of horizonMeshes){const {center,radius}=mesh.geometry.boundingSphere;mesh.visible=Math.hypot(center.x-x,center.z-z)+radius>horizonNear.value;}
   resources.wave.value=time%3600;resources.waterNight.value=night;resources.facadeNight.value=night;
-  for(let i=0;i<mat.facades.length;i++)mat.facades[i].emissiveIntensity=night*(i===10?.61:i>=11?.53:i===3||i>=7?.48:.39);
+  for(let i=0;i<mat.facades.length;i++)mat.facades[i].emissiveIntensity=night*(i===10?1.01:i>=11?.925:i===3||i>=7?.76:.56);
   mat.bulbs.emissiveIntensity=.05+night*.84;mat.towerlight.emissiveIntensity=night*.95;mat.retail.emissiveIntensity=night*.34;
   mat.road.roughness=.91-.54*wet;
   mat.road.bumpScale=.077-.034*wet;
   shared.autoLamp.emissiveIntensity=.03+night*.43;
   shared.lampPool.opacity=night*(.39+wet*.19);
-  custom.update(time,night,wet,position);museum.update(night,position);missionChurch.update(night,position);
+  riverfront.update(position);riverTowers.update(night);custom.update(time,night,wet,position);museum.update(night,position);missionChurch.update(night,position);
   forest.update(ordinal);sharedStreet.update(time,night,wet,trainD,d,roadHold);
   if(dist(x,z,ox,oz)>118||lod!==quality){
    target(x,z,quality);ox=x;oz=z;lod=quality;
@@ -713,7 +717,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
  }
  return {update,takeGround(position){return ground.takeGround(position??{x:ox,z:oz})},prepass(renderer,camera){
   if(world.visible){camera.updateMatrixWorld(true);reflection.before(renderer,scene,camera)}
- },stats(){return {tiles:roots.size,wanted:queue.length,remaining:Math.max(0,queue.length-wi),heightMatchedSkyline:heights,authoredSkyline,assemblyBlocks,tourBuildings,tourScenery:tourDetail.visible,handoffDetailed,visible:world.visible,streetWalkers:pedestrians.stats(),surveyLights:[...roots.values()].reduce((n,v)=>n+v.actualLights,0),...reflection.stats(),...ground.stats()}},
+ },stats(){return {tiles:roots.size,wanted:queue.length,remaining:Math.max(0,queue.length-wi),heightMatchedSkyline:heights,authoredSkyline,riverTowerCount:riverTowers.count,riverfrontTriangles:riverfront.group.visible?riverfront.triangles:0,assemblyBlocks,tourBuildings,tourScenery:tourDetail.visible,handoffDetailed,visible:world.visible,streetWalkers:pedestrians.stats(),surveyLights:[...roots.values()].reduce((n,v)=>n+v.actualLights,0),...reflection.stats(),...ground.stats()}},
  dispose(){
   for(const o of roots.values()){o.releaseGround?.();free(o.g)}
   ground.dispose();forest.dispose();sharedStreet.dispose();pedestrians.dispose();
@@ -721,6 +725,6 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   world.removeFromParent();world.clear();
   for(const v of Object.values(shared))v.dispose();
   if(scene.onBeforeRender===beginCityReflection)scene.onBeforeRender=previousBegin;
-  reflection.dispose();resources.dispose();roots.clear();queue.length=0;
+  reflection.dispose();riverTowers.dispose();riverfront.dispose();resources.dispose();roots.clear();queue.length=0;
  }};
 }

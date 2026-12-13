@@ -6,10 +6,13 @@ import {stationScan} from './station-materials.js';
 import {sectionAt,lightRail,nearestStop,clamp,tau} from './geometry.js';
 import {createTunnel,createStation,stationHalfLength,platformHalfLength} from './station.js';
 import {tunnelFamily} from './station-tunnel.js';
+import {contactInsulator,drainCover,portalBlend,railHardwareFamilies,runningRailGaugeCenter,sleeperAppearance,sleeperForms} from './rail-detail.js';
 import {BRIDGE_DECK_Y,BRIDGE_MEDIAN_EDGE,BRIDGE_BIKE_EDGE,BRIDGE_CURB,BRIDGE_HALF_WIDTH,longfellowPiers,LONGFELLOW_INBOUND_TAPER} from './bridge-profile.js';
 
 const up=new T.Vector3(0,1,0),baseBox=new T.BoxGeometry(),midpoint=new T.Vector3(),
-  tieBox=baseBox.clone(),coarseChip=new T.OctahedronGeometry(1),chipGeo=new T.IcosahedronGeometry(1,0);
+  coarseChip=new T.PolyhedronGeometry([.96,.04,.15,.31,-.11,.94,-.79,.10,.57,-.79,.03,-.50,
+    .18,.27,-.84,.19,.89,-.06,-.11,-.85,.09],[0,5,1,1,5,2,2,5,3,3,5,4,4,5,0,1,6,0,2,6,1,3,6,2,4,6,3,0,6,4],1,0),
+  chipGeo=new T.OctahedronGeometry(1),trackWet={value:0};
 const noisy=(x)=>{const r=Math.sin(x*17.119+31.77)*4731.677;return r-Math.floor(r)};
 const seedGen=seed=>()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/4294967296};
 const cache=new Map();
@@ -98,11 +101,14 @@ function surface(name,col,rough=.78,metal=.03,recipe='',emissive=0){
   return m;
 }
 function palette(){
+  const cast=surface('forged rail clips and castings',0xf4f0e5,.73,.32);
+  cast.vertexColors=true;
   return {
+    cast,
     plate:surface('plated',0x62605b,.59,.41,'station_iron'),
-    rust:surface('rail web',0x866852,.68,.47,'station_iron'),
-    steel:surface('steel',0x777e7f,.33,.78),
-    crown:surface('running rail crown',0xbeccc9,.21,.90),
+    rust:surface('rail web',0x886650,.69,.39,'station_iron'),
+    steel:surface('steel',0x697174,.38,.74),
+    crown:surface('running rail crown',0xc2c9c5,.21,.88),
     tie:surface('crosstie',0x716651,.89,.022,'station_timber'),
     tieC:surface('concrete tie',0x99928a,.89,.015,'concrete'),
     darkTie:surface('crosstie tunnel',0x282421,.94,.018,'station_timber'),
@@ -110,13 +116,13 @@ function palette(){
     stoneChip:surface('trackbed angular aggregate',0x575149,.96,.025),
     subdrain:surface('tunnel drainage concrete',0x38332e,.9,.028,'concrete',.035),
     tunnelSlab:surface('poured track slab',0x797266,.84,.017,'concrete',.045),
-    wetPatch:surface('subway efflorescence',0x26221d,.69,.018,'concrete',.024),
     oilConcrete:surface('damp railbed',0x322c28,.33,.028,'concrete'),
     drain:surface('drain dark iron',0x242b29,.68,.48,'station_iron'),
-    trackOil:surface('tie pitch',0x242721,.88,.04),
     joint:surface('rail join',0x584d44,.73,.48,'station_iron'),
     bronze:surface('bronze',0x5a4737,.46,.4),
     iron:surface('iron',0x263337,.53,.38),
+    cable:surface('ground-level lead sheath',0x38322a,.87,.07),
+    bond:surface('weathered braid oxide',0x594237,.72,.20),
     bridge:surface('bridge steel',0x515a59,.58,.28),
     primer:surface('primer',0x824c42,.84),
     guard:surface('guard',0x9b9a8e,.71,.09),
@@ -152,21 +158,22 @@ class Batch{
     const q=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1),axis.normalize());
     this.matrix(m,midpoint.copy(v).lerp(u,.5),q,new T.Vector3(w,h,len));
   }
-  ribbon(m,start,end,cross,repeat=3,step=2){
+  ribbon(m,start,end,cross,repeat=3,step=2,railU=null){
     let bag=this.strips.get(m);
     if(!bag)this.strips.set(m,bag={points:[],tri:[],uv:[]});
     const {points,tri,uv}=bag;
     let n=Math.max(1,Math.ceil((end-start)/step)),previous=0;
     for(let i=0;i<=n;i++){
       const d=start+(end-start)*i/n;
-      const section=cross(d,this.f.spacing(d)),index=points.length/3;
+      const spacing=this.f.spacing(d),section=cross(d,spacing),index=points.length/3;
+      const localRail=railU?.(d,spacing);
       const a=this.f(d),cos=Math.cos(a.yaw),sin=Math.sin(a.yaw);
       let u=0;
       for(let j=0;j<section.length;j++){
         let [x,y]=section[j];
         if(j)u+=Math.hypot(x-section[j-1][0],y-section[j-1][1]);
         points.push(a.position.x+cos*x,a.position.y+y,a.position.z-sin*x);
-        uv.push(u/repeat,d/repeat);
+        uv.push((localRail===undefined?u:x-localRail+2.65)/repeat,d/repeat);
         if(i&&j){const k=previous+j,b=index+j;tri.push(k-1,k,b,b,b-1,k-1)}
       }
       previous=index;
@@ -179,7 +186,7 @@ class Batch{
         mesh.setMatrixAt(i,instances[i][0]);
         if(instances[i][1])mesh.setColorAt(i,instances[i][1]);
       }
-      mesh.castShadow=geo===baseBox&&mat!==cache.get('crosstie')&&mat!==cache.get('concrete tie')&&mat!==cache.get('crosstie tunnel')&&mat!==cache.get('tie pitch');mesh.receiveShadow=true;
+      mesh.castShadow=geo===baseBox&&mat!==cache.get('crosstie')&&mat!==cache.get('concrete tie')&&mat!==cache.get('crosstie tunnel')&&mat!==cache.get('damp railbed');mesh.receiveShadow=true;
       mesh.computeBoundingSphere();this.group.add(mesh);
     }
     for(const [mat,bag]of this.strips){
@@ -206,49 +213,136 @@ function platformNear(path,d,margin=0){
   const s=path.stops[nearestStop(path,d)];
   return Math.abs(s.d-d)<=stationHalfLength(path.route,s)+margin;
 }
+function railLocation(path,ss,mid,family){
+  const tunnel=ss.type==='tunnel';
+  const charles=path.route==='Red'&&path.stops.find(s=>s.name==='Charles/MGH');
+  const park=charles&&path.stops.find(s=>s.name==='Park Street');
+  // The photographed replacement resilient plates on the Red Line belong
+  // to the Charles/Park approach, not the entire oldest downtown subway.
+  const downtown=tunnel&&park&&mid>Math.min(charles.d,park.d)&&mid<Math.max(charles.d,park.d);
+  return {slab:tunnel&&(family==='rednorth'||family==='bluecut'||downtown),downtown};
+}
+function trackTieWear(mat,concrete){
+  if(mat.userData.trackTieWear)return mat;
+  mat.userData.trackTieWear=true;
+  const previous=mat.onBeforeCompile,oldKey=mat.customProgramCacheKey();
+  mat.customProgramCacheKey=()=>oldKey+'-tie-wear-'+concrete;
+  mat.onBeforeCompile=s=>{
+    previous.call(mat,s);
+    s.uniforms.trackWet=trackWet;
+    s.vertexShader='varying vec3 sleeperPoint;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n sleeperPoint=position;');
+    s.fragmentShader='uniform float trackWet; varying vec3 sleeperPoint;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+      float tx=abs(sleeperPoint.x),tz=sleeperPoint.z,ty=sleeperPoint.y;
+      float shoulder=exp(-pow((tx-.295)*24.0,2.0));
+      float endgrain=smoothstep(.396,.49,tx);
+      float grime=.09*pow(1.-smoothstep(.03,.42,tx),2.);
+      float hair=.035*sin(tz*153.+tx*13.+sin(tx*49.)*.43)+.023*sin(tz*222.+sin(tx*23.8)*1.84);
+      diffuseColor.rgb*=${concrete?'vec3(1.04,1.02,.98)':'vec3(1.075,1.025,.97)'}*(1.-grime)*(1.-shoulder*.25)*(1.-trackWet*.17)*(1.+hair);
+      diffuseColor.rgb*=mix(vec3(1.),${concrete?'vec3(.80,.74,.65)':'vec3(.81,.73,.67)'},endgrain*(1.-.34*smoothstep(.35,.5,ty)));
+    `);
+  };
+  return mat;
+}
+function trackBedWear(mat,poured){
+  if(mat.userData.trackBedWear)return mat;
+  mat.userData.trackBedWear=true;
+  const previous=mat.onBeforeCompile,oldKey=mat.customProgramCacheKey();
+  mat.customProgramCacheKey=()=>oldKey+'-track-bed-wear-'+poured;
+  mat.onBeforeCompile=s=>{
+    previous.call(mat,s);
+    s.uniforms.trackWet=trackWet;
+    s.vertexShader='varying vec2 trackbedUV;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n trackbedUV=uv;');
+    s.fragmentShader='uniform float trackWet; varying vec2 trackbedUV;\n'+s.fragmentShader
+     .replace('#include <map_fragment>',`#include <map_fragment>
+      vec2 railBed=trackbedUV*${poured?'2.62':'1.77'}-vec2(1.61,0.);
+      float tx=railBed.x,td=railBed.y;
+      float runoff=.54*sin(td*.119+tx*2.23)+.23*sin(td*.612-tx*3.71)+.19*sin(td*1.592+tx*9.1);
+      float puddle=smoothstep(.24,.70,runoff)*exp(-pow((tx+.19)*1.9,2.));
+      float pigment=exp(-pow((abs(tx)-.75)*4.31,2.))*smoothstep(-.95,.88,.81+runoff);
+      float seam=1.-smoothstep(.013,.023+fwidth(td),abs(fract(td/9.63+.5)-.5)*9.63);
+      float crust=smoothstep(.54,.84,runoff+.22*sin(td*4.8+tx*3.7))*(.14+.86*smoothstep(.73,1.58,abs(tx)));
+      diffuseColor.rgb*=mix(vec3(1.02,.994,.943),vec3(.76,.49,.36),pigment*.60);
+      diffuseColor.rgb*=1.-puddle*(.34+.23*trackWet)-seam*${poured?'.19':'.028'};
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.26,.227,.17),crust*${poured?'.17':'.09'});
+     `)
+     .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      roughnessFactor=clamp(roughnessFactor-puddle*(.29+.24*trackWet),.29,1.);
+     `);
+  };
+  return mat;
+}
+function underTrackServices(b,m,path,f,start,end,ss,downtown){
+  // Rail-level drains and bundled leads only. The architectural bore owns
+  // wall fixtures; these models stay below the rail tread and out of halls.
+  const middle=d=>-f.spacing(d)*.5;
+  const stations=path.stops.filter(s=>{
+    const h=stationHalfLength(path.route,s)+9;
+    return s.d+h>start&&s.d-h<end;
+  }).map(s=>{
+    const h=stationHalfLength(path.route,s)+9;
+    return [s.d-h,s.d+h];
+  });
+  let cursor=start;
+  const segments=[];
+  for(const [a,z] of stations){
+    if(a>cursor)segments.push([cursor,a]);
+    cursor=Math.max(cursor,z);
+  }
+  if(cursor<end)segments.push([cursor,end]);
+  const phase=ss.start+4.82;
+  for(const [a,z] of segments){
+    const x=d=>middle(d)+.019*Math.sin(d*.24);
+    b.ribbon(m.subdrain,a,z,(d,s)=>{
+      const c=-s*.5;
+      return [[c-.21,-.430],[c-.187,-.374],[c-.142,-.374],[c-.133,-.422],
+        [c+.133,-.422],[c+.142,-.374],[c+.187,-.374],[c+.21,-.43]];
+    },1.32,1.29);
+    for(const lane of [-.29,-.24]){
+      b.ribbon(m.cable,a,z,d=>{
+        const X=x(d)+lane, dip=.012*Math.sin((d+lane*37)*.47);
+        return [[X-.024,-.367+dip],[X-.017,-.332+dip],[X+.017,-.334+dip],[X+.024,-.367+dip]];
+      },1.4,1.39);
+    }
+    stepped(a+.35,z-.35,9.63,(d,k)=>{
+      const at=middle(d),warm=.80+.24*noisy(k*4.13);
+      b.box(m.oilConcrete,at,-.433,d,.343,.008,.67);
+      b.box(m.cast,at,-.378,d,1,1,1,0,drainCover,new T.Color(warm,warm,warm*.94));
+      if(k%3===0){
+        b.box(m.drain,at-.42,-.342,d+.33,.274,.138,.246);
+        b.box(m.bond,at-.42,-.271,d+.33,.259,.013,.229);
+        b.beam(m.cable,[at-.32,-.353,d+.442],[at-.24,-.357,d+.77],.033);
+        if(downtown)b.beam(m.bond,[at-.45,-.343,d+.22],[at-.25,-.323,d-.21],.027);
+      }
+    },phase);
+    stepped(a+.1,z-.1,3.21,d=>b.box(m.iron,x(d)-.265,-.355,d,.138,.047,.068),phase);
+  }
+}
 function buildTrack(path,f,start,end,quality){
   const b=new Batch(f),m=palette(),light=lightRail(path),low=quality==='low';
   const ss=sectionAt(path,(start+end)*.5),tunnel=ss.type==='tunnel',paved=ss.grade===3&&ss.type==='street';
   const onDeck=ss.type==='bridge'||ss.type==='viaduct';
   const longfellow=ss.type==='bridge'&&path.route==='Red'&&ss.end-ss.start>325;
   const family=tunnel?tunnelFamily(f,path.route,(start+end)*.5):'';
-  const slab=tunnel&&(family==='rednorth'||family==='bluecut');
-  const profiledConcrete=!tunnel&&path.route==='Orange'||path.route.startsWith('Green')&&ss.type==='viaduct'||slab;
+  const {slab,downtown}=railLocation(path,ss,(start+end)*.5,family);
+  const precast=!tunnel&&path.route==='Orange'||path.route.startsWith('Green')&&ss.type==='viaduct';
+  const daylightStart=ss.start>1?ss.start:-Infinity,daylightEnd=ss.end<path.length-1?ss.end:Infinity;
   const wired=overhead(path,(start+end)*.5);
   if(tunnel)b.ribbon(m.subdrain,start,end,(d,s)=>[[-s-2.58,-.51],[-s-1.16,-.485],[-s*.5,-.419],[1.16,-.485],[2.58,-.51]],2.55,1.13);
   else if(paved)b.ribbon(m.asphalt,start,end,(d,s)=>[[-s-2.52,-.09],[-s-1.46,-.048],[1.46,-.048],[2.52,-.09]],4.1);
   for(const other of [false,true]){
     const track=d=>other?-f.spacing(d):0;
     if(tunnel){
-      b.ribbon(slab?m.tunnelSlab:m.darkStone,start,end,(d,s)=>{
+      b.ribbon(trackBedWear(slab?m.tunnelSlab:m.darkStone,slab),start,end,(d,s)=>{
         const x=other?-s:0,n=d*.36;
         const cl=.021*Math.cos(n*.91+1.8)+.014*Math.sin(n*.14);
         const ag=slab?0:1;
         return [[x-1.60,-.42],[x-1.29,-.338+cl*ag],[x-.885,-.301-cl*.31*ag],[x-.32,-.307+cl*.43*ag],
           [x+.42,-.317+cl*.55*ag],[x+.892,-.297+cl*.22*ag],[x+1.28,-.322+cl*.69*ag],[x+1.60,-.423]];
       },slab?2.62:1.77,1.32);
-      if(!slab)stepped(start,end,low?.88:.66,(d,k)=>{
-        // Discontinuous coarse aggregate over the photo-mapped ballast.
-        // Keep chips below the sleepers, including at curves and section edges.
-        const center=track(d),s=other?25.7:0;
-        for(let j=0;j<(low?3:5);j++){
-          const a=noisy(k*11+j*1.713+s),c=noisy(k*5.37+j*7.21+s),dye=noisy(k*16.27+j*11.82+s);
-          const x=center+(a-.5)*2.68,z=d+(c-.5)*.46;
-          if(z<start||z>end)continue;
-          const q=f(z).quaternion.multiply(new T.Quaternion().setFromAxisAngle(up,a*9.77));
-          const rt=.024+.051*dye,yt=.013+.032*c;
-          const tint=.34+.60*noisy(k*78.7+j*16.6+s);
-          b.matrix(m.stoneChip,f.point(z,x,-.300+.011*Math.sin(d*.27)),q,new T.Vector3(rt,yt,rt*(.55+.78*a)),chipGeo,new T.Color(tint,tint*(.98+.05*a),tint*(.95+.08*c)));
-        }
-      },.118);
-      stepped(start,end,7.9,(d,k)=>{
-        const r=noisy(k*1.93+(other?33:0)),x=track(d);
-        if(slab){
-          b.box(m.wetPatch,x,-.302,d,2.89,.007,.036);
-          b.box(m.subdrain,x+.18,-.286,d,.84,.020,.087);
-        }
-        if(r<.60)b.box(m.oilConcrete,x+(r-.4)*.61,-.306,d,.34+r*.73,.009,1.02+r*.84,(r-.5)*.19);
-      },1.96);
+      if(!slab&&!low)gravelPockets(start,end,other,(d,x,y,w,h,l,a,v,oxide)=>{
+        const t=.41+.68*v;
+        b.box(m.stoneChip,track(d)+x,y,d,w,h,l,a,chipGeo,new T.Color(t*(1+.19*oxide),t*(.95-.09*oxide),t*(.90-.12*oxide)));
+      },{tunnel:true,fine:quality!=='high'});
     }
     if(!tunnel&&!paved&&!longfellow){
       // Out in the open, each track has its own shoulder and oil stain.
@@ -259,15 +353,15 @@ function buildTrack(path,f,start,end,quality){
           [x-1.44,-.318+c],[x-1.20,-.252+c],[x-.73,-.241+c*.47],[x,-.248+c],
           [x+.73,-.241-c*.47],[x+1.20,-.252-c],[x+1.44,-.318-c],
           [other?edge:x+2.52,other?-.323:-.80]];
-      },1.86,1.38);
+      },1.86,1.38,(d,s)=>other?-s:0);
     }
     if(!paved&&!tunnel&&quality==='high'){
       const rock=surface('crushed near-field stone',0x978f83,.93,.012);
-      gravelPockets(start,end,other,(d,x,y,w,h,l,a,t)=>{
-        const bright=.17+.68*t;
+      gravelPockets(start,end,other,(d,x,y,w,h,l,a,t,oxide)=>{
+        const bright=.30+.65*t;
         b.box(rock,track(d)+x,y,d,w,h,l,a,coarseChip,
-          new T.Color(bright,bright*(.92+.08*t),bright*(.86+.14*t)));
-      });
+          new T.Color(bright*(1+.20*oxide),bright*(.92+.08*t-.11*oxide),bright*(.86+.14*t-.16*oxide)));
+      },{bridge:longfellow});
     }
     if(longfellow){
       const bed=aggregateMaterial(true);
@@ -281,7 +375,7 @@ function buildTrack(path,f,start,end,quality){
         return [[x-lo,-.442],[x-lo+.33,-.338+grain],[x-1.23,-.248+grain],
           [x-.74,-.247+grain*.44],[x,-.256+grain*.66],[x+.74,-.246+grain*.56],
           [x+1.23,-.254+grain],[x+hi-.33,-.346+grain],[x+hi,-.442]];
-      },1.86,1.32);
+      },1.86,1.32,(d,s)=>other?-s:0);
       stepped(start,end,26.2,(d,k)=>{
         const c=track(d),left=other?-1:1;
         b.box(m.drain,c+left*1.65,-.367,d,.239,.017,.48);
@@ -290,25 +384,29 @@ function buildTrack(path,f,start,end,quality){
     }
     if(!paved){
       stepped(start,end,tiePitch,(d,k)=>{
-        const x=track(d),a=noisy(k+(other?21:0)),br=.73+.26*a;
-        const p=tunnel?.67+.29*(.5+.5*Math.cos(d*.41+Math.sin(d*.17)+(other?2.4:0))):1;
-        const tint=low&&!tunnel?null:new T.Color().setRGB(br*p,br*p*(.98+.045*a),br*p*(.94+.066*a));
-        b.box(profiledConcrete?m.tieC:tunnel?m.darkTie:longfellow?longfellowTimber():m.tie,x+(a-.5)*.025,-.249,d+(a-.5)*.029,2.53+(a-.5)*.12,.168,.205+.038*a,
-          (a-.5)*.021,low?baseBox:tieBox,tint);
-        if(!low){
-          for(const sign of [-1,1]){
-            const u=x+.75*sign;b.box(m.plate,u,-.153,d,.232,.023,.192);
-            for(const dir of [-1,1]){
-              b.box(profiledConcrete?m.joint:m.rust,u+dir*.082,-.129,d+dir*.021,.043,.038,.077,dir*.17);
-              if(k%2===0)b.box(m.iron,u+dir*.094,-.109,d+dir*.018,.033,.016,.028);
-            }
-          }
-          if(tunnel&&k%3===0)b.box(m.trackOil,x+(.8*a-.4),-.162,d,1.15+.35*a,.002,.082+.03*a);
+        const x=track(d),visual=sleeperAppearance(k+(other?67:0),d,{tunnel,poured:slab,bridge:longfellow,orange:precast,light});
+        const a=visual.tint,day=tunnel?portalBlend(d,daylightStart,daylightEnd):0;
+        const value=visual.age*(tunnel?.82+.19*day+.11*(Math.sin(d*.29+Number(other)*.9)**2):1.02);
+        const tint=new T.Color(value*(.99+.075*(1-a)),value*(.97+.042*day),value*(.90+.075*a+.15*day));
+        const tie=visual.concrete?m.tieC:tunnel?m.darkTie:longfellow?longfellowTimber():m.tie;
+        if(!slab){
+          const width=visual.concrete?2.50:2.56+(a-.5)*.16;
+          b.box(trackTieWear(tie,visual.concrete),x+(a-.5)*.024,-.25,d+(a-.5)*.025,width,.169,
+            visual.concrete?.261:.218+.032*a,(a-.5)*.025,low?baseBox:visual.concrete?sleeperForms.concrete:sleeperForms.wood,tint);
+        }
+        for(const sign of [-1,1]){
+          const u=x+runningRailGaugeCenter*sign;
+          if(slab)b.box(m.tunnelSlab,u,-.231,d,downtown?.32:.415,.152,downtown?.286:.33,0,low?baseBox:sleeperForms.concrete,tint);
+          if(low)continue;
+          const shade=.76+.34*a, hardware=new T.Color(shade*(.99+.07*day),shade,shade*(.94+.08*day));
+          const set=railHardwareFamilies[visual.kind];
+          b.box(m.cast,u,0,d,1,1,1,0,set.far,hardware);
+          if(quality==='high')b.box(m.cast,u,0,d,1,1,1,0,set.detail,hardware);
         }
       });
     }
     for(const sign of [-1,1]){
-      const rail=(d,s)=>(other?-s:0)+sign*.75;
+      const rail=(d,s)=>(other?-s:0)+sign*runningRailGaugeCenter;
       const strip=(mat,cross)=>b.ribbon(mat,start,end,(d,s)=>{const x=rail(d,s);return cross.map(([a,y])=>[a+x,y])},1.6,1.47);
       if(!paved)strip(m.rust,[[-.073,-.153],[-.072,-.143],[-.021,-.125],[-.009,-.103],[-.008,-.044],[.008,-.044],[.009,-.103],[.021,-.125],[.072,-.143],[.073,-.153]]);
       strip(m.steel,[[-.029,-.049],[-.036,-.039],[-.037,-.017],[-.031,-.006],[-.025,-.002]]);
@@ -328,16 +426,18 @@ function buildTrack(path,f,start,end,quality){
       b.ribbon(tunnel?m.guardDark:longfellow?longfellowGuard():m.guard,start,end,(d,s)=>{const x=contact(d,s);return [[x-.113,.157],[x-.113,.224],[x+.107,.225],[x+.107,.163]]},1.5);
       stepped(start,end,2.62,(d,k)=>{
         const x=contact(d,f.spacing(d));
-        b.box(m.iron,x,-.04,d,.158,.253,.109);
-        if(tunnel&&k%5===0)b.box(m.bronze,x-.016,-.079,d+.143,.179,.099,.071);
+        if(low)b.box(m.iron,x,-.04,d,.158,.253,.109);
+        else {
+          const a=noisy(k*7.16+(other?15:0));
+          const shade=(tunnel?.47:.71)+.29*a;
+          const tone=new T.Color(shade,shade*(.96+a*.035),shade*(.90+a*.072));
+          b.box(m.cast,x,0,d,1,1,1,0,contactInsulator.far,tone);
+          if(quality==='high')b.box(m.cast,x,0,d,1,1,1,0,contactInsulator.detail,tone);
+        }
+        if(!low&&tunnel&&k%5===0)b.box(m.bronze,x-.016,-.079,d+.143,.179,.099,.071);
       });
     }
-    if(tunnel&&!low&&!other)stepped(start,end,11.7,d=>{
-      // Damped inboard service trough; below floating track gauge.
-      const x=f.spacing(d)>5.8?-1.21:-1.42;
-      b.box(m.drain,x,-.269,d,.176,.043,.832);
-      for(let k=-3;k<=3;k++)b.box(m.plate,x,-.242,d+k*.104,.192,.011,.036);
-    });
+    if(tunnel&&!low&&!other)underTrackServices(b,m,path,f,start,end,ss,downtown);
     if(wired){
       const h=path.route==='Mattapan'?4.69:4.73;
       const wave=d=>Math.sin(d*Math.PI/27)*.085;
@@ -404,8 +504,23 @@ function buildTrack(path,f,start,end,quality){
     }
   },35);
   const track=b.build();
-  const near=track.group.children.find(m=>m.geometry===coarseChip);
-  if(near)track.update=({eyeD})=>{near.visible=eyeD>=start-40&&eyeD<end+40};
+  const close=[],far=[],stones=[];
+  for(const part of track.group.children){
+    const geo=part.geometry;
+    if(geo===coarseChip||geo===chipGeo)stones.push(part);
+    if(geo.name?.startsWith('Rail fastener ')||geo===contactInsulator.far||geo===contactInsulator.detail){
+      if(geo.name.endsWith('detail'))close.push(part);
+      else far.push(part);
+    }
+  }
+  let near=false;
+  track.update=({eyeD})=>{
+    const range=near?28:22;
+    near=close.length>0&&eyeD>=start-range&&eyeD<end+range;
+    for(const p of close)p.visible=near;
+    for(const p of far)p.visible=!near;
+    for(const p of stones)p.visible=eyeD>=start-42&&eyeD<end+44;
+  };
   return track;
 }
 function turret(b,m,x,d,dir){
@@ -520,21 +635,21 @@ function aggregateMaterial(bridge){
   // rust/soot dispersion is layered over its individual stone fragments.
   if(!mat.userData.bridgeMaterial){
     mat.userData.bridgeMaterial=true;
-    mat.customProgramCacheKey=()=> 'graded-aggregate-4';
+    mat.customProgramCacheKey=()=> 'graded-aggregate-rail-centered-5';
     const facets=sharedAggregate??=fracturedGranite();
     mat.bumpMap=facets;
     mat.onBeforeCompile=s=>{
       s.uniforms.bridgeWet=bridgeWear;s.uniforms.facets={value:facets};
       s.vertexShader='varying vec2 bedUV;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n bedUV=uv;');
       s.fragmentShader='uniform float bridgeWet; uniform sampler2D facets; varying vec2 bedUV;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-        float p=bedUV.x*1.86, d=bedUV.y*1.86;
+        float p=bedUV.x*1.86-2.65, d=bedUV.y*1.86;
         float tie = exp(-pow(abs(fract(d/${tiePitch}+.5)-.5)*4.2,3.0));
-        float stain=.39*exp(-pow(abs(p-2.10)*1.34,2.0));
+        float stain=.39*exp(-pow(abs(p)*1.34,2.0));
         float shoulder=.14+.11*(sin(d*.19+p*2.35)*sin(d*.051-p*4.23));
         float rock=texture2D(facets,bedUV).r;
         float patches=texture2D(facets,bedUV*.42+vec2(.17,.9)).r-.44;
         float granular=clamp(.98+1.52*(rock-.44)+.87*patches,.29,2.02);
-        float oxide=.73*exp(-pow(abs(abs(p-2.1)-.75)*5.2,2.));
+        float oxide=.73*exp(-pow(abs(abs(p)-.75)*5.2,2.));
         diffuseColor.rgb*=vec3(1.12,1.065,.993)*(1.-stain*.57)*(1.-tie*.42)*(1.+shoulder)*(1.-bridgeWet*.26)*granular;
         diffuseColor.rgb*=mix(vec3(1.),vec3(.86,.70,.62),oxide);`);
     };
@@ -805,7 +920,26 @@ export class RailScene{
       if(d<b)tube(d,b,d===a,true);
     }
   }
+  build(c){
+    c.entity=c.make();this.scene.add(c.entity.group);this.active.add(c);
+    return c.entity.group;
+  }
+  // While the passenger is still on the stairs, build at most one nearby
+  // piece per frame. This rail has a detached root: it never moves the
+  // original platform or changes which vehicles can open their doors.
+  stageNext(d){
+    if(!this.staged)this.staged=this.chunks
+      .filter(c=>c.b>=d-92&&c.a<=d+92)
+      .sort((a,b)=>Math.max(a.a-d,d-a.b)-Math.max(b.a-d,d-b.b));
+    const c=this.staged.shift();
+    return c&&!c.entity?this.build(c):null;
+  }
+  attach(scene){
+    for(const c of this.active)scene.add(c.entity.group);
+    this.scene=scene;this.staged=null;
+  }
   update(d,night,wet,time,initial=false,eyeD=d,enclosed=false){
+    trackWet.value=wet;
     const horizon=this.quality==='low'?340:510;
     const tunnel=sectionAt(this.path,d).type==='tunnel';
     const pending=[];
@@ -818,7 +952,7 @@ export class RailScene{
     }
     pending.sort((a,b)=>Math.max(a.a-d,d-a.b)-Math.max(b.a-d,d-b.b));
     for(const c of pending){
-      c.entity=c.make();this.scene.add(c.entity.group);this.active.add(c);
+      this.build(c);
       if(!initial&&Math.max(c.a-d,d-c.b)>165)break;
     }
     const paved=cache.get('asphalt');

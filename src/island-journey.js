@@ -2,16 +2,19 @@
 // geometry and the player's world pose until physically inside the other car.
 import {islandMatches,createIslandTransfer} from './island.js';
 import {platformNavigation} from './station-navigation.js';
-import {createMetricFrame} from './geometry.js';
-import {doorways,pathToDoor,playerCrossingPath} from './walking.js';
+import {createMetricFrame,sectionAt} from './geometry.js';
+import {BODY,doorways,pathToDoor,playerCrossingPath} from './walking.js';
 
-export function prepareIsland({network,service,run,stop,sourceNav,mode,now,scheduleNow,terrain,alignment}){
- const match=islandMatches(network,run.path,stop)[0];
- if(!match||!sourceNav)return null;
+const onDeck=(sample,player)=>player.side===-1&&sample?.inside&&sample.inBounds&&
+ (player.y===undefined||Number.isFinite(player.y)&&Math.abs(player.y-sample.floor)<=.10);
+
+export function prepareIsland({network,service,run,stop,sourceNav,sourceSide,preferredPathId,mode,now,scheduleNow,terrain,alignment}){
+ const match=islandMatches(network,run.path,stop,{sourceSide,preferredPathId})[0];
+ if(!match||!sourceNav?.sample(stop.d,-1)?.inside)return null;
  const frame=createMetricFrame(match.path,terrain,alignment),path=frame.path,other=path.stops[match.index];
- const transfer=createIslandTransfer({fromFrame:run.frame,fromStop:stop,toFrame:frame,toStop:other});
+ const transfer=createIslandTransfer({fromFrame:run.frame,fromStop:stop,toFrame:frame,toStop:other,sourceSide});
  if(!transfer)return null;
- const nav=platformNavigation({route:path.route,stop:other,type:'surface',frame});
+ const nav=platformNavigation({route:path.route,stop:other,type:sectionAt(path,other.d).type,frame});
  // No train is invented at the other edge. This is a track and a service
  // query; the original train keeps its own Run and clock throughout.
  const track={frame,path,stop:other,vehicle:run.vehicle,live:run.live,light:run.light};
@@ -22,6 +25,7 @@ export function prepareIsland({network,service,run,stop,sourceNav,mode,now,sched
 
 export function routeAcross(island,player,other){
  const {sourceNav:nav,transfer}=island;
+ if(!onDeck(nav.sample(player.d,-1,player.x),player)||!nav.canStand(player.d,player.x,{side:-1,radius:BODY}))return null;
  // This is an ordinary, collision-tested walk, never a view change or jump.
  const options=[];
  for(const [start,end] of transfer.forward){
@@ -42,7 +46,7 @@ export function routeAcross(island,player,other){
 
 export function farSide(island,player){
  const nav=island.sourceNav,q=nav.sample(player.d,-1,player.x);
- if(!q?.inside)return false;
+ if(!onDeck(q,player))return false;
  const range=Math.abs(player.x-q.back),gap=Math.abs(player.x-q.edge);
  return island.selected?range<gap+.39:range+.39<gap;
 }

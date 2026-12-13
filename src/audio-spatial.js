@@ -61,3 +61,30 @@ export function createStepPlan(){
     return {pan:foot?.15:-.15,speed,...walkingSurface(state)};
   };
 }
+
+const smooth=(a,b,n)=>{const t=clamp((n-a)/(b-a),0,1);return t*t*(3-2*t);};
+
+// The doorway is an acoustic opening, distinct from the train as a sound source.
+export function acousticAperture(state={},space=listenerSpace(state)){
+  const depth=clamp(state.tunnel,0,1),surface=1-smooth(.20,.79,depth);
+  const door=clamp(state.door,0,1);
+  const side=Number.isFinite(state.side)?clamp(state.side,-1,1):0;
+  const opening=smooth(.025,.92,door);
+  const dist=Number.isFinite(state.doorDistance)?clamp(state.doorDistance,.25,48):2.75;
+  const relative=Number.isFinite(state.doorPan)?clamp(state.doorPan,-1,1):side*.65;
+  const passengerDoor=space.passenger?1:space.cab?.23:0;
+  const through=1/(1+(dist/5.5)**1.48);
+  const onboard=space.mounted;
+  // Preserve an exterior listener's established room level; a closed carriage
+  // only passes a little wall-borne ambience, and the cab's bulkhead shields it.
+  const leak=onboard ? (.008+opening*(space.cab?.078:.51))*through : 0;
+  const level=onboard ? leak : space.ambience*(space.platform?.44:.26);
+  return {
+    level,depth,surface,doorOpening:opening,
+    pan:onboard&&opening>0?relative*opening*passengerDoor*.79:0,
+    // A slit has very little high-band radiation; a fully open pair is not a wall.
+    cutoff:onboard?(520+opening*(2680+1840*surface))*(!space.cab?1:.69):3900+surface*3200,
+    diffuseGate:onboard?(space.cab?.26+.42*opening:.28+.56*opening):1,
+    cabinSend:space.passenger?.50-.16*opening:space.cab?.39-.03*opening:0
+  };
+}

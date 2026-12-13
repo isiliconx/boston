@@ -2,7 +2,8 @@ import {frame,rrect,silk,mix,clamp} from './trainGeo.js';
 import {bodyHalf,roofY} from './trainBody.js';
 import {carSideX} from './trainSpec.js';
 import {passengerEnd} from './train-bulkhead.js';
-import {externalStyle,exteriorMaterials,frontOffset,faceBolt,faceStitch,markerModule,bufferShroud,endSafetyRails,crrcSafetyFork,crrcDropStep,crrcCoupler} from './trainExterior.js';
+import {externalStyle,exteriorMaterials,frontOffset,faceBolt,faceStitch,bufferShroud,endSafetyRails,crrcSafetyFork,crrcDropStep,crrcCoupler} from './trainExterior.js';
+import {crrcFaceLayout,crrcLamps} from './train-lamps.js';
 export {frontOffset} from './trainExterior.js';
 
 function skinOutline(p) {
@@ -87,8 +88,9 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
   const isCRRC=p.id==='red'||p.id==='orange', isBlue=p.id==='blue';
   const isLegacy=p.id==='red18'||p.heavyOld, isPCC=p.heritage, isT7=p.id==='type7', isT8=p.id==='type8', isT9=p.id==='type9';
   const simplified=!operating&&!p.articulated&&!p.heritage;
+  const crrc=isCRRC?crrcFaceLayout(p):null;
   const Z=(x,y,off=0)=>sign*(H-frontOffset(p,x,y)+off);
-  const pr=offset=>Object.assign((x,y)=>[x,y,Z(x,y,offset)],{resolution:simplified?[.447,.846]:lowDetail?[.409,.675]:[p.heritage?.155:.229,.590]});
+  const pr=offset=>Object.assign((x,y)=>[x,y,Z(x,y,offset)],{resolution:isCRRC?(simplified?[.405,.735]:lowDetail?[.160,.560]:[.132,.41]):simplified?[.447,.846]:lowDetail?[.409,.675]:[p.heritage?.155:.229,.590]});
   const pane=(w,off,k,f=.026)=>{
     const [a,c,b0,d,r]=w;
     if(!simplified&&!lowDetail) {
@@ -108,17 +110,18 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
   if(operating&&!lowDetail)b.shape(m.polymer,hull.map(([x,y])=>[x*.998,y]),holes,pr(-.061));
   if(isCRRC||isT8||isT9||p.id==='red18') {
     const low=isCRRC?p.sill+.032:p.id==='red18'?p.windowBottom-.096:p.sill+.214;
-    const xmax=hw*(isCRRC?.926:isT9?.93:.902);
+    const xmax=hw*(isCRRC?(p.id==='orange'?.953:.943):isT9?.93:.902);
     const top=p.id==='red18'?p.windowTop+.105:isT9?3.067:p.shoulder-.041;
-    const xlo=isCRRC?hw*.790:xmax*.94;
+    const xlo=isCRRC?hw*.776:xmax*.94;
     const crown=p.id==='red18'||isT9?0:(p.H-p.shoulder)*.69;
     const mask=[[-xlo,low],[xlo,low],[xmax,low+.125],[xmax-.012,top-.065],[xmax-.109,top+.008],
       [xmax*.48,top+crown],[0,top+crown*1.24],[-xmax*.48,top+crown],
       [-xmax+.109,top+.008],[-xmax+.012,top-.065],[-xmax,low+.125]];
     // Blue/01800 window bands expand slightly below the glass opening;
     // the outboard aperture never cuts across the border of the applique.
-    b.shape(isCRRC?m.face:m.exteriorDark,mask,holes,pr(.015));
-    if(!simplified&&!lowDetail)faceStitch(b,m.exteriorGrey,pr(.026),[...mask.slice(1,-1), mask[mask.length-1]],.007);
+    b.shape(isCRRC?m.face:m.exteriorDark,mask,holes,pr(isCRRC?.023:.015));
+    if(!simplified&&!lowDetail)
+      faceStitch(b,isCRRC?m.exteriorDark:m.exteriorGrey,pr(.030),mask.slice(1),isCRRC?.009:.007);
     if(isT8||isT9) {
       const y=isT8?1.509:1.432;
       const w=hw*(isT8?.56:.485),w0=hw*(isT8?.82:.329);
@@ -130,23 +133,39 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
     }
     if(isCRRC){
       if(!simplified){
+        // Small painted corner infills interrupt the black apron just above
+        // the drop steps. Project them to the same curved steel front.
+        for(const s of [-1,1]){
+          const y=p.sill+.018,hi=y+(p.id==='orange'?.169:.191);
+          const tab=[[hw*.774,y],[carSideX(p,y)*.994,y],[carSideX(p,hi)*.994,hi],
+            [hw*.854,hi],[hw*.829,hi-.043],[hw*.775,hi-.043]].map(([x,y])=>[s*x,y]);
+          b.shape(m.exteriorColor,tab,[],pr(.039));
+          if(!lowDetail){
+            faceStitch(b,m.exteriorDark,pr(.045),tab.slice(3),.008);
+            faceBolt(b,m,Z,sign,s*hw*.882,y+.102,.005,.043);
+          }
+        }
         const buffer=(x,y)=>[x,y,Z(x,y)+sign*.058];
-        const length=hw*.776, y=p.sill+.105;
+        const length=hw*.827, y=p.sill+.086;
         const rail=Array.from({length:18},(_,i)=>[mix(-length,length,i/17),y]);
-        faceStitch(b,m.exteriorDark,buffer,rail,.151);
-        for(const off of [-.041,.002,.043]){
+        faceStitch(b,m.exteriorDark,buffer,rail,.137);
+        for(const off of [-.035,.002,.039]){
           const path=rail.map(([x,y])=>[x,y+off]);
           faceStitch(b,m.exteriorGrey,(x,y)=>[x,y,Z(x,y)+sign*.067],path,.023);
           faceStitch(b,m.crrcZinc,(x,y)=>[x,y,Z(x,y)+sign*.073],path.map(([x,y])=>[x,y+.007]),.006);
         }
         if(!lowDetail)for(let i=-4;i<=4;i++)faceBolt(b,m,Z,sign,i*length*.211,y-.060,.009,.071);
         b.shape(m.exteriorDark,rrect(-hw*.28,mid+.038,hw*.28,p.windowTop+.056,.083),[rrect(...wins[1])],pr(.025));
-        frame(b,m.exteriorGrey,-hw*.283,mid+.047,hw*.283,p.windowTop+.058,.066,.015,pr(.036));
+        b.shape(m.crrcDoor,rrect(-hw*.263,mid+.061,hw*.263,p.windowTop+.040,.069),[rrect(...wins[1])],pr(.032));
+        frame(b,m.exteriorGrey,-hw*.283,mid+.047,hw*.283,p.windowTop+.058,.066,.008,pr(.037));
         for(const s of [-1,1]){
           const x=s*hw*.322,z=Z(x,mid+.55)+sign*.077;
           b.rod(m.chrome,[x,mid+.076,z],[x,mid+1.40,z],.012,8);
           for(const y of [mid+.085,mid+1.393])faceBolt(b,m,Z,sign,x,y,.018,.078);
           crrcSafetyFork(b,m,p,Z,sign,s,lowDetail);
+          if(!lowDetail)for(const yy of [p.windowTop-.097,p.windowBottom+.058]){
+            faceBolt(b,m,Z,sign,s*hw*.888,yy,.006,.036);
+          }
         }
       }
     }
@@ -205,8 +224,8 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
   if(simplified)passengerEnd({b,m,p,atlas,sign,H,Z,window:wins[0],low:lowDetail});
   if(!simplified) {
     const textureRight=[sign,0,0];
-    const y=p.windowTop+(isT9?.448:isT8?.259:isT7?.246:isPCC?.169:isBlue?.298:.241);
-    const w=isCRRC?hw*.963:hw*(isT9?1.48:isPCC?1.09:isT7?1.32:isBlue?.956:isLegacy?.862:1.02),h=isCRRC?.262:isT9?.218:isPCC?.194:.181;
+    const y=crrc?.sign.y??p.windowTop+(isT9?.448:isT8?.259:isT7?.246:isPCC?.169:isBlue?.298:.241);
+    const w=crrc?.sign.w??hw*(isT9?1.48:isPCC?1.09:isT7?1.32:isBlue?.956:isLegacy?.862:1.02),h=crrc?.sign.h??(isT9?.218:isPCC?.194:.181);
     if(!isPCC||front){
       const rim=rrect(-w*.5-.032,y-h*.5-.031,w*.5+.032,y+h*.5+.031,.035,5);
       const edge=rrect(-w*.5-.017,y-h*.5-.016,w*.5+.017,y+h*.5+.016,.030,5);
@@ -219,25 +238,30 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
       for(let j=0;j<8;j++){
         const L=j/8,R=(j+1)/8,x0=sign*(-w*.5+w*L),x1=sign*(-w*.5+w*R),a=y-h*.5,c=y+h*.5;
         const proj=pr(.068);
-        b.quad(atlas.material,proj(x0,a),proj(x1,a),proj(x1,c),proj(x0,c),[[mix(u0,u1,L),v0],[mix(u0,u1,R),v0],[mix(u0,u1,R),v1],[mix(u0,u1,L),v1]]);
+        b.quad(crrc?atlas.destination:atlas.material,proj(x0,a),proj(x1,a),proj(x1,c),proj(x0,c),[[mix(u0,u1,L),v0],[mix(u0,u1,R),v0],[mix(u0,u1,R),v1],[mix(u0,u1,L),v1]]);
       }
     }
-    const serialY=isCRRC?mid+.269:isBlue?p.windowTop-.112:isT7?wins[0][1]-.28:isT8?1.025:isT9?1.117:isPCC?1.432:isLegacy?p.windowTop+.165:mid+.64;
+    const serialY=crrc?.serial.y??(isBlue?p.windowTop-.112:isT7?wins[0][1]-.28:isT8?1.025:isT9?1.117:isPCC?1.432:isLegacy?p.windowTop+.165:mid+.64);
     const serialX=isBlue||isLegacy?-sign*hw*(isLegacy?.691:.585):isT7?-sign*hw*.548:0;
-    const serW=isCRRC||isBlue||isLegacy?.372:.305;
+    const serW=crrc?.serial.w??(isBlue||isLegacy?.372:.305);
     if(isCRRC){
-      b.box(m.exteriorDark,serialX,serialY,Z(0,serialY)+sign*.044,serW+.061,.106,.037);
-      for(const s of [-1,1])faceBolt(b,m,Z,sign,s*(serW*.5+.019),serialY,.008,.067);
+      b.box(m.exteriorDark,serialX,serialY,Z(0,serialY)+sign*.046,serW+.017,crrc.serial.h+.013,.019);
+      for(const s of [-1,1])faceBolt(b,m,Z,sign,s*(serW*.5-.013),serialY+.043,.005,.078);
     }
-    silk(b,atlas,'serial',[serialX,serialY,Z(serialX,serialY)+sign*.076],serW*(isCRRC?1.08:1),.179,textureRight);
+    silk(b,atlas,'serial',[serialX,serialY,Z(serialX,serialY)+sign*.076],serW,crrc?.serial.h??.179,textureRight);
     if(!p.articulated&&!p.heritage&&wins.length===3){
       const wy=wins[1][3]-.138;
       const wz=Z(0,wy)-sign*.042;
       b.box(m.rubber,0,wy,wz,.254,.081,.006);
       for(const k of [-1,1])silk(b,atlas,'exit',[0,wy,wz+sign*k*.004],.249,.075,[sign*k,0,0]);
-      if(isCRRC)for(const y of [wins[1][3]-.30,wins[1][1]-.077]) {
-        const x=-sign*.254,z=Z(x,y)+sign*.070;
-        b.rod(m.chrome,[x,y,z],[x+sign*.100,y,z],.012,7);
+      if(isCRRC){
+        for(const y of [wins[1][3]-.30,wins[1][1]-.077]) {
+          const x=-sign*.254,z=Z(x,y)+sign*.070;
+          b.rod(m.exteriorDark,[x,y,z-sign*.028],[x,y,z],.017,8);
+          b.rod(m.chrome,[x,y,z],[x+sign*.100,y,z],.011,7);
+        }
+        const y=wins[1][1]-.061;
+        silk(b,atlas,'exit',[0,y,Z(0,y)+sign*.041],.211,.036,textureRight);
       }
     }
     if(!(front&&lights==='lead'))for(const {x,y,w,h,s} of wiperAnchors(p,wins))wiper(b,m,p,Z,x,y,w,h,s);
@@ -257,15 +281,14 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
       faceLamp(b,m,p,Z,x,y,.074,'exteriorLens',11,false);
       faceLamp(b,m,p,Z,x*1.28,y+.040,.037,'exteriorRedLens',10,false);
     }
+  } else if(isCRRC){
+    crrcLamps(b,m,p,Z,sign,lights,detail);
   } else {
     for(const s of [-1,1]){
-      const x=s*hw*(isCRRC?.605:isT9?.640:isT8?.743:isT7?.652:.62);
-      const y=isCRRC?mid+.145:isBlue?mid+.239:isT7?mid+.286:isT8?.997:isT9?1.056:mid+.199;
+      const x=s*hw*(isT9?.640:isT8?.743:isT7?.652:.62);
+      const y=isBlue?mid+.239:isT7?mid+.286:isT8?.997:isT9?1.056:mid+.199;
       const head=lights==='lead'?'headlight':'exteriorLens', tail=lights==='tail'?'taillight':'exteriorRedLens';
-      if(isCRRC) {
-        faceLamp(b,m,p,Z,x,y,.095,head);
-        for(const Y of [y,p.windowTop+.237])markerModule(b,m,Z,sign,x*1.245,Y,lights==='tail');
-      } else if(isBlue) {
+      if(isBlue) {
         faceLamp(b,m,p,Z,x,y,.077,head);
         faceLamp(b,m,p,Z,s*hw*.775,y+.005,.047,tail,14);
         if(!simplified)faceLamp(b,m,p,Z,s*hw*.683,p.windowTop+.186,.034,lights==='lead'?'amber':'exteriorRedLens',12);
@@ -288,10 +311,6 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
         faceLamp(b,m,p,Z,x*.82,3.498,.047,tail,14);
         faceLamp(b,m,p,Z,x*1.12,3.475,.056,lights==='lead'?'headlight':'exteriorLens',14);
       }
-    }
-    if(isCRRC && lights!=='off'){
-      const y=p.H-.130;b.round(m.exteriorDark,0,y,Z(0,y)+sign*.026,.151,.047,.042,.012);
-      b.round(lights==='lead'?m.amber:m.exteriorLens,0,y,Z(0,y)+sign*.044,.116,.028,.013,.008);
     }
   }
   // Front-only glazed rear-view housings from the CAF and PCC profiles.

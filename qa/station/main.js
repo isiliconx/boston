@@ -39,7 +39,7 @@ function rail(frame,from,to,offset){
   scene.add(ob);return ob;
 }
 const normalize=s=>s.toLowerCase().replace(/[^a-z\d]/g,'');
-export function show({route='Red',name='Kendall/MIT',dir=0,view='cab',night=0,quality='high',pathId,integrated=false}={}){
+export function show({route='Red',name='Kendall/MIT',dir=0,view='cab',night=0,quality='high',pathId,integrated=false,cleanPlate=false,lightProxy=true,atFraction,patchLook=0}={}){
    clean(); scene.clear();
    const path=network.paths.find(p=>p.id===pathId&&p.stops.some(s=>normalize(s.name)===normalize(name))) ??
      network.paths.find(p=>p.route===route&&p.direction===dir&&p.stops.some(s=>normalize(s.name)===normalize(name)));
@@ -77,12 +77,21 @@ export function show({route='Red',name='Kendall/MIT',dir=0,view='cab',night=0,qu
    let eyeHeight=isLight?1.88:2.46;
    if(view==='walk'||view==='wall'){
      const nav=platformNavigation({route,stop,type,frame});
-     const going=view==='walk'?-hl*.24:hl*.047;
+     const going=Number.isFinite(atFraction)?hl*atFraction:view==='walk'?-hl*.24:hl*.047;
      const q=nav.sample(d+going,side);
      const aim=view==='wall'?q.back:q.edge+side*.37;
      const x0=nav.clamp(d+going,q.edge+side*(view==='wall'?1.33:.79),{side,radius:.22});
      camera.position.copy(at(x0.x,x0.d-d,x0.y+1.67));
-     camera.lookAt(at(aim,going+(view==='wall'?1.4:24),x0.y+(view==='wall'?1.56:1.39)));
+     camera.lookAt(at(aim+side*patchLook,going+(view==='wall'?1.4:24),x0.y+(view==='wall'?1.56:1.39)));
+   }else if(view==='collar'){
+     camera.position.copy(at(side*3.33,-hl+1.09,2.97));
+     camera.lookAt(at(-1.15,-hl+16.1,3.28));
+   }else if(view==='stairs'){
+     const a=hl*.299;
+     const nav=platformNavigation({route,stop,type,frame});
+     const q=nav.sample(stop.d+a,side);
+     camera.position.copy(at(q.edge+side*(q.width*.54),a-5.1,q.y+1.66));
+     camera.lookAt(at(q.edge+side*(q.width*.58),a+3.4,q.y+2.35));
    }else if(view==='approach'){
      camera.position.copy(at(.52,-half-8.0,eyeHeight));
      camera.lookAt(at(0,-half+13.,eyeHeight-.09));
@@ -107,7 +116,7 @@ export function show({route='Red',name='Kendall/MIT',dir=0,view='cab',night=0,qu
      camera.position.copy(at(.31,-hl*.68,eyeHeight));
      camera.lookAt(at(.10,hl*.77,eyeHeight-.29));
    }
-   if(inside){
+   if(inside&&lightProxy&&(view==='cab'||view==='approach'||view==='tunnel')){
      const head=new T.SpotLight('#ffeecf',92,44,Math.PI/5,.79,1.1);
      head.position.copy(camera.position);head.target.position.copy(at(0,-hl*.30,1.1));scene.add(head,head.target);
    }
@@ -140,6 +149,7 @@ export function show({route='Red',name='Kendall/MIT',dir=0,view='cab',night=0,qu
       for(const a of rr){a.geometry.dispose();a.material.dispose();}
    };
    const summary={route,stop:stop.name,id:stop.id,model:profile(route,stop,type,path.direction,path.headsign).kind,type,view,integrated,...renderer.info.render,ms:Math.round(n),materials: count(renderer.info.memory)};
+   document.getElementById('caption').hidden=cleanPlate;
    document.getElementById('caption').textContent=JSON.stringify(summary,null,1);window.qa=summary;return summary;
 }
 window.show=show;

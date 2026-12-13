@@ -2,6 +2,7 @@ import * as T from 'three';
 import {MeshBatch,polygon,boundsOf,unpack,Y} from './city-geometry.js';
 import {hash} from './city-materials.js';
 import {createShore} from './city-shore.js';
+import {reflectRiverTowers,RIVER_TOWER_IDS} from './city-river-towers.js';
 
 // This pass contains only a batched GIS silhouette. It never renders the
 // main scene recursively (no trains, particles, shadows or post-processing).
@@ -10,7 +11,7 @@ const REFLECT_PLANE=new T.Vector3(0,1,0);
 const TEMP={
  world:new T.Vector3(),direction:new T.Vector3(),orientation:new T.Quaternion(),look:new T.Vector3(),color:new T.Color(),
 };
-function hull(batch,rings,y,top,base,id){
+function hull(batch,rings,y,top,base,id,spacing=3.1){
  const p=rings[0],stories=Math.max(1,Math.round((top-y)/3.8));
  polygon(batch,[p],top,base.clone().multiplyScalar(1.18),.001);
  for(let i=0;i<p.length;i++){
@@ -18,7 +19,7 @@ function hull(batch,rings,y,top,base,id){
   if(l<.25)continue;
   const normal=[dz/l,0,-dx/l];
   const c=base.clone().multiplyScalar(.72+.22*Math.abs(.58*normal[0]-.82*normal[2]));
-  const cols=Math.max(1,Math.round(l/3.1)),u=2+Math.floor(hash(i,id)*256),v=2+Math.floor(hash(id,i+213)*154);
+  const cols=Math.max(1,Math.round(l/spacing)),u=2+Math.floor(hash(i,id)*256),v=2+Math.floor(hash(id,i+213)*154);
   batch.quad([b[0],y,b[1]],[a[0],y,a[1]],[a[0],top,a[1]],[b[0],top,b[1]],normal,[[u,v],[u+cols,v],[u+cols,v+stories],[u,v+stories]],c);
  }
 }
@@ -33,7 +34,7 @@ export function createReflection(data,ground,resource,sourceScene,path,frame,sho
  const previousOrientation=new T.Quaternion();
  let previousNight=NaN,previousWet=NaN;
  const sun=new T.Vector3(.6,.65,.4).normalize();
- const sunUniform={value:sun},sunStrength={value:.7};
+ const sunUniform={value:sun},sunStrength={value:.7},sunTint={value:new T.Color(0xffe6c8)};
  fill.onBeforeCompile=s=>{
   s.uniforms.cityFrameLight=frameLight;s.uniforms.cityFrameNight=frameNight;
   s.vertexShader='varying vec2 cityMirrorPane;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n cityMirrorPane=uv;');
@@ -46,9 +47,10 @@ export function createReflection(data,ground,resource,sourceScene,path,frame,sho
     vec2 dx=fwidth(cityMirrorPane);
     float blur=clamp(max(dx.x,dx.y)-.12,0.0,1.0);
     float glass=1.0-max(smoothstep(.20,.31,inPane.x),smoothstep(.23,.37,inPane.y));
-    float lit=mix(glass*smoothstep(.57,.93,rand),.09,blur);
-    vec3 warm=mix(vec3(.54,.23,.085),vec3(.21,.39,.50),step(.83,rand));
-    diffuseColor.rgb+=warm*lit*cityFrameNight*.49;
+    float row=fract(sin(dot(vec2(tile.y,fract(cityMirrorPane.x*.004)),vec2(41.1,99.8)))*3861.19);
+    float lit=mix(glass*smoothstep(.69,1.02,.66*rand+.49*row),.053+.033*row,blur);
+    vec3 warm=mix(vec3(.65,.43,.28),vec3(.53,.65,.83),smoothstep(.57,.87,rand));
+    diffuseColor.rgb+=warm*lit*cityFrameNight*.57;
    }`);
  };
  function build(){
@@ -58,7 +60,7 @@ export function createReflection(data,ground,resource,sourceScene,path,frame,sho
    if(!tile.b||ix< -6400||ix>4300||iz< -4200||iz>3500)continue;
    const index=Math.floor(i/4)+','+Math.floor(j/4);
    for(const [h,style,known,id,co] of tile.b){
-    if(h/scale<8.5)continue;
+    if(h/scale<8.5||RIVER_TOWER_IDS.has(id))continue;
     const poly=unpack(co.slice(0,1),scale);
     if(!poly[0]?.length)continue;
     const b=boundsOf(poly[0]),x=ix+(b[0]+b[2])*.5,z=iz+(b[1]+b[3])*.5,A=(b[2]-b[0])*(b[3]-b[1]);
@@ -69,6 +71,11 @@ export function createReflection(data,ground,resource,sourceScene,path,frame,sho
     hull(batches.get(index),packed,y,y+h/scale,new T.Color(GLASS_PALETTE[style]??GLASS_PALETTE[2]).multiplyScalar(.76+.30*hash(id,i)),id);
    }
   }
+  reflectRiverTowers(data,ground,(key,rings,y,top,tint,id,spacing)=>{
+   const [i,j]=key.split(',').map(Number),idx=Math.floor(i/4)+','+Math.floor(j/4);
+   if(!batches.has(idx))batches.set(idx,new MeshBatch());
+   hull(batches.get(idx),rings,y,top,tint,id,spacing);
+  });
   for(const batch of batches.values())if(batch.size)caster.add(new T.Mesh(batch.geometry(),fill));
   const bridge=path?.route==='Red'&&path.sections.find(s=>s.type==='bridge'&&s.end-s.start>325);
   if(bridge&&frame){
@@ -99,16 +106,17 @@ export function createReflection(data,ground,resource,sourceScene,path,frame,sho
   if(day){
    sun.copy(day.position).sub(day.target.position).normalize();
    sunStrength.value=Math.min(1.2,day.intensity*.55)*(1-.41*wet);
+   sunTint.value.copy(day.color).lerp(new T.Color(0xfff4e4),.25);
   }
  }
  function update(p,q,n,w,hidden){
-  quality=q;night=n;wet=w;moveLight();shores.update(night,!hidden);
+  quality=q;night=n;wet=w;resource.surfaceDetail.value=Number(q!=='low');moveLight();shores.update(night,!hidden);
   const sky=sourceScene.userData.citySky;
   resource.skyMap.value=sky?.panorama.value??null;resource.skyEnabled.value=Number(!!resource.skyMap.value);
   resource.skyHaze.value.copy(sky?.haze.value??resource.skyHaze.value);
   resource.skyWeather.value=sky?.weather.value??0;
   resource.skyTwilight.value=sky?.twilight.value??0;
-  frameLight.value=(.67-.31*w)*(1-.84*n);frameNight.value=n*(1-.36*w);
+  frameLight.value=(.63-.19*w)*(1-.965*n);frameNight.value=n*(1-.36*w);
   // The Charles and the harbor fill most exposed water views. Suburban
   // ponds do not pay for, or incorrectly receive, the downtown probe.
   const charles=p.x> -6800&&p.x< -130&&p.z> -2320&&p.z< 850;
@@ -161,7 +169,7 @@ export function createReflection(data,ground,resource,sourceScene,path,frame,sho
    ticking=false;
   }
  }
- Object.assign(resource,{reflection,reflectionMatrix,reflectionEnabled:enabled,sunUniform,sunStrength});
+ Object.assign(resource,{reflection,reflectionMatrix,reflectionEnabled:enabled,sunUniform,sunStrength,sunTint});
  return {update,before,stats:()=>({reflectionRenders:draws,reflectionTriangles:lastTriangles,reflectionCalls:lastCalls}),dispose(){
   framebuffer?.dispose();shores.dispose();for(const mesh of caster.children)mesh.geometry.dispose();
   caster.clear();fill.dispose();

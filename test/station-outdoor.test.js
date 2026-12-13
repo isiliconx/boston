@@ -31,7 +31,7 @@ test('exposed poured decks preserve navigation and bound their structure shadows
   const old=globalThis.document;
   globalThis.document={createElement:()=>{const c=context();return {width:0,height:0,getContext:()=>c}}};
   t.after(()=>{if(old)globalThis.document=old;else delete globalThis.document});
-  let rays=0,fences=0;
+  let rays=0,fences=0,drains=0;
   for(const [route,name,quality] of [
     ['Orange','Assembly','high'],['Orange','Assembly','low'],['Orange','Oak Grove','medium'],
     // Side-platform drains reference both edges, unlike the island pair.
@@ -59,6 +59,20 @@ test('exposed poured decks preserve navigation and bound their structure shadows
       }
     }
     if(name==='Charles/MGH'){
+      const drain=group.children.find(m=>m.isInstancedMesh&&m.material?.name==='Flush platform drain');
+      if(quality==='low')assert.ok(!drain,'low quality does not make a drain mesh');
+      else{
+        assert.ok(drain?.count>=4,quality+' models flush drains on both sides');
+        for(let i=0;i<drain.count;i++){
+          const q=new T.Matrix4();drain.getMatrixAt(i,q);q.premultiply(drain.matrixWorld);
+          const center=new T.Vector3(0,.5,0).applyMatrix4(q);
+          const up=new T.Vector3(0,1,0).transformDirection(q);
+          const from=center.clone().addScaledVector(up,.024);
+          const hit=new T.Raycaster(from,up.negate(),.001,.035).intersectObject(drain,true)[0];
+          assert.ok(hit?.instanceId===i,quality+' side platform drain top ray');
+          drains++;
+        }
+      }
       // Cast across each deck toward the printed bands, from track
       // side at sign height. A misplaced bench once cut through the lettering.
       for(const label of ['Charles/MGH · Esplanade exits','Charles/MGH · assistance']){
@@ -92,5 +106,5 @@ test('exposed poured decks preserve navigation and bound their structure shadows
     }
     station.dispose();
   }
-  t.diagnostic(`${rays} rendered walking-height rays, ${fences} end barriers, selective canopy shadow count`);
+  t.diagnostic(`${rays} rendered walking-height rays, ${fences} end barriers, ${drains} high/medium Charles/MGH drain rays, selective canopy shadow count`);
 });

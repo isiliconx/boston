@@ -52,7 +52,11 @@ function doorInterior(b,m,p,at,s,z,H,detail) {
     }
   }
   if(!p.heritage) {
-    silk(b,at,'warning',[x-s*.027,Math.min(top+.04,H-.10),z],.54,.101,[0,0,s]);
+    // The warning is fixed to the aisle face of the operator cover. It
+    // must clear the service panels running behind it on articulated cars.
+    const panelX=s*(p.width*.5-.293),panelY=Math.min(top+.044,H-.276);
+    b.round(m.ivory,panelX+s*.012,panelY,z,.026,.125,.598,.009);
+    silk(b,at,'warning',[panelX-s*.004,panelY,z],.54,.101,[0,0,s]);
     b.box(m.rubber,x+s*.027,top-.112,z+w-.097,.018,.093,.16);
     b.box(s<0?m.portDoor:m.starDoor,x+s*.015,top-.112,z+w-.097,.018,.052,.093);
   }
@@ -72,7 +76,7 @@ export function sectionInterior({b,m,p,atlas,lo,hi,cabFront=false,cabBack=false,
     for(const s of [-1,1]){
       b.box(m.vent,s*W,crown-.037,mid,.033,.033,span);
       b.box(m.chrome,s*(W-.018),crown-.041,mid,.006,.019,span);
-      b.box(m.grip,s*(W-.006),crown-.056,mid,.008,.007,span);
+      b.box(m.rubber,s*(W-.006),crown-.056,mid,.008,.007,span);
     }
     for(let zz=zstart+1.28;zz<zend-.2;zz+=1.36)b.box(m.polymer,0,crown-.022,zz,W*2,.003,.003);
   }
@@ -114,18 +118,24 @@ export function sectionInterior({b,m,p,atlas,lo,hi,cabFront=false,cabBack=false,
          b.rod(m.grip,[x,y-.005,z-.017],[x,y-.005,z+.017],.025,11);
          b.rod(m.chrome,[x-.014,y-.045,z],[x+.014,y-.045,z],.005,8);
         }
+        if(isCRRC(p)&&detail){
+         // The light-coloured strap slips around a two-part collar.
+         b.rod(m.silver,[x,y-.005,z-.023],[x,y-.005,z+.023],.0264,11);
+         b.rod(m.rubber,[x,y-.005,z-.014],[x,y-.005,z+.014],.0268,11);
+         b.rod(m.chrome,[x-.018,y-.045,z],[x+.018,y-.045,z],.0067,9);
+        }
         b.box(m.grip,x,y-.042,z,.022,.078,.039);
         b.tube(m.grip,[[x,y-.061,z-.011],[x,y-h*.54,z-.047],[x,y-h*.84,z-.063],[x,y-h,z-.037],[x,y-h,z+.037],[x,y-h*.84,z+.063],[x,y-h*.54,z+.047],[x,y-.061,z+.011]],.0075,detail?6:4);
       }
     }
   }
   for(const s of [-1,1]){
-    const D=sideDoors(p,s).filter(a=>a>lo && a<hi);
+    const D=sideDoors(p,s).filter(a=>a>lo && a<hi),padding=isCRRC(p)?.186:.10;
     const gaps=[];
     let zlast=zstart;
     for(const z of D){
-      if(z-p.doorW*.5>zlast)gaps.push([zlast,z-p.doorW*.5-.10]);
-      zlast=Math.max(zlast,z+p.doorW*.5+.1);
+      if(z-p.doorW*.5>zlast)gaps.push([zlast,z-p.doorW*.5-padding]);
+      zlast=Math.max(zlast,z+p.doorW*.5+padding);
       doorInterior(b,m,p,atlas,s,z,crown,detail);
     }
     if(zend>=zlast)gaps.push([zlast,zend]);
@@ -149,8 +159,8 @@ export function sectionInterior({b,m,p,atlas,lo,hi,cabFront=false,cabBack=false,
               b.box(m.ivory,s*.482,y,center,.025,.005,.849);
             }
           }
-          seat(b,m,p,s*(width-.329),s,a+.26,.449,insideFloor(p,a+.26),false,detail);
-          seat(b,m,p,s*(width-.329),s,c-.26,.449,insideFloor(p,c-.26),false,detail);
+          seat(b,m,p,s*(width-.329),s,a+.24,.449,insideFloor(p,a+.26),false,detail);
+          seat(b,m,p,s*(width-.329),s,c-.24,.449,insideFloor(p,c-.26),false,detail);
         } else {
           for(let j=0;j<seats;j++){
             const z=mix(a,c,(j+.5)/seats);

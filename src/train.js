@@ -6,6 +6,7 @@ import { FLEET, normalizeRoute, chooseFleet, serialFor, insideFloor, carSideX } 
 import { trainMaterials, trainAtlas, releaseTrainPatterns } from './trainPaint.js';
 import { bodyHalf,cabOffset,roofY,bogie,overheadEquipment,sectionBody,underside } from './trainBody.js';
 import { endFace,frontOffset } from './trainFace.js';
+import {setCrrcLampNight} from './train-lamps.js';
 import { cabin,sectionInterior,articulationInterior } from './trainInterior.js';
 export { FLEET } from './trainSpec.js';
 
@@ -135,7 +136,7 @@ function makeTemplate(p,serial,headsign,branch,role,detail,path) {
 }
 function disposeTemplate(template) {
   template.root.traverse(o=>{if(o.isMesh)o.geometry.dispose();});
-  template.at.texture?.dispose();template.at.material.dispose();
+  template.at.texture?.dispose();template.at.material.dispose();template.at.destination?.dispose();
   for(const m of Object.values(template.m))m.dispose();
 }
 
@@ -195,6 +196,8 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
       const moist=clamp(Number(wet)||0), pm=template.m;
       pm.glass.userData.wet.value=moist;
       pm.glass.userData.time.value=time;
+      setCrrcLampNight(pm,night);
+      if(template.at.destination)template.at.destination.userData.ledNight.value=pm.headlight.userData.crrcNight.value;
       pm.shell.roughness=.35-moist*.095;
       pm.paint.roughness=.43-moist*.095;
       pm.portDoor.emissiveIntensity=(side<=0&&amount>.015)?1.84:.013;
@@ -226,7 +229,7 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
     train.signs?.dispose();
     for(const info of internal) {
       info.car.group.removeFromParent();info.car.group.clear();
-      if(info.markings){info.markings.material.dispose();info.markings.texture?.dispose()}
+      if(info.markings){info.markings.material.dispose();info.markings.destination?.dispose();info.markings.texture?.dispose()}
       if(--info.template.refs===0) {
         templates.delete(info.key);
         disposeTemplate(info.template);

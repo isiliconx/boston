@@ -1,3 +1,4 @@
+import {TransferController} from './transfer-controller.js';
 import {availableSeat,sitNear,rise,stepSeat} from './seating.js';
 import {prepareIsland,routeAcross,farSide,returnDoors,returnCrossing} from './island-journey.js';
 import {PlatformService,boardRun,LIVE_BOARDING_MAX_AGE} from './platform-service.js';
@@ -21,6 +22,7 @@ export class Journey{
   this.service=new PlatformService({network:game.network,timetable:game.timetable,alignment:this.w.data.alignment});
   this.elapsed=0;this.scheduleNow=game.run.serviceTime??game.platformInputs().scheduleNow;
   this.buttons=new Set();this.joy={forward:0,right:0};
+  this.transfers=new TransferController(this);
   this.resetHUD();this.bind();this.refresh();
  }
  get live(){return this.wait?this.wait.mode==='live':this.g.run.live}
@@ -28,7 +30,7 @@ export class Journey{
  get outside(){return this.a.outside}
  get boardable(){return this.a.canCross}
  get current(){return this.island?.selected?this.island.info:this.info}
- get allowSkip(){return this.outside&&!this.live&&this.current?.eta>41&&!this.a.cross&&!this.a.target&&!this.g.paused}
+ get allowSkip(){return this.outside&&!this.transfers.active&&!this.live&&this.current?.eta>41&&!this.a.cross&&!this.a.target&&!this.g.paused}
  get running(){return this.a.active}
  get original(){
   const r=this.g.run;
@@ -40,7 +42,7 @@ export class Journey{
   for(const name of ['control','views','pause','rate'])show(name);
   for(const name of ['movePad','onFoot','nextTrain'])show(name,false);
  }
- dispose(){this.abort.abort();this.clear();this.resetHUD();this.wait=null}
+ dispose(){this.transfers.dispose();this.abort.abort();this.clear();this.resetHUD();this.wait=null}
  clear(){
   this.buttons.clear();this.joy={right:0,forward:0};this.pointer=null;
   $('moveKnob').style.transform='';
@@ -79,13 +81,14 @@ export class Journey{
   if(!a.sit())return false;
   this.clear();w.carIndex=a.car;
   w.walk=w.walkGoal=clamp(a.z,-w.train.cars[a.car].length*.5+2.60,w.train.cars[a.car].length*.5-2.60)-w.train.passenger.z;
-  w.pan=w.side=w.tilt=g.windowSide=0;w.zoom=1;
+  w.pan=w.side=w.tilt=w.windowDrop=g.windowSide=0;w.zoom=1;
   g.dirty=true;g.renderStatic();g.updateHUD();return true;
  }
  refresh(){
   const {a,w,g}=this,r=g.run;
   if(!a.active)return;
   a.ownCar=w.train.cars[a.car];
+  if(this.transfers.active){a.sync(null);return}
   if(this.outside&&this.island){
    const island=this.island;
    if(!a.cross&&!a.target?.alight){
@@ -118,6 +121,7 @@ export class Journey{
  interact(){
   if(this.g.paused){toast('Resume to move.');return}
   if(!this.a.active)this.stand();
+  if(this.a.target?.platformWalk&&this.a.canCross)this.a.cancel();
   if(this.a.rest){this.chooseSeat(true);return}
   this.refresh();const result=this.a.interact();
   if(hint[result])toast(hint[result],2350);
@@ -138,13 +142,14 @@ export class Journey{
  crossIsland(){
   const {island,a,g}=this;
   if(!island||!a.outside||a.cross||g.paused)return;
-  if(a.target){a.cancel();return}
+  if(a.target){const approach=a.target.platformWalk;a.cancel();if(!approach)return}
   const other=!island.selected,path=routeAcross(island,a,other);
   if(!path){toast('Walk toward the middle of the island for a clear path.');return}
   a.target={islandWalk:true,path,alight:false,door:{side:-1,across:other}};
   g.guideDismissed=true;g.dirty=true;
  }
- action(name){
+ action(name,button){
+  if(this.transfers.action(name,button)){this.g.dirty=true;return true}
   const {g,a}=this;
   if(name==='walk'){
    if(a.active)this.sit();else this.stand();
@@ -159,6 +164,7 @@ export class Journey{
  }
  key(e){
   const k=e.key.toLowerCase(),{g,w,a}=this;
+  if(this.transfers.key(e))return true;
   if(!a.active){
    if(!g.run.automatic||w.view!=='passenger'||!['w','arrowup','g','e'].includes(k))return false;
    if(k==='e'&&!(g.run.docked&&g.run.commandOpen))return false;
@@ -181,14 +187,18 @@ export class Journey{
   if(['x',' ','q'].includes(k)){e.preventDefault();return true}
   return false;
  }
+ prepareIsland(input){
+  const {w,a,g}=this;
+  this.island=prepareIsland({network:g.network,service:this.service,run:g.run,stop:this.atStation,sourceNav:a.nav,
+    sourceSide:a.side,mode:this.live?'live':'schedule',now:input.now,scheduleNow:this.scheduleNow,terrain:w.data.terrain,alignment:w.data.alignment});
+ }
  enter(event){
   const {w,a,g}=this,r=g.run;
   this.clear();a.accept(event);
   const live=r.live,input=g.platformInputs();
   this.wait=this.service.wait({run:r,stop:this.atStation,mode:live?'live':'schedule',
     departedId:r.vehicle.id,now:input.now,scheduleNow:this.scheduleNow});
-  this.island=prepareIsland({network:g.network,service:this.service,run:r,stop:this.atStation,sourceNav:a.nav,
-    mode:live?'live':'schedule',now:input.now,scheduleNow:this.scheduleNow,terrain:w.data.terrain,alignment:w.data.alignment});
+  this.transfers.reset();this.prepareIsland(input);
   this.gone=false;this.mutedOld=false;this.notice=null;this.exitedAt=this.elapsed;
   g.caption=null;g.pending.length=0;
   g.guideDismissed=false;g.lastChange=r.clock;this.serviceStep(0,input);this.refresh();
@@ -203,9 +213,10 @@ export class Journey{
    const reverse=event.state.island&&this.island;
    const t=(reverse?reverse.wait:this.wait).board({now,scheduleNow:this.scheduleNow});
    if(!t){this.clear();toast(hint.missed);this.refresh();return}
-   const data=w.data,frame=reverse?reverse.frame:g.run.path.id===t.path.id?g.run.frame:createMetricFrame(t.path,data.terrain,data.alignment);
+   const data=w.data,frame=reverse&&reverse.path.id===t.path.id?reverse.frame:
+    g.run.path.id===t.path.id?g.run.frame:createMetricFrame(t.path,data.terrain,data.alignment);
    if(reverse){
-    const from=g.run.frame.yaw(event.door.d),to=frame.yaw(event.door.native.d);
+    const from=g.run.frame.yaw(event.door.d),to=frame.yaw(frame.path.stops[t.index].d+event.door.native.d-reverse.stop.d);
     const angle=w.pan+from-to;w.pan=Math.atan2(Math.sin(angle),Math.cos(angle));
     w.boardReturning();
    }
@@ -227,9 +238,9 @@ export class Journey{
       Math.abs(r.d-this.atStation.d)>r.tolerance||r.terminal||w.departedDisposed||
       this.live&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE){toast(hint.missed);return}
   }
-  this.clear();a.accept(event);w.carIndex=a.car;
+  this.clear();a.accept(event);w.carIndex=a.car;this.transfers.reset();
   this.island=null;this.wait=null;this.info=null;this.gone=false;this.mutedOld=false;
-  g.guideDismissed=true;g.lastChange=g.run.clock;g.windowSide=0;w.zoom=1;
+  g.guideDismissed=true;g.lastChange=g.run.clock;g.windowSide=w.windowDrop=0;w.zoom=1;
   this.refresh();g.renderStatic();
  }
  serviceStep(dt,input){
@@ -253,7 +264,7 @@ export class Journey{
   }
   const output=this.current;
   const kind=output.phase==='approach'?'platformApproach':output.phase==='boarding'?'platformArrive':null;
-  if(kind&&output.visible&&output.path&&this.notice!==kind+output.vehicle.id){
+  if(!this.transfers.active&&kind&&output.visible&&output.path&&this.notice!==kind+output.vehicle.id){
    this.notice=kind+output.vehicle.id;
    g.event({kind,station:this.atStation.name,route:output.path.route,headsign:output.next.headsign,
     side:output.side,vehicle:output.vehicle});
@@ -267,6 +278,7 @@ export class Journey{
   const pressed=(k,n)=>Number(this.buttons.has(k)||this.buttons.has(n));
   const input=$('modal').open?{right:0,forward:0}:{forward:this.joy.forward+pressed('w','arrowup')-pressed('s','arrowdown'),
    right:this.joy.right+pressed('d','arrowright')-pressed('a','arrowleft')};
+  if(this.transfers.active){this.transfers.motion(dt,input);return}
   if(a.rest){
    if(a.rest.phase==='seated'&&Math.hypot(input.forward,input.right)>.2&&!rise(w)){this.clear();toast('Wait for the aisle to clear.')}
    const result=stepSeat(w,dt);
@@ -346,11 +358,12 @@ export class Journey{
   show('nextTrain',outside);show('pause',!(outside&&this.live));show('rate',!(outside&&this.live));
   show('onFoot',walk);show('movePad',walk&&!a.rest);show('walk',on&&!walk);show('sightsee',on&&!walk);
   show('quickOff',on&&!walk&&g.run.commandOpen);
-  show('endWalk',walk&&!outside);
+  show('endWalk',walk&&!outside);this.transfers.button();
+  if(this.transfers.active)this.transfers.hud();
   if(outside){
    const r=g.run;
    $('routeBox').title='View platform route';
-   setHTML('routeBox',badgeHTML(r.path.route)+'<span><b>'+esc(this.atStation.name)+'</b><small>'+
+   setHTML('routeBox',badgeHTML(this.transfers.from().route)+'<span><b>'+esc(this.atStation.name)+'</b><small>'+
      (this.live?'Live platform':'Timetable platform')+'</small></span>'+icon('down',15));
   }
  }
@@ -359,6 +372,8 @@ export class Journey{
   show('quickOff',!a.active&&g.world.view==='passenger'&&r.automatic&&r.commandOpen);
   if(!a.active)return;
   const outside=a.outside,closest=a.closest,info=this.current;
+  if(this.transfers.active){this.transfers.hud();return}
+  if(outside){this.transfers.button();this.transfers.refreshBoard()}
   show('seatRide',!!a.rest||!!availableSeat(this.w));
   setText('seatRide',a.rest?'Stand':'Sit');
   $('seatRide').title=a.rest?'Stand up (Y)':'Take an empty seat (Y)';
@@ -381,7 +396,7 @@ export class Journey{
   show('islandTrack',!!this.island);
   if(this.island){
    const b=$('islandTrack'),dest=far?r.path.headsign:this.island.path.headsign;
-   setText('islandTrack',a.target?.islandWalk?'Stop crossing':'Cross for '+dest);
+   setText('islandTrack',a.target?.islandWalk&&!a.target?.platformWalk?'Stop crossing':'Cross for '+dest);
    b.disabled=!!a.cross||!!a.target&&!a.target.islandWalk;
   }
   const last=!same&&info?.phase==='untracked'&&info.lastReport;
@@ -402,6 +417,7 @@ export class Journey{
       (info?.phase==='untracked'?'Lost signal · waiting for a report':info?.phase==='departing'?'MBTA departure · modeled doors':
        newTrain?'MBTA position · estimated time':'Waiting for a reported train'):
       'Published timetable · simulated');
+  this.transfers.preference();
   show('skipWait',this.allowSkip&&!same);show('lineEnd',info?.canWait===false);
  }
 }

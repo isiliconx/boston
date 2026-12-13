@@ -101,13 +101,13 @@ export function trainMaterials(p) {
     paint:phys('satin line color',p.paint,.43,.09,{map:t.grunge,clearcoat:.37,clearcoatRoughness:.36,bumpMap:t.grunge,bumpScale:.0018}),
     glass:phys('glass',new T.Color(p.glass).multiplyScalar(.48),.16,.10,{envMapIntensity:1.28,transparent:true,opacity:.25,depthWrite:false,forceSinglePass:true,clearcoat:1,clearcoatRoughness:.17}),
     deck:st('anti-slip floor',p.deck,.63,.05,{map:t.deck,bumpMap:t.deck,bumpScale:.00063,emissive:0x474543,emissiveIntensity:.056}),
-    ceiling:st('enamel ceiling',p.id==='red'||p.id==='orange'?0xb8afa1:p.wall,.385,.17,{map:t.grunge}),
+    ceiling:st('enamel ceiling',p.id==='red'||p.id==='orange'?0xcdbfac:p.wall,.33,.185,{map:t.grunge}),
     leaf:st('etched inner door leaf',0xbdc0bc,.39,.28,{map:t.steel,bumpMap:t.grunge,bumpScale:.0009}),
     ivory:st('interior wall liners',p.wall,.48,.02,{emissive:p.wall,emissiveIntensity:.115}),
     vent:st('satin brushed steel fascia',0x9fa29d,.386,.39,{map:t.steel,envMapIntensity:1.06}),
     endCap:st('powder-coated yellow end wall',0xe7aa29,.415,.046,{emissive:0xb76b1b,emissiveIntensity:.13}),
-    threshold:st('abrasive door threshold',0xf2bb3d,.66,.01,{map:t.grunge}),
-    grip:st('silicone hand loops',0x313032,.61,.028),
+    threshold:st('abrasive door threshold',p.id==='red'||p.id==='orange'?0x246291:0xf2bb3d,.66,.01,{map:t.grunge}),
+    grip:st('silicone hand loops',p.id==='red'||p.id==='orange'?0xc9c3b7:0x313032,.49,.068,{emissive:p.id==='red'||p.id==='orange'?0xa5a09b:0x000000,emissiveIntensity:.14}),
     polymer:st('interior fixtures',p.polymer??0x667474,.6,.02,{emissive:p.polymer??0x667474,emissiveIntensity:.10}),
     seat:phys('seat inserts',p.seats,.40,.03,{clearcoat:.14,clearcoatRoughness:.4,emissive:p.seats,emissiveIntensity:.14}),
     rail:st('passenger handrails',p.rail,.265,p.rail===0xd6dad9?.56:.08,{emissive:p.rail,emissiveIntensity:.11}),
@@ -129,8 +129,55 @@ function fit(c,txt,x,y,w,fontsize,font='600 sans-serif',colour='white') {
   while(c.measureText(txt).width > w && f>6) {f--;c.font=font.replace(/ (\S+)$/, ' '+f+'px $1');}
   c.textAlign='center';c.textBaseline='middle';c.fillStyle=colour;c.fillText(txt,x,y);
 }
+// Original rasterized LED matrix. Sample the glyphs on a much smaller grid
+// to keep the physical pixel pitch identical for every destination.
+function crrcDestination(c,w,h,text){
+  const sw=114,sh=19,gw=w/sw,gh=h/sh;
+  const buffer=document.createElement('canvas');buffer.width=sw;buffer.height=sh;
+  const glyph=buffer.getContext('2d',{willReadFrequently:true});
+  fit(glyph,text,sw*.5,sh*.51,sw-9,14,'700 sans-serif','#ffffff');
+  const mask=glyph.getImageData(0,0,sw,sh).data;
+  const face=c.createLinearGradient(0,0,0,h);
+  face.addColorStop(0,'#1b2027');face.addColorStop(.24,'#101216');
+  face.addColorStop(.69,'#101418');face.addColorStop(1,'#171c23');
+  c.fillStyle=face;c.fillRect(0,0,w,h);
+  for(let y=1;y<sh-1;y++)for(let x=2;x<sw-2;x++){
+    const amp=mask[(y*sw+x)*4+3]/255;
+    const X=(x+.5)*gw,Y=(y+.5)*gh;
+    if(amp<.060){
+      c.fillStyle=(x+y)%2?'#151518':'#181819';
+      c.fillRect(X-gw*.26,Y-gh*.24,gw*.52,gh*.48);
+      continue;
+    }
+    c.fillStyle=`rgba(245,157,48,${.10+.74*amp})`;
+    c.fillRect(X-gw*.40,Y-gh*.41,gw*.80,gh*.82);
+    c.fillStyle=`rgba(255,202,109,${.05+.92*amp})`;
+    c.fillRect(X-gw*.29,Y-gh*.29,gw*.58,gh*.58);
+  }
+}
+function crrcDestinationMaterial(tex){
+  const material=new T.MeshPhysicalMaterial({
+    name:'CRRC amber matrix behind laminated headsign glass',map:tex,
+    color:tex?0xfdf6ea:0x23272a,metalness:.22,roughness:.34,clearcoat:.72,
+    clearcoatRoughness:.255,envMapIntensity:.68,side:T.DoubleSide,
+    emissiveMap:tex,emissive:tex?0xffffff:0,emissiveIntensity:1
+  });
+  const night={value:0};material.userData.ledNight=night;
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.signNight=night;
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <common>','#include <common>\nuniform float signNight;')
+      .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+        float a=clamp(totalEmissiveRadiance.r-.54*totalEmissiveRadiance.b-.016,0.,1.);
+        totalEmissiveRadiance=vec3(1.,.376,.052)*a*(2.42+.56*signNight);
+        diffuseColor.rgb*=.59;
+      `);
+  };
+  material.customProgramCacheKey=()=>'crrc-destination-matrix';
+  return material;
+}
 export function trainAtlas(p,serial,headsign,branch='',scale=1,path) {
-  const rects={};
+  const rects={},crrc=p.id==='red'||p.id==='orange';
   let tex=null;
   if(typeof document!=='undefined'){
     const canvas=document.createElement('canvas');
@@ -140,9 +187,10 @@ export function trainAtlas(p,serial,headsign,branch='',scale=1,path) {
       rects[key]=[(x+.55)/w,1-(y+h0-.55)/h,(x+w0-.55)/w,1-(y+.55)/h];
     };
     const led=(w,h)=> {
+      const name=(branch?branch+'  ':'')+String(headsign||p.fallback).slice(0,28).toUpperCase();
+      if(crrc){crrcDestination(c,w,h,name);return;}
       c.fillStyle='#171e1e';c.fillRect(0,0,w,h);c.fillStyle='#0c0e0d';c.fillRect(6,6,w-12,h-12);
       c.save();
-      const name=(branch?branch+'  ':'')+String(headsign||p.fallback).slice(0,28).toUpperCase();
       fit(c,name,w/2,h/2+1,w-24,h*.52,'700 monospace',p.heritage?'#f0e2bb':'#ffc55e');
       if(!p.heritage) {
         c.globalCompositeOperation='source-atop';c.fillStyle='rgba(11,10,5,.5)';
@@ -152,7 +200,16 @@ export function trainAtlas(p,serial,headsign,branch='',scale=1,path) {
       c.restore();
     };
     tile('destination',2,2,640,112,led);
-    tile('serial',646,2,230,90,(w,h)=>fit(c,serial,w/2,h/2,w-8,h*.77,'800 sans-serif',(p.heritage||p.heavyOld?'#281f16':'#f8f6eb')));
+    tile('serial',646,2,230,90,(w,h)=>{
+      if(crrc){
+        const plate=c.createLinearGradient(0,0,0,h);
+        plate.addColorStop(0,'#4a4b51');plate.addColorStop(1,'#313236');
+        c.fillStyle=plate;c.fillRect(0,0,w,h);
+        c.fillStyle='#66666a';c.fillRect(2,2,w-4,1.8);
+      }
+      fit(c,serial,w/2,h/2,w-(crrc?20:8),h*(crrc?.91:.77),'800 sans-serif',
+        p.heritage||p.heavyOld?'#281f16':crrc?'#f5f3ee':'#f8f6eb');
+    });
     tile('sideSerial',880,2,235,80,(w,h)=>{c.fillStyle=p.metal?'#253237':'#ddd9c9';c.fillRect(2,3,w-4,h-6);fit(c,serial,w/2,h/2,w-12,h*.63,'700 sans-serif',p.metal?'#fafafa':'#263b30');});
     tile('accessible',1120,2,116,116,(w,h)=>{
       c.fillStyle='#235c90';c.roundRect(1,1,w-2,h-2,9);c.fill();
@@ -208,5 +265,5 @@ export function trainAtlas(p,serial,headsign,branch='',scale=1,path) {
     for(const k of ['destination','serial','sideSerial','accessible','exit','warning','door','priority','map','placard','music','harbor','notice','verticalCaution','endNotice','saloonBoard'])rects[k]=[0,0,1,1];
   }
   const material=new T.MeshBasicMaterial({name:'vehicle lettering',map:tex,color:tex?0xffffff:0x656768,side:T.DoubleSide,transparent:false,alphaTest:tex?.56:0,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
-  return {rects,material,texture:tex,signs:[],dynamic:!!path&&!!tex};
+  return {rects,material,destination:crrc?crrcDestinationMaterial(tex):null,texture:tex,signs:[],dynamic:!!path&&!!tex};
 }

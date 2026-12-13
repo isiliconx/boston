@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {bostonSky} from './sky-light.js';
 import {photoLayer} from './materials.js';
 import {brickJpeg} from '../assets/city/brick-data.js';
 import {paintRetail} from './city-retail.js';
@@ -106,7 +107,11 @@ function nightWindows(material,cityLight,office=false,occupied=.38){
    float ambient=${office?'(.042+.15*floorLight)':'(.026+.050*wing)'};
    float intensity=mix(.011+level*roomOn,.025+.61*roomOn*level+ambient,unresolved);
    vec3 tint=mix(vec3(.59,.74,.90),vec3(1.17,.87,.64),smoothstep(.24,.77,cluster));
-   totalEmissiveRadiance*=intensity*tint;
+   // Give adjacent rooms independent lamps even on a whole lit floor.
+   // Preserve the broad silhouette when a pane goes subpixel.
+   float lamp=.61+.57*room+1.91*smoothstep(.79,.997,room);
+   float lampMix=mix(lamp,1.01,smoothstep(.56,2.1,distPane));
+   totalEmissiveRadiance*=intensity*tint*lampMix;
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
    // Directly viewed panes are darker than reflected sky. The existing IBL
@@ -352,7 +357,11 @@ export function materials() {
    float y=bankPosition.y;
    float wet=(1.-smoothstep(-1.76,-.94,y+sin(.36*bankPosition.x+.28*bankPosition.z)*.22));
    float silt=sin(2.63*bankPosition.x+2.1*bankPosition.z+sin(.36*bankPosition.x)*3.);
-   diffuseColor.rgb*=1.-wet*(.35+.11*silt);
+   float stain=sin((bankPosition.x+.28*bankPosition.z)*.802+sin(.67*y))*sin(.26*y+.16*bankPosition.z);
+   float blacken=exp(-pow(abs(y+1.41)*2.27,2.));
+   diffuseColor.rgb*=1.-wet*(.36+.11*silt);
+   diffuseColor.rgb*=.92+.11*stain-.19*blacken;
+   diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.67,.87,.58),blacken*max(stain,.10)*.43);
   `);
  };
  mat.glass=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.28,metalness:.43});
@@ -368,85 +377,107 @@ export function materials() {
  windMap.wrapS=windMap.wrapT=T.RepeatWrapping;windMap.minFilter=windMap.magFilter=T.LinearFilter;windMap.needsUpdate=true;
  const waterProbe={
   reflection:{value:null},reflectionMatrix:{value:new T.Matrix4()},reflectionEnabled:{value:0},
-  sunUniform:{value:new T.Vector3(.45,.72,.5)},sunStrength:{value:.5},
-  skyMap:{value:null},skyEnabled:{value:0},skyHaze:{value:new T.Color(0xc5d7e7)},skyWeather:{value:0},skyTwilight:{value:0}
+  sunUniform:{value:new T.Vector3(.45,.72,.5)},sunStrength:{value:.5},sunTint:{value:new T.Color(0xffe6c8)},
+  surfaceDetail:{value:1},skyMap:{value:null},skyEnabled:{value:0},skyHaze:{value:new T.Color(0xc5d7e7)},skyWeather:{value:0},skyTwilight:{value:0}
  };
  mat.water=new T.MeshStandardMaterial({color:0x33413c,roughness:.71,metalness:0});
  mat.water.onBeforeCompile=s=>{
   s.uniforms.cityWave=wave;s.uniforms.cityNight=waterNight;s.uniforms.cityWind={value:windMap};
   s.uniforms.cityReflection=waterProbe.reflection;s.uniforms.cityReflectionMatrix=waterProbe.reflectionMatrix;
   s.uniforms.cityReflectionOn=waterProbe.reflectionEnabled;s.uniforms.citySun=waterProbe.sunUniform;s.uniforms.citySunPower=waterProbe.sunStrength;
+  s.uniforms.citySunTint=waterProbe.sunTint;s.uniforms.citySurfaceDetail=waterProbe.surfaceDetail;
   s.uniforms.citySky=waterProbe.skyMap;s.uniforms.citySkyOn=waterProbe.skyEnabled;s.uniforms.cityHaze=waterProbe.skyHaze;
   s.uniforms.cityWeather=waterProbe.skyWeather;s.uniforms.cityTwilight=waterProbe.skyTwilight;
   s.vertexShader='varying vec3 cityPos;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n cityPos=(modelMatrix*vec4(position,1.)).xyz;');
   s.fragmentShader=`varying vec3 cityPos;
-   uniform float cityWave,cityNight,cityReflectionOn,citySunPower,citySkyOn,cityWeather,cityTwilight;
+   uniform float cityWave,cityNight,cityReflectionOn,citySunPower,citySkyOn,cityWeather,cityTwilight,citySurfaceDetail;
    uniform sampler2D cityReflection,citySky,cityWind;
    uniform mat4 cityReflectionMatrix;
-   uniform vec3 citySun,cityHaze;
+   uniform vec3 citySun,cityHaze,citySunTint;
+   ${bostonSky}
   `+s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
    vec2 p=cityPos.xz;
    float t=cityWave;
    float footprint=max(length(dFdx(p)),length(dFdy(p)));
-   float low=(1.0-smoothstep(1.12,4.7,footprint))*(1.-.44*cityNight),mid=1.0-smoothstep(.29,1.47,footprint),high=1.0-smoothstep(.085,.62,footprint);
-   vec3 eddy=texture2D(cityWind,p*.00137+vec2(.000089*t,-.000129*t)).rgb;
-   vec3 weather=texture2D(cityWind,p*.00031+vec2(-.000051*t,.000024*t)).rgb;
-   vec2 n0=(eddy.rg-.5)*3.49+(weather.gb-.5)*7.98;
-   vec2 pp=p+n0;
-   float waveT=dot(pp,vec2(.59,.81)),waveP=dot(pp,vec2(.94,-.35));
-   float warp=eddy.b*3.9+weather.r*5.6+sin(.17*pp.x-.16*pp.y+.69*t)*.79;
-   float a0=sin(1.56*waveT+.99*t+warp),b0=sin(1.88*waveP-.96*t-warp*.82);
-   float a1=sin(.77*pp.x+1.51*pp.y+1.41*t+warp),b1=cos(1.61*pp.x-.97*pp.y-1.11*t+warp*.66);
-   float a2=cos(3.32*pp.x+2.97*pp.y-2.61*t+warp*1.63),b2=sin(.72*pp.x+4.03*pp.y+2.78*t+warp);
-   vec2 rippleUV=vec2(.91*pp.x+.31*pp.y,-.36*pp.x+1.37*pp.y)*.0091+vec2(-.0111*t,.0042*t);
-   vec2 textureChop=(texture2D(cityWind,rippleUV).rg-.5)*.133;
-   vec2 swellNoise=(texture2D(cityWind,p*.0048+vec2(.0032*t,-.0021*t)).gb-.5)*.106;
-   float gust=(.38+.54*smoothstep(.10,.80,eddy.b));
-   vec3 n1=normalize(vec3(
-    (.034*a0+.025*b0+.018*a1)*low*gust + swellNoise.x*low + (.020*a2+.014*b2+textureChop.x)*mid + .009*sin(8.1*pp.x+3.1*pp.y+4.91*t+warp)*high,
-    1.0,
-    (.043*a0-.026*b0+.017*b1)*low*gust + swellNoise.y*low + (.021*a2+.019*b2+textureChop.y)*mid + .010*cos(4.8*pp.x-8.2*pp.y-4.22*t+warp)*high
-   ));
+   float waveLo=1.-smoothstep(.88,4.9,footprint),
+      waveMd=1.-smoothstep(.289,1.61,footprint),
+      waveHi=1.-smoothstep(.105,.74,footprint);
+   vec3 windCell=texture2D(cityWind,p*.00048+vec2(.000081*t,-.000114*t)).rgb;
+   vec3 swellCell=texture2D(cityWind,p*.00154+vec2(-.000057*t,.000029*t)).gbb;
+   vec3 shortCell=citySurfaceDetail>.5?texture2D(cityWind,p*.00382+vec2(.0017*t,-.0019*t)).rgb:windCell.gbr;
+   vec2 warped=p+(windCell.rg-.5)*12.2+(swellCell.rg-.50)*6.88;
+   vec2 pp=warped+(shortCell.rg-.5)*3.46;
+   float drift=windCell.b*6.58+swellCell.g*5.28+shortCell.b*1.18;
+   float wind=(.76+.63*smoothstep(.11,.80,windCell.b))*mix(1.,1.22,cityWeather);
+   float curl=sin(dot(pp,vec2(.65,-.182))+.128*t);
+   float q0=sin(dot(pp,vec2(1.07,2.28))-1.23*t+drift+curl*.91);
+   float q1=cos(dot(pp,vec2(-1.268,1.86))-.91*t+drift*.81+shortCell.r*2.1);
+   float q2=sin(dot(pp,vec2(2.41,.82))-1.39*t+drift*.55);
+   float q3=sin(dot(pp,vec2(3.914,2.81))+2.15*t+drift*.51+q1*.77);
+   float q4=sin(dot(pp,vec2(-1.12,4.74))-3.34*t+drift*.91+q0*.44);
+   float q5=citySurfaceDetail>.5?cos(dot(pp,vec2(10.3,5.44))+4.0*t+drift):0.;
+   float q6=citySurfaceDetail>.5?sin(dot(pp,vec2(-6.46,11.71))-3.31*t+drift*.83):0.;
+   float chop=q3*.47+q4*.53;
+   vec2 swell=.075*(swellCell.rg-.5);
+   vec2 slope=(vec2(.52*q0,q0)*.025+vec2(-.36*q1,q1)*.010+vec2(q2,q2*.31)*.013+swell)*waveLo;
+   slope+=(vec2(q3,q4)*.015+vec2(q4,-q3)*.004+(shortCell.rg-.5)*.062)*waveMd+vec2(q5,q6)*.0093*waveHi;
+   slope*=wind*(1.-.38*cityNight);
+   vec3 n1=normalize(vec3(slope.x,1.,slope.y));
    normal=normalize(mat3(viewMatrix)*n1);
    vec3 waterView=normalize(cameraPosition-cityPos);
-   float waterFresnel=.020+.98*pow(clamp(1.0-dot(waterView,n1),0.,1.),4.1);
-   float waterPatch=.5+.24*sin(warp+p.x*.18+p.y*.13)+.24*cos(warp*.66+p.x*.21-p.y*.49);
-   diffuseColor.rgb*=.84+.20*waterPatch*mid;
+   float waterFresnel=.020+.98*pow(clamp(1.0-dot(waterView,n1),0.,1.),4.77);
+   float riverVariation=clamp(.52+.16*curl+.15*chop+.21*windCell.g,.04,.99);
+   diffuseColor.rgb*=mix(.77+.40*riverVariation, .49+.28*riverVariation, cityNight);
   `).replace('#include <opaque_fragment>',`
    vec3 rr=reflect(-waterView,n1);
-   float e=clamp(rr.y,.011,1.),horizon=1.-smoothstep(.008,.18,e);
-   vec3 waterSky=vec3(.128,.242,.389)*(.9-.3*e);
+   float e=clamp(rr.y,.004,1.),horizon=1.-smoothstep(.006,.234,e);
+   vec3 skyDir=normalize(vec3(rr.x,e,rr.z));
+   vec3 cloud=vec3(.21,.26,.31);
    if(citySkyOn>.5){
-    vec2 suv=vec2(atan(rr.z,rr.x)/6.2831853+.5+t*.00005,.5+asin(e)/3.14159265);
-    vec3 cloud=texture2D(citySky,suv).rgb;
-    float l=dot(cloud,vec3(.21,.72,.07));
-    waterSky=mix(waterSky,cloud*.62+vec3(.052,.065,.081),clamp((l-.12)*1.9,0.,.76));
-    waterSky=mix(waterSky,vec3(.186,.208,.221)*(.72+min(.85,l)*.61),cityWeather);
+    if(citySurfaceDetail>.5)cloud=bostonCloud(citySky,skyDir,t);
+    else {
+     vec2 suv=vec2(atan(skyDir.z,skyDir.x)*.159154943+.5+t*.000035,.5+asin(.286+.714*skyDir.y)*.318309886);
+     cloud=texture2D(citySky,suv).rgb;
+    }
    }
-   waterSky=mix(waterSky,cityHaze,cityTwilight*.24+horizon*.23);
-   waterSky=mix(waterSky,vec3(.005,.007,.013)+cityHaze*(.25+horizon*.42),cityNight);
+   vec3 skyRadiance=bostonSky(skyDir,cloud,citySun,cityHaze,cityNight,cityWeather,cityTwilight);
+   vec3 waterSky=skyRadiance*mix(vec3(.81,.87,.89),vec3(.69,.75,.82),cityNight);
    vec3 reflectColor=waterSky;
    if(cityReflectionOn>.5){
     vec4 rp=cityReflectionMatrix*vec4(cityPos,1.0);
     vec2 uv=.5+.5*rp.xy/max(rp.w,.001);
-    float sm=(.024+.012*waterFresnel)*(1.-.29*cityNight);
-    vec2 shift=vec2(n1.x+n1.z*.34,n1.z+n1.x*.38)*sm;
-    vec2 mirrorUV=uv+shift;
-    float rim=smoothstep(0.,.072,min(min(mirrorUV.x,1.-mirrorUV.x),min(mirrorUV.y,1.-mirrorUV.y)));
+    float breakSize=(.128+.088*waterFresnel)*mix(1.,.73,cityNight);
+    vec2 screenShift=vec2(slope.x+slope.y*.22,slope.y+slope.x*.38)*breakSize;
+    vec2 mirrorUV=uv+screenShift;
+    float rim=smoothstep(.0,.031,min(min(mirrorUV.x,1.-mirrorUV.x),min(mirrorUV.y,1.-mirrorUV.y)));
     if(rp.w>.021&&rim>.001){
-     vec4 a=texture2D(cityReflection,mirrorUV+vec2(-.0016,.0023));
-     vec4 b=texture2D(cityReflection,mirrorUV+vec2(.0018,-.0029-.004*cityNight));
-     float occlusion=mix(a.a,b.a,.4);
-     vec3 shoreline=mix(a.rgb,b.rgb,.4)/max(occlusion,.08);
-     shoreline*=mix(vec3(.77,.88,.89),vec3(.69,.81,.92),cityNight);
-     reflectColor=mix(reflectColor,shoreline,occlusion*rim*(.64+.25*waterPatch));
+     float smear=mix(.0066,.025,cityNight)*( .56+.44*waterFresnel);
+     vec4 s0=texture2D(cityReflection,mirrorUV+vec2(-.0019,-smear*.55));
+     vec4 s1=texture2D(cityReflection,mirrorUV+vec2(.0014,.0012));
+     vec4 s2=texture2D(cityReflection,mirrorUV+vec2(.0025,smear*.71));
+     vec4 proxy=s0*.27+s1*.50+s2*.23;
+     vec3 shore=proxy.rgb/max(proxy.a,.035);
+     vec3 shade=mix(vec3(.85,.91,.91),vec3(.79,.87,.96),cityNight);
+     float nightFalloff=.21+.79*exp(-pow(max(0.,waterView.y)*5.43,2.));
+     float silhouette=proxy.a*rim*(.57+.25*riverVariation)*mix(1.,nightFalloff*.91,cityNight);
+     reflectColor=mix(reflectColor,shore*shade,silhouette);
+     // At night roofs are dark; only reflected interior and path lights have
+     // enough energy to survive an extra vertical ripple band in the basin.
+     if(cityNight>.12){
+      vec4 s3=texture2D(cityReflection,mirrorUV+vec2(-.0029,-smear*1.74));
+      vec4 s4=texture2D(cityReflection,mirrorUV+vec2(.0053,smear*1.79));
+      vec3 rays=max((s3.rgb+s4.rgb)*.5-vec3(.031,.034,.046),vec3(0.));
+      float facet=.29+.51*smoothstep(-.75,.60,q0*.8+q3*.36+q5*.18);
+      reflectColor+=rays*facet*.34*rim*cityNight*nightFalloff;
+     }
     }
    }
-   float weight=clamp(.10+.72*waterFresnel,0.,.83);
-   outgoingLight=mix(outgoingLight*(1.-.39*cityNight),reflectColor,weight);
-   float sunAngle=max(dot(rr,citySun),0.);
-   float sunlight=pow(sunAngle,92.)*.18+pow(sunAngle,420.)*.32+pow(sunAngle,1190.)*.61;
-   outgoingLight+=vec3(1.,.91,.71)*sunlight*citySunPower*(.22+.78*waterPatch)*(1.-.67*cityWeather);
+   float weight=clamp(.15+.72*waterFresnel,0.,.88);
+   outgoingLight=mix(outgoingLight*(1.-.56*cityNight),reflectColor,weight);
+   float sunAngle=max(dot(rr,citySun),0.),warmth=1.-.76*cityWeather;
+   float sunlight=pow(sunAngle,78.)*.122+pow(sunAngle,355.)*.34+pow(sunAngle,1135.)*.72;
+   float feather=.18+.82*riverVariation;
+   outgoingLight+=citySunTint*sunlight*citySunPower*feather*warmth*(1.-.96*cityNight);
    #include <opaque_fragment>
   `);
  };

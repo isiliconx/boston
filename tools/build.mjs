@@ -33,7 +33,7 @@ const fonts={
  INTER_FONT:'@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',
  PLEX_FONT:'@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2'
 };
-let style=read('src/styles.css')+read('src/walk.css');
+let style=read('src/styles.css')+read('src/walk.css')+read('src/transfer-ui.css');
 for(const [token,file]of Object.entries(fonts))style=style.replace(token,readFileSync('node_modules/'+file).toString('base64'));
 const html=read('src/index.html').replace('/*APP_CSS*/',()=>style);
 let embeds='';

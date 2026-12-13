@@ -1,8 +1,9 @@
 import * as T from 'three';
 import {surface,glow,textureSign} from './station-materials.js';
 import {photoLayer} from './materials.js';
+import {harvardStation} from './station-landmarks.js';
 import {lamp} from './station-details.js';
-const ds={side:T.DoubleSide};
+const ds={side:T.DoubleSide}, lerp=T.MathUtils.lerp;
 const axisX=new T.Quaternion().setFromEuler(new T.Euler(0,0,Math.PI*.5));
 const axisZ=new T.Quaternion().setFromEuler(new T.Euler(Math.PI*.5,0,0));
 
@@ -25,10 +26,9 @@ function floorInlay(b,begin,end,decks,y,p) {
     }
   }
 }
-function aquarium(b,begin,end,lo,hi,roof,sideWalls,y,decks){
-  const arch=surface('steel','#c8c7bb',.50,ds), outer=surface('smalltile','#314c64',.31,ds);
-  const ribs=surface('steel','#8d918b',.34,ds), braces=surface('plain','#dce0d5',.64),
-    reflect=surface('plain','#e9eee8',.62);
+function aquarium(b,begin,end,lo,hi,roof,sideWalls,y,decks,quality){
+  const outer=surface('smalltile','#314c64',.31,ds);
+  const ribs=surface('steel','#8d918b',.34,ds), braces=surface('plain','#dce0d5',.64);
   const h0=roof-2.17;
   const across=(d,s,k)=>{const [l,r]=sideWalls(d,s);return T.MathUtils.lerp(l,r,k);};
   const archPts=Array.from({length:17},(_,i)=>i/16);
@@ -76,33 +76,50 @@ function aquarium(b,begin,end,lo,hi,roof,sideWalls,y,decks){
       }
     }
   }
-  // Tall cross-vault and blue ceramic springers at the modeled ticket-hall threshold.
-  for(const d of [begin+8.0,end-7.4]){
+  // The 2003 extension is framed by the station's nested silver collar:
+  // broad, over the twin tracks, with two lower lobes over the platforms.
+  // Layer offsets are shallow and lie outside of the route's train envelope.
+  const canopy=surface('steel','#b2b9b4',.29,{...ds,roughness:.33,metalness:.44});
+  const gasket=surface('plain','#3d4c4f',.17,ds), seam=surface('steel','#7d898a',.21,ds);
+  const grille=surface('perforated','#b8b6ac',.34,ds), mullion=surface('steel','#c0c5b9',.32,ds);
+  const screenSteps=Array.from({length:27},(_,i)=>i/26);
+  for(const [i,d] of [begin+7.75,end-7.40].entries()){
     const s=b.frameAt(d).spacing??4.35;
-    const [l,r]=sideWalls(d,s);
-    for(const side of [-1,1]){
-      const x=side===1?r-.18:l+.18;
-      b.box(outer,x,(y+h0)*.5,d,.39,h0-y,2.47);
-      b.box(arch,x-side*.24,h0-.27,d,.25,.44,2.51);
+    const [l,r]=sideWalls(d,s), span=r-l, center=(l+r)*.5;
+    const archOpen=k=>{
+      const profile=Math.sqrt(Math.max(0,1-(2*k-1)**2));
+      const rolling=Math.pow(Math.sin(k*Math.PI*3),2)*.37;
+      const x=lerp(l,r,k),distance=Math.min(Math.abs(x),Math.abs(x+s));
+      const required=4.56+.77*(1-T.MathUtils.smoothstep(distance,1.78,2.72));
+      return Math.max(required,Math.min(archY(k)-.25,h0-1.05+2.02*profile+rolling));
+    };
+    for(const f of [-1,1]){
+      const x=f===1?r-.123:l+.123;
+      b.box(outer,x,(y+h0)*.5,d,.29,h0-y,2.72);
+      b.box(canopy,x-f*.24,h0-.37,d,.195,.69,2.54);
+      b.box(gasket,x-f*.360,h0-.745,d,.063,.185,2.5);
     }
-    const row=archPts.map(k=>(dd,s)=>[across(dd,s,k),archY(k)-.247]);
-    b.strip(d-1.24,d+1.24,row,arch,{tileU:4.01,tileD:4.04,step:.61});
-    for(const z of [d-1.2,d+1.2]){
-      for(let i=0;i<archPts.length-1;i++){
-        const k=archPts[i],j=archPts[i+1];
-        b.rod(braces,[across(z,s,k),archY(k)-.287,z],[across(z,s,j),archY(j)-.287,z],.14);
-      }
+    const front=(i===0?-1:1),tf=d+front*.92,back=d-front*.92;
+    for(let j=0;j<screenSteps.length-1;j++){
+      const k=screenSteps[j],n=screenSteps[j+1],xa=lerp(l,r,k),xb=lerp(l,r,n);
+      const ya=archOpen(k),yb=archOpen(n);
+      const mastA=archY(k)-.019,mastB=archY(n)-.019;
+      if(mastA-ya<.025&&mastB-yb<.025)continue;
+      for(const face of [tf,back])b.plate(face,[[xa,ya],[xb,yb],[xb,mastB],[xa,mastA]],null,canopy);
+      b.strip(Math.min(tf,back),Math.max(tf,back),[(dd,sp)=>[across(dd,sp,k),ya],(dd,sp)=>[across(dd,sp,n),yb]],canopy,
+        {tileU:1.17,tileD:1.24,step:.8});
+      b.rod(gasket,[xa,ya+.035,tf-front*.029],[xb,yb+.035,tf-front*.029],.10);
+      b.rod(seam,[xa,ya+.09,back+front*.018],[xb,yb+.09,back+front*.018],.054);
+      if(quality!=='low')b.rod(braces,[xa,ya+.12,tf],[xb,yb+.12,tf],.040);
     }
-    const top=roof-.25, center=(l+r)*.5;
-    for(const i of [-1.27,1.27]) {
-      b.box(reflect,center+i,top-.15,d-.051,2.46,.73,.16);
-      for(let j=0;j<6;j++)b.box(ribs,center+i,top-.44+j*.131,d+.05,2.5,.017,.19);
-      for(const a of [-1.24,-.41,.41,1.24])b.box(ribs,center+i+a,top-.11,d+.05,.025,.88,.19);
-    }
+    const bottom=roof-.74,top=roof-.11,w=Math.min(7.49,span*.43),sf=d+front*1.19;
+    b.box(grille,center,(top+bottom)*.5,sf,w,top-bottom,.113);
+    for(const h of [bottom,bottom+(top-bottom)*.44,top])b.box(mullion,center,h,sf-front*.085,w+.045,.028,.047);
+    for(let j=0;j<7;j++)b.box(mullion,center+w*(j/6-.5),(top+bottom)*.5,sf-front*.102,.035,top-bottom,.041);
   }
   floorInlay(b,begin,end,decks,y,{kind:'aquarium'});
 }
-function kendallArchive(b,deck,begin,end,y){
+function kendallArchive(b,deck,begin,end,y,common){
   const side=deck.side;
   const board=(d,s)=>deck.back(d,s)-side*.034;
   const wine=surface('plain','#772328',.145,{...ds,roughness:.245,metalness:.15,clearcoat:.66,clearcoatRoughness:.16}),
@@ -114,73 +131,95 @@ function kendallArchive(b,deck,begin,end,y){
       {swapUV:true,tileU:3.1,tileD:5.4});
   }
   band(.52,.74,wine);band(.74,2.055,black);band(2.055,2.236,enamel);band(2.236,2.47,wine);
-  const topSign=textureSign(768,154,(ctx,w,h)=>{
-    ctx.fillStyle='#822529';ctx.fillRect(0,0,w,h*.64);
-    ctx.fillStyle='#ded6c3';ctx.fillRect(0,h*.64,w,h*.36);
-    ctx.fillStyle='#eee6d5';ctx.font='bold 73px Arial';ctx.textBaseline='middle';ctx.fillText('KENDALL',32,52);
-    ctx.fillStyle='#33342d';ctx.font='bold 45px Arial';ctx.fillText('MIT',85,126);
-  },.27,{roughness:.25,clearcoat:.60,clearcoatRoughness:.17});
-  const footSign=textureSign(660,94,(ctx,w,h)=>{
-    ctx.fillStyle='#822529';ctx.fillRect(0,0,w,h);
-    ctx.fillStyle='#eee6d6';ctx.font='bold 72px Arial';ctx.textBaseline='middle';ctx.fillText('KENDALL',34,53);
-  },.26,{roughness:.25,clearcoat:.60,clearcoatRoughness:.18});
-  const scenes=[
-    ['loop','Kendall Square, 1912','Streetcars circled the former headhouse.'],
-    ['portal','Under Main Street','One of the original Cambridge subway portals.'],
-    ['atlas','Kendall Square, 1903','Bromley Atlas of Cambridge.'],
-    ['dome','The new MIT campus','Aerial view across the Charles River.']
-  ];
-  const imageCards=scenes.map(([key,title,desc])=>{
-    const im=photoLayer('station_archive_'+key)?.image;
-    return textureSign(850,560,(c,w,h)=>{
-      c.fillStyle='#181a18';c.fillRect(0,0,w,h);
-      c.fillStyle='#e3e0d4';c.fillRect(18,18,w-36,h-119);
-      if(im) {
-        const fit=Math.min((w-38)/im.width,(h-121)/im.height);
-        c.drawImage(im,(w-im.width*fit)*.5,20+(h-121-im.height*fit)*.5,im.width*fit,im.height*fit);
-      } else {
-        c.strokeStyle='#68665c';c.lineWidth=3;
-        for(let i=0;i<25;i++)c.strokeRect(24+i*28,55+(i%6)*27,20,135-i%7*13);
+  const buildPanels=()=>{
+    const lettering=(bottom)=>textureSign(512,bottom?90:168,(ctx,w,h)=>{
+      ctx.fillStyle='#dedac8';ctx.font='bold 75px Arial';ctx.textBaseline='middle';
+      ctx.fillText('KENDALL',29,bottom?48:53);
+      if(!bottom){
+        ctx.fillStyle='#262622';ctx.font='bold 48px Arial';ctx.fillText('MIT',138,130);
       }
-      c.fillStyle='#dddcd4';c.font='bold 25px Arial';c.fillText(title.toUpperCase(),26,h-66);
-      c.fillStyle='#b9b7af';c.font='19px Arial';c.fillText(desc,26,h-32);
-    },.18,{roughness:.28,clearcoat:.62,clearcoatRoughness:.21});
-  });
-  const history=[
-    ['Cambridge','1912','When the subway opened, streetcars','looped around the Kendall headhouse.','Below ground, trains linked Harvard','Square with downtown Boston.'],
-    ['Kendall Square','1903','The Bromley atlas records the blocks','and buildings of Kendall Square nine','years before the first subway trains','ran beneath Main Street.'],
-    ['The crossing','1907','From the portal at Main Street, trains','cross the Charles on a steel and granite','bridge. In 1927 it took the name of','poet Henry Wadsworth Longfellow.'],
-    ['The Institute','1916','MIT moved from Boston to Cambridge','in 1916. Nine years later, this aerial','photograph captured the Institute','beside the Charles River.']
-  ].map(([title,date,...lines])=>textureSign(480,480,(c,w,h)=>{
-    c.fillStyle='#181a18';c.fillRect(0,0,w,h);
-    c.fillStyle='#e4ded1';c.font='bold 40px Arial';c.fillText(title,30,75);
-    c.fillStyle='#b5b4a8';c.font='22px Arial';
-    lines.forEach((s,j)=>c.fillText(s,30,151+j*34,w-55));
-    c.strokeStyle='#6e6b60';c.beginPath();c.moveTo(32,315);c.lineTo(w-32,315);c.stroke();
-    c.fillStyle='#ada99f';c.font='19px Arial';c.fillText(date+'    /    CAMBRIDGE, MASSACHUSETTS',31,371);
-  },.16,{roughness:.32,clearcoat:.59}));
+    },.22,{transparent:true,depthWrite:false,roughness:.4,alphaTest:.032});
+    const topSign=lettering(false),footSign=lettering(true);
+    const scenes=[
+      ['loop','Kendall Square, 1912','Streetcars circled the former headhouse.'],
+      ['portal','Under Main Street','One of the original Cambridge subway portals.'],
+      ['atlas','Kendall Square, 1903','Bromley Atlas of Cambridge.'],
+      ['dome','The new MIT campus','Aerial view across the Charles River.']
+    ];
+    const imageCards=scenes.map(([key,title,desc])=>{
+      const im=photoLayer('station_archive_'+key)?.image;
+      return textureSign(850,560,(c,w,h)=>{
+        c.fillStyle='#181a18';c.fillRect(0,0,w,h);
+        if(im) {
+          const fit=Math.max((w-5)/im.width,(h-87)/im.height);
+          const ww=(w-5)/fit,hh=(h-87)/fit;
+          c.drawImage(im,(im.width-ww)*.5,(im.height-hh)*.43,ww,hh,2,3,w-5,h-87);
+        } else {
+          c.strokeStyle='#68665c';c.lineWidth=3;
+          for(let i=0;i<25;i++)c.strokeRect(24+i*28,55+(i%6)*27,20,135-i%7*13);
+        }
+        c.fillStyle='#c3bdb0';c.font='bold 19px Arial';c.fillText(title.toUpperCase(),19,h-53);
+        c.fillStyle='#b2ab9c';c.font='16px Arial';c.fillText(desc,19,h-29);
+      },.18,{roughness:.28,clearcoat:.62,clearcoatRoughness:.21});
+    });
+    const history=[
+      ['Cambridge','1912','When the subway opened, streetcars','looped around the Kendall headhouse.','Below ground, trains linked Harvard','Square with downtown Boston.'],
+      ['Kendall Square','1903','The Bromley atlas records the blocks','and buildings of Kendall Square nine','years before the first subway trains','ran beneath Main Street.'],
+      ['The crossing','1907','From the portal at Main Street, trains','cross the Charles on a steel and granite','bridge. In 1927 it took the name of','poet Henry Wadsworth Longfellow.'],
+      ['The Institute','1916','MIT moved from Boston to Cambridge','in 1916. Nine years later, this aerial','photograph captured the Institute','beside the Charles River.']
+    ].map(([title,date,...lines])=>textureSign(480,480,(c,w,h)=>{
+      c.fillStyle='#181a18';c.fillRect(0,0,w,h);
+      c.fillStyle='#e4ded1';c.font='bold 40px Arial';c.fillText(title,30,75);
+      c.fillStyle='#b5b4a8';c.font='22px Arial';
+      lines.forEach((s,j)=>c.fillText(s,30,151+j*34,w-55));
+      c.strokeStyle='#6e6b60';c.beginPath();c.moveTo(32,315);c.lineTo(w-32,315);c.stroke();
+      c.fillStyle='#ada99f';c.font='19px Arial';c.fillText(date+'    /    CAMBRIDGE, MASSACHUSETTS',31,371);
+    },.16,{roughness:.32,clearcoat:.59}));
+    const lightSpill=textureSign(256,128,(c,w,h)=>{
+      for(const [x,rx,ry,a] of [[w*.54,w*.40,h*.37,.27],[w*.53,w*.22,h*.13,.21],[w*.39,w*.12,h*.18,.13]]){
+        c.save();c.translate(x,h*.30);c.scale(rx,ry);
+        const cl=c.createRadialGradient(0,0,0,0,0,1);
+        cl.addColorStop(0,'rgba(230,239,225,'+a+')');cl.addColorStop(.42,'rgba(226,232,208,'+(a*.49)+')');
+        cl.addColorStop(1,'rgba(224,231,222,0)');c.fillStyle=cl;c.fillRect(-1,-1,2,2);c.restore();
+      }
+    },.90,{name:'Kendall fluorescent enamel wash',transparent:true,depthWrite:false,blending:T.AdditiveBlending,alphaTest:.009});
+    return {topSign,footSign,history,imageCards,lightSpill};
+  };
+  const {topSign,footSign,history,imageCards,lightSpill}=common.panelKit??=buildPanels();
   const yaw=-side*Math.PI/2;
   const put=(m,d,mid,w,h)=>{
     const s=b.frameAt(d).spacing??4.35;b.sign(m,board(d,s)-side*.009,y+mid,d,w,h,yaw);
   };
   let i=0;
   for(let d=begin+3.1;d<end-3.1;d+=7.36,i++){
-    put(topSign,d-.52,2.263,1.985,.413);put(footSign,d-.52,.631,1.705,.216);
+    put(topSign,d-.52,2.255,1.55,.384);put(footSign,d-.52,.625,1.42,.206);
     const n=i%4,a=[0,2,1,3][n],other=[1,3,0,2][n];
-    put(history[n],d-2.44,1.35,1.09,1.09);
-    put(imageCards[a],d-.38,1.393,1.83,1.205);
-    put(imageCards[other],d+1.57,1.487,1.79,1.14);
+    put(history[n],d-2.65,1.38,.98,.989);
+    put(imageCards[a],d-.55,1.397,2.29,1.14);
+    put(imageCards[other],d+1.63,1.424,2.015,1.06);
+  }
+  for(let d=begin+1.3;d<end-.9;d+=4.98){
+    const s=b.frameAt(d).spacing??4.35;
+    b.sign(lightSpill,board(d,s)-side*.021,y+2.032,d,3.91,.55,yaw);
   }
   for(let d=begin+.42;d<end;d+=1.829){
     const s=b.frameAt(d).spacing??4.35;
-    b.box(seam,board(d,s)-side*.004,y+1.493,d,.008,1.966,.0085);
+    b.box(seam,board(d,s)-side*.004,y+1.493,d,.005,1.966,.0043);
   }
 }
-function kendall(b,begin,end,roof,y,decks,kind){
+function kendall(b,begin,end,roof,y,decks,quality){
   const grime=surface('concrete','#857d69',.13,ds), arch=surface('concrete','#b3ae9f',.109,ds);
   const cap=surface('concrete','#b3a58f',.112,ds), track=surface('iron','#5d5446',.06,ds);
   const red=surface('steel','#882a2c',.15,ds), silver=surface('steel','#b7bab2',.17,ds);
-  const paint=surface('concrete','#ccc8ba',.13,ds);
+  const paint=surface('concrete','#d2cdbc',.255,ds);
+  const beamShade=surface('concrete','#827d6d',.139,ds);
+  const lampGear=surface('steel','#4a4840',.12,ds);
+  const redHanger=surface('steel','#94382e',.22,ds);
+  const faded=surface('glaze','#8d8370',.18,ds);
+  const stopFrame=surface('plain','#393736',.18,ds);
+  const dry=surface('concrete','#c1b9a7',.28,{...ds,vertexColors:true});
+  const warmBone=surface('concrete','#dfd8c6',.28,ds);
+  const common={};
   const n=(d,s)=>-s*.5;
   const y0=1.22, y1=roof-.23;
   b.strip(begin,end,[(d,s)=>[n(d,s)+.257,-.48],(d,s)=>[n(d,s)+.257,y0]],track);
@@ -211,10 +250,27 @@ function kendall(b,begin,end,roof,y,decks,kind){
     const s=b.frameAt(z).spacing??4.35,c=n(z,s);
     const envelope=decks.flatMap(deck=>[deck.edge(z,s),deck.back(z,s)]);
     const lo=Math.min(...envelope),hi=Math.max(...envelope);
-    b.box(paint,(lo+hi)*.5,roof-.205,z,hi-lo,.415,.309);
+    b.box(paint,(lo+hi)*.5,roof-.216,z,hi-lo,.41,.257);
+    b.box(beamShade,(lo+hi)*.5,roof-.386,z+.145,hi-lo,.071,.043);
   }
   for(const deck of decks){
-    const wall=(z,s)=>deck.back(z,s)-deck.side*.39;
+    const wall=(z,s)=>deck.back(z,s)-deck.side*.54;
+    for(let z=begin+1.3;z<end-.9;z+=4.98){
+      const s=b.frameAt(z).spacing??4.35,wx=wall(z,s)+deck.side*.19;
+      b.practical?.(wx,y+2.596,z,.112,1.40,{power:1.90,warm:true,wallSide:deck.side});
+    }
+    const reveal=(z,sp,delta)=>deck.back(z,sp)-deck.side*delta;
+    const wallY1=y+2.50,wallY2=y+2.68;
+    const detail=quality==='low'?2:4;
+    b.strip(begin,end,Array.from({length:detail+1},(_,i)=>(z,sp)=>[reveal(z,sp,.017),T.MathUtils.lerp(wallY1,roof-.084,i/detail)]),dry,
+      {tileU:2.49,tileD:3.13,step:quality==='low'?1.10:.59,swapUV:true,shade:(x,v,z)=>b.irradiance(x,v,z,{role:'wall',side:deck.side})});
+    b.strip(begin,end,[(z,sp)=>[reveal(z,sp,0),wallY1],(z,sp)=>[reveal(z,sp,.30),wallY2-.024],
+      (z,sp)=>[reveal(z,sp,.30),wallY2]],warmBone,{tileU:.60,tileD:2.9});
+    b.strip(begin,end,[(z,sp)=>[reveal(z,sp,.31),wallY2],(z,sp)=>[reveal(z,sp,.31),roof-.511]],paint,
+      {tileU:1.1,tileD:3.18,swapUV:true});
+    b.strip(begin,end,[(z,sp)=>[reveal(z,sp,.30),roof-.52],(z,sp)=>[reveal(z,sp,.31),roof-.491],
+      (z,sp)=>[reveal(z,sp,0),roof-.491]],beamShade,{tileU:.34,tileD:3.84});
+    b.strip(begin,end,[(z,sp)=>[reveal(z,sp,.029),y+.007],(z,sp)=>[reveal(z,sp,.029)-deck.side*.009,y+.083]],faded,{tileU:.081,tileD:.93});
     for(const [offset,h,width]of [[.00,roof-.85,.168],[.18,roof-.62,.044],[.31,roof-.64,.039],[.45,roof-.64,.046],[1.61,roof-.45,.078]]){
       const pts=Array.from({length:13},(_,j)=>(z,s)=>{
         const a=j*Math.PI*2/12;
@@ -233,12 +289,24 @@ function kendall(b,begin,end,roof,y,decks,kind){
     }
     for(let z=begin+1.3;z<end-.9;z+=2.49){
       const s=b.frameAt(z).spacing??4.35,x=deck.edge(z,s)+deck.side*.597;
-      const far=deck.edge(z,s)+deck.side*1.42;
-      lamp(b,x,roof-.48,z,.096,2.39,{bright:true,warm:false});
-      lamp(b,far,roof-.45,z,.093,2.36,{bright:true,warm:false});
-      b.box(red,x-deck.side*.305,roof-.357,z,.811,.106,.119);
+      const far=deck.edge(z,s)+deck.side*1.37;
+      const railY=roof-.551;
+      lamp(b,x,railY,z,.098,2.31,{bright:true,warm:false});
+      lamp(b,far,railY+.019,z,.094,2.33,{bright:true,warm:false});
+      const wx=wall(z,s)+deck.side*.19;
+      if(Math.round((z-begin-1.3)/2.49)%2===0){
+        const yWall=wallY2-.019;
+        b.box(lampGear,wx,yWall,z,.138,.081,1.41);
+        b.box(glow('#edf0dd',1.22),wx,yWall-.051,z,.072,.026,1.36);
+      }
+      b.box(redHanger,x-deck.side*.309,roof-.387,z,.795,.102,.119);
+      if(quality!=='low'&&Math.round((z-begin-1.3)/2.49)%6===1){
+        b.box(lampGear,far,railY+.181,z+.25,.23,.11,.244);
+        b.box(stopFrame,wx-deck.side*.22,roof-.63,z-.19,.14,.17,.279);
+        b.rod(silver,[wx,roof-.14,z-.12],[wx-deck.side*.24,roof-.56,z-.12],.034);
+      }
     }
-    kendallArchive(b,deck,begin,end,y);
+    kendallArchive(b,deck,begin,end,y,common);
   }
 }
 function harvard(b,begin,end,roof,deck,y,p) {
@@ -318,7 +386,13 @@ function historicCeiling(b,begin,end,roof,y,p,decks){
       const x=a+v.side*w*.50;
       b.box(iron,x,roof-.301,d,w,.14,.21);
       b.box(glow('#ebeff7',1.70),x,roof-.394,d,w*.76,.038,.08);
+      b.practical?.(x,roof-.410,d,.08,w*.76,{axis:'cross'});
       for(const k of [-.32,.32])b.cyl(steel,x+k*w,roof-.194,d,.052,.25);
+      for(const hz of [-.25,-.11,.19])b.box(iron,x-v.side*.24,roof-.217,d+hz,w+.28,.072,.068);
+    }
+    for(const v of decks)for(const offset of [.24,.36,.45,.61,.81,.91]){
+      const local=(d,s)=>v.edge(d,s)+v.side*offset;
+      b.strip(begin,end,[(d,s)=>[local(d,s)-.019,roof-.25],(d,s)=>[local(d,s)+.019,roof-.266]],wire,{tileU:.16,tileD:3.2});
     }
   }
   if(lamps){
@@ -341,10 +415,13 @@ function historicCeiling(b,begin,end,roof,y,p,decks){
     }
   }
 }
-export function stationSpecials(b,route,p,stop,begin,end,lo,hi,roof,y,decks,walls) {
-  if(p.kind==='aquarium')aquarium(b,begin,end,lo,hi,roof,walls,y,decks);
-  if(p.kind==='kendall')kendall(b,begin,end,roof,y,decks);
-  if(p.kind==='atrium')harvard(b,begin,end,roof,decks[0],y,p);
+export function stationSpecials(b,route,p,stop,begin,end,lo,hi,roof,y,decks,walls,quality) {
+  if(p.kind==='aquarium')aquarium(b,begin,end,lo,hi,roof,walls,y,decks,quality);
+  if(p.kind==='kendall')kendall(b,begin,end,roof,y,decks,quality);
+  if(p.harvard){
+    harvardStation(b,begin,end,roof,y,decks[0],p,quality,walls);
+    floorInlay(b,begin,end,decks,y,p);
+  }else if(p.kind==='atrium')harvard(b,begin,end,roof,decks[0],y,p);
   if(['historic','state','south','north','park'].includes(p.kind))historicCeiling(b,begin,end,roof,y,p,decks);
   if(p.kind==='south'||p.kind==='north')floorInlay(b,begin,end,decks,y,p);
 }

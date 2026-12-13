@@ -13,7 +13,7 @@ test('all fleet profiles keep static wipers except the dynamic lead face',()=>{
     for(const [front,lights] of [[true,'lead'],[true,'off'],[true,'tail'],[false,'tail']]){
       let staticArms=0;
       // Capture only the long rubber arm of each original windshield wiper.
-      const b={shape(){},box(){},round(){},quad(){},tube(){},rod(material,_origin,_end,radius,segments){
+      const b={add(geometry){geometry.dispose()},shape(){},box(){},round(){},quad(){},tube(){},rod(material,_origin,_end,radius,segments){
         if(material!==m.rubber||radius!==.017||segments!==7)return;
         staticArms++;
       }};

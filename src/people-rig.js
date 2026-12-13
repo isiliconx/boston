@@ -1,6 +1,10 @@
 import * as T from 'three';
 import {knitMaterial} from './rider-knit.js';
 import {riderEyes,riderFocus} from './rider-gaze.js';
+import {fitRiderSurface,organicSurface} from './rider-surface.js';
+import {restPose} from './people-stance.js';
+import {createRiderProp} from './rider-props.js';
+import {addHeadwear} from './rider-headwear.js';
 import {sharePoseMatrices} from './skin-budget.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {tailorMaterial} from './rider-weave.js';
@@ -13,18 +17,18 @@ import {peopleModels,whenPeopleReady} from './people-assets.js';
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const pool=[
- {id:'maya',name:'Wine sleeveless top',top:0x855565,bottom:0x2e353a,bag:0x68695a,height:1.67},
- {id:'sam',name:'Pine field shirt',top:0x546f5f,bottom:0x29394b,bag:0x46413a,height:1.77},
- {id:'harper',name:'Slate check blazer',top:0x626c75,bottom:0x2b343f,cloth:[.13,.11],bag:0x504142,height:1.69},
- {id:'maya',name:'Taupe rib-knit shell',textile:'rib',top:0xa29683,bottom:0x24394d,skin:0x8c725b,hair:0x282c2c,bag:0x333e4a,height:1.72,width:.96},
+ {id:'maya',name:'Wine sleeveless top',top:0x855565,bottom:0x2e353a,bag:0x68695a,height:1.67,width:1.025},
+ {id:'sam',name:'Pine field shirt',top:0x546f5f,bottom:0x29394b,bag:0x46413a,height:1.77,width:1.025},
+ {id:'harper',name:'Slate check blazer',top:0x626c75,bottom:0x2b343f,cloth:[.13,.11],bag:0x504142,height:1.69,width:.97},
+ {id:'maya',name:'Taupe rib-knit shell',textile:'rib',top:0xa29683,bottom:0x24394d,skin:0x8c725b,hair:0x282c2c,bag:0x333e4a,height:1.73,width:.943},
  {id:'sam',name:'Copper sweatshirt',top:0x915b45,bottom:0x333839,skin:0x786450,hair:0x282622,bag:0x303436,height:1.83,width:1.015},
  {id:'harper',name:'Claret wool jacket',top:0x683848,bottom:0x3e3839,cloth:[.06,0],hair:0x51483e,skin:0xbc9f85,bag:0x303838,height:1.66,width:.99},
- {id:'maya',name:'Blue marled shell',textile:'marle',top:0x72949d,bottom:0x594f42,skin:0xb79979,hair:0x6a5141,bag:0x584536,height:1.71,width:1.035},
- {id:'sam',name:'Ash heather sweater',top:0x59636b,bottom:0x424039,hair:0x4e4a46,bag:0x54504a,height:1.71,width:.985},
- {id:'harper',name:'Camel wool and tote',top:0x927557,bottom:0x4d4238,cloth:[.095,.09],hair:0x3c3330,skin:0xa38b71,bag:0x594d43,height:1.75,width:1.065},
+ {id:'maya',name:'Blue marled shell',textile:'marle',top:0x72949d,bottom:0x594f42,skin:0xb79979,hair:0x6a5141,bag:0x584536,height:1.64,width:1.075},
+ {id:'sam',name:'Ash heather sweater',top:0x59636b,bottom:0x424039,hair:0x4e4a46,bag:0x54504a,height:1.70,width:.953},
+ {id:'harper',name:'Camel wool and tote',top:0x927557,bottom:0x4d4238,cloth:[.095,.09],hair:0x3c3330,skin:0xa38b71,bag:0x594d43,height:1.75,width:1.075},
  {id:'jordan',name:'Indigo two-piece',top:0x243750,bottom:0x263448,cloth:[.19,0],bag:0x423d34,height:1.85,width:1.03},
- {id:'jordan',name:'Flax windowpane jacket',top:0x98928a,bottom:0x383739,cloth:[-.145,-.09],skin:0xc39877,bag:0x4f5657,height:1.79,width:.98},
- {id:'jordan',name:'Fir twill jacket',top:0x285149,bottom:0x4e493d,cloth:[.06,0],bag:0x303a3d,height:1.87,width:1.06},
+ {id:'jordan',name:'Flax windowpane jacket',top:0x98928a,bottom:0x383739,cloth:[-.145,-.09],skin:0xc39877,bag:0x4f5657,height:1.76,width:.956},
+ {id:'jordan',name:'Fir twill jacket',top:0x285149,bottom:0x4e493d,cloth:[.06,0],bag:0x303a3d,height:1.87,width:1.073},
 ];
 export const pedestrianStyles=pool;
 export const hashPeople=s=>{let t=0x9e3779b9;for(const c of String(s))t=Math.imul(t^c.charCodeAt(0),0x85ebca6b);return t>>>0;};
@@ -100,9 +104,9 @@ function mayaFabricAtlas(name){
  });
  return map;
 }
-function materialFor(m,style,i){
+function materialFor(m,style,i,near){
  if(!m)return m;
- const key=m.uuid+':'+i;
+ const key=m.uuid+':'+i+':'+Number(near);
  if(tuned.has(key))return tuned.get(key);
  let c=m.clone();const n=(m.name||'').toLowerCase();
  if(style.id==='maya'&&!c.map&&/satin full-length|tailored trousers/.test(n))c.map=mayaFabricAtlas(m.name);
@@ -117,21 +121,12 @@ function materialFor(m,style,i){
  if((n.includes('original bottom')||n.includes('tailored trousers'))&&style.bottom)c.color.setHex(style.bottom);
  if(n.endsWith('.body')||n.includes('skin')){
   if(style.skin)c.color.multiply(new T.Color(style.skin));
+  if(n.endsWith('.body'))organicSurface(c,{style:i,near});
   c.roughness=Math.max(.63,c.roughness);c.envMapIntensity=.51;
  }
  if(/hair roots|short01|ponytail|afro01/.test(n)&&style.hair)c.color.multiply(new T.Color(style.hair));
  if(n.endsWith('afro01'))c.alphaTest=.135;
- if(style.id==='jordan'&&/hair roots|afro01/.test(n)){
-  c.color.multiplyScalar(.72);c.roughness=.975;c.envMapIntensity=.36;c.specularIntensity=.037;
-  c.onBeforeCompile=shader=>{
-   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-   diffuseColor.rgb = vec3(.0136,.0092,.0077)+min(diffuseColor.rgb,vec3(.017))*.46;`)
-   .replace('#include <opaque_fragment>',`
-    float tuft = smoothstep(.25,1.,max(0.,dot(normal,normalize(vViewPosition))));
-    outgoingLight = mix(outgoingLight, vec3(.013,.009,.007)*(.88+.24*tuft),.61);
-    #include <opaque_fragment>`);
-  };c.customProgramCacheKey=()=>'curl-bounce-1';
- }
+ if(/\.(short01|ponytail01|afro01)$/.test(n))organicSurface(c,{hair:true,style:i,near});
  if(n.includes('.eyebrow')||n.includes('.eyelashes')){
   // These two single-sheet hair cards encode individual hair coverage in
   // alpha. A binary cut erased eyebrows and fused eyelashes at a distance.
@@ -271,8 +266,9 @@ function headGaze(head,spine,visual){
   head.quaternion.copy(head.parent.getWorldQuaternion(chest).invert().multiply(world));
  };
 }
-export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=true,initialPose='idle',wear='auto'}={}){
+export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=true,initialPose='idle',wear='auto',activity=null,headwear=null}={}){
  const i=((style%pool.length)+pool.length)%pool.length, look=pool[i];
+ const rest=restPose(i,phase);
  const accessory=wear==='auto'?faceAccessory(look.id,i,phase):wear;
  const carried=bag===true?(look.id==='maya'?'sling':'daypack'):bag;
  const root=new T.Group(), visual=new T.Group(), bodyScale=new T.Group();
@@ -295,7 +291,7 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
  }
  const worldAt=V();
  const actions={};
- let crossed=null,layers=null,gaze=()=>{},focus=()=>{};
+ let crossed=null,layers=null,gaze=()=>{},focus=()=>{},riderProp=null;
  let poses=new Set();
  function releasePalettes(){for(const s of poses)s.dispose();poses.clear()}
  const shadowGeo=shadow&&isBrowser?new T.PlaneGeometry(.85,.75):null;
@@ -327,13 +323,15 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
   bodyScale.position.y=-f.min*Yscale;
   rig.traverse(o=>{
    if(!o.isMesh)return;
-   o.material=Array.isArray(o.material)?o.material.map(m=>materialFor(m,look,i)):materialFor(o.material,look,i);
+   fitRiderSurface(o,look.id,i);
+   o.material=Array.isArray(o.material)?o.material.map(m=>materialFor(m,look,i,p.lod==='near')):materialFor(o.material,look,i,p.lod==='near');
    o.frustumCulled=false;o.receiveShadow=true;o.castShadow=false;
   });
   poses=sharePoseMatrices(rig);
   bodyScale.add(rig);head=rig.getObjectByName('head');pelvis=rig.getObjectByName('pelvis');
   spine=rig.getObjectByName('spine_03');phone=rig.getObjectByName('Phone');
-  fitAccessory(root,head,look,accessory,which);
+  if(!(headwear&&accessory==='headphones'))fitAccessory(root,head,look,accessory,which);
+  addHeadwear(root,head,look,headwear,which,phase);
   // These donor briefcases have no matched grip in our seated, walking or
   // transfer poses. Their original bind location can put a floating black
   // polygon directly in the aisle. Only the phone has a verified carrying pose.
@@ -342,9 +340,11 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
   if(phone)phone.visible=false;
 
   if(bagGroup)visual.remove(bagGroup.mesh);
+  if(riderProp)visual.remove(riderProp.mesh);
+  riderProp=createRiderProp(visual,activity,phase,which);
   rig.updateWorldMatrix(true,true);
   bagGroup=makeWornBag(visual,spine,rig,look,carried);
-  gaitIK=attachGait(visual,rig,look.height);
+  gaitIK=attachGait(visual,rig,look.height,rest);
   layers=poseLayers(rig);gaze=headGaze(head,spine??pelvis,visual);
   focus=riderFocus(rig,phase+.271*i);
   armsIK=attachCabinArms(rig,visual);feet=['l','r'].map(s=>rig.getObjectByName('foot_'+s));
@@ -402,13 +402,14 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
   visual.rotation.z=reduced?0:sway;
   if(shadowMesh)shadowMesh.visible=true;
   if(walking && active)active.setEffectiveTimeScale(clamp(speed/(pose==='brisk'?1.62:pose==='carry'?1.19:1.24),.12,1.52));
-  if(mode==='phone'&&active){active.paused=true;active.time=.63+.059*Math.sin(last*.62+phase);}
-  if(mode==='idle'&&active){active.paused=true;active.time=.018+.029*(1+Math.sin(last*.71+phase));}
+  const playhead=reduced?0:last;
+  if(mode==='phone'&&active){active.paused=true;active.time=.63+.059*Math.sin(playhead*.62+phase);}
+  if(mode==='idle'&&active){active.paused=true;active.time=.018+.029*(1+Math.sin(playhead*.71+phase));}
   if(wanted==='Sit_Stand'&&active){
    active.paused=true;
    if(pose==='rise')active.time=3.06+clamp(progress??0,0,1)*2.91;
    else if(pose==='sitDown')active.time=.14+clamp(progress??0,0,1)*2.72;
-   else active.time=2.86+.023*Math.sin(last*.68+phase);
+   else active.time=2.86+.023*Math.sin(playhead*.68+phase);
   }
   if(crossed){
    crossed.remaining-=dt;
@@ -417,12 +418,15 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
    }
   }
   mixer.update(reduced?0:dt);layers?.record();last+=dt;
-  if(phone)phone.visible=pose==='carry'||pose==='phone'||sat&&reader;
-  gaitIK(dt,{walk:walking,idle:pose==='idle'||pose==='phone',speed,ground,absoluteFeet,reduced,phase:last+phase,shortStep});
+  const carries=activity==='coffee'&&/^(idle|sit|walk|brisk)$/.test(pose);
+  const useActivity=!grip&&!shortStep&&!absoluteFeet&&(carries||activity==='book'&&cabin&&pose==='sit')?activity:null;
+  if(phone)phone.visible=!useActivity&&(pose==='carry'||pose==='phone'||sat&&reader);
+  gaitIK(dt,{walk:walking,idle:pose==='idle'||pose==='phone',speed,ground,absoluteFeet,reduced,phase:playhead+phase,shortStep});
   rig.updateWorldMatrix(true,true);
   const relaxed=!sat&&!grip&&!lap&&!shortStep&&!absoluteFeet&&
    (pose==='idle'||pose==='walk'||pose==='brisk'||(!phone&&(pose==='phone'||pose==='carry')));
-  gripContact=grip||lap||relaxed?armsIK({grip,lap,relaxed,walking,seated:sat,phase:last+phase,reduced}):null;
+  gripContact=grip||lap||relaxed||useActivity?armsIK({grip,lap,relaxed,walking,seated:sat,phase:playhead+phase,reduced,activity:useActivity,stance:rest,dt}):null;
+  riderProp?.update(gripContact);
   if(shadowMesh){
    shadowMesh.material.opacity=(cabin?.36:lighting==='platform-tunnel'?.50:.45)*focusAlpha;
    for(const [i,sole]of soles.entries()){
@@ -471,5 +475,5 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
   root.removeFromParent();root.clear();
   shadowGeo?.dispose();shadowMesh?.material.dispose();for(const m of soles)m.material.dispose();for(const m of fades.values())m.dispose();fades.clear();
  }
- return {root,upper:visual,style:look,animate,fadeNear,dispose,get ready(){return ready;},get contact(){return gripContact;},get rig(){return rig;},get bones(){return {head,pelvis};},get height(){return baseHeight;},get carry(){return carried||false;},get hull(){return rig?restBounds(rig):null;},get gaitSign(){return gaitSign;}};
+ return {root,upper:visual,style:look,animate,fadeNear,dispose,get ready(){return ready;},get contact(){return gripContact?.world?gripContact:null;},get rig(){return rig;},get bones(){return {head,pelvis};},get height(){return baseHeight;},get carry(){return carried||false;},get hull(){return rig?restBounds(rig):null;},get gaitSign(){return gaitSign;}};
 }

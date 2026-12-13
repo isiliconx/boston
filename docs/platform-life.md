@@ -2,6 +2,8 @@
 
 **Try it:** Open **Scenic rides → Step off at Kendall/MIT**. Turn toward the windows and look past the reflections at the history panels. Select **Walk**. If you're beside an unoccupied seat, choose **Sit**. **Stand** brings you back to the aisle. Before the train leaves, use **Step off**. The next train can have a different destination.
 
+At **Change at Park Street**, step onto the center island. Choose **Cross for Alewife** to take Red back or **Transfers** to walk upstairs to a Green train. Compare the next trains before choosing a platform. You can turn back on the stairs and the trains won't be reset.
+
 For a night ride, try **Esplanade after dark**. Look past the reflection at the Charles/MGH exit sign. The covered section opens onto the bridge as the train pulls away.
 
 These tours are local simulations. To try a live interchange, start from **Live only**, choose a moving vehicle and press **Ride**. Doors open for boarding only with recent evidence that a train actually stopped at the correct platform. The simulator is not a source of travel information.
@@ -16,14 +18,16 @@ These tours are local simulations. To try a live interchange, start from **Live 
 | Sit / Stand | Y | Move into a nearby empty seat and back to a clear aisle |
 | Step off / Board train | E | Walk toward a usable doorway and cross if it's open. Drag to look independently, or walk through manually. |
 | Face track | R | Face the train from the platform |
-| Cross for destination | I | Walk across the same island at **Assembly** or **Malden Center** only |
+| Cross for destination | I | Cross the center island at **Park Street** (Red), **Assembly** or **Malden Center** (Orange) |
+| Transfers | T | Compare arrivals and walks, then choose a boarding area. On the way, T or Esc turns back. |
+| Guided walk | E / Space | Stop or resume the walk. Move manually to take over. |
 | Skip to approach | Button | Jump through a long **simulated** wait. There is no skip or pause on a live platform. |
 
-You can walk inside one car, including the joint of an articulated trolley. Sealed end doors stay closed. To change cars, step onto the platform, walk to another doorway and board there if the train is still stopped. Public areas stop at platform boundaries, not the street or concourse. Tracks are not walkable.
+You can walk inside one car, including the joint of an articulated trolley. Sealed end doors stay closed. To change cars, step onto the platform, walk to another doorway and board there if the train is still stopped. You can follow signed paths between supported platforms. These are playable reconstructions, not a complete floor plan, accessibility guide or street map. Tracks are not walkable.
 
 A train does not hold for you. If the doors start closing during a crossing, the avatar finishes toward the nearer safe side of the doorway. It never rides away in midair or stays coupled to a train after a completed exit. Higher steps and street stops have distinct foot paths. The seat action checks the actual seat layout, space for your head and knees, and the active car's simulated occupants. Occupancy is not a real ridership count.
 
-See [walking and steps](player-crossing.md), [seat selection](passenger-seats.md), [crowd assets and animation](people.md), [platform signs](platform-signs.md), and [the two audited islands](islands.md).
+See [walking and steps](player-crossing.md), [seat selection](passenger-seats.md), [crowd assets and animation](people.md), [platform signs](platform-signs.md), and [island crossings](islands.md), [transfer platforms](interchanges.md) and [walkable passages](interchange-hall.md).
 
 ## Following real service
 

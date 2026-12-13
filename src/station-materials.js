@@ -48,7 +48,8 @@ function makeSurface(name) {
     return {map:color,bumpMap:photographed};
   }
   if(photographed)return {map:photographed,bumpMap:photographed};
-  const n=1024, [c,ctx]=canvas(n,n), [b,bctx]=canvas(n,n);
+  const laid=name==='kendallTile'||name==='harvardTile';
+  const n=laid?512:1024, [c,ctx]=canvas(n,n), [b,bctx]=canvas(n,n);
   const diffuse=ctx.createImageData(n,n), bump=bctx.createImageData(n,n);
   const rng=random(hash(name)), cells=16;
   const cellsNoise=Array.from({length:cells*cells},()=>rng());
@@ -75,6 +76,18 @@ function makeSurface(name) {
       // A broad cloudy variation remains visible beyond individual pixels.
       d=220+(chalk-.5)*62+(cluster-.5)*27+grit+flow-pit+(r>.985?16:0);
       v=135+(cluster-.5)*24+(r-.5)*27-pit*.73+flow*1.9;
+    }else if(laid){
+      const kendall=name==='kendallTile',nx=7,ny=kendall?7:13;
+      const yy=y/n*ny,rw=Math.floor(yy),xx=x/n*nx+(kendall?0:(rw&1)*.5),cw=Math.floor(xx);
+      const fx=xx-cw,fy=yy-rw, t=Math.min(Math.min(fx,1-fx)*n/nx,Math.min(fy,1-fy)*n/ny);
+      const mineral=(r-.5)*(kendall?20:29)+(grain-.5)*13+(coarse-.5)*18;
+      const patch=Math.sin(rw*78.249+cw*88.17)*13+Math.sin(rw*11.73-cw*71.34)*4;
+      const clay=kendall?213:188, seam=kendall?1.15:1.02;
+      const edge=1-T.MathUtils.smoothstep(t,seam,seam+1.54);
+      const glaze=2.8*Math.sin(1.42*x+.76*y)*Math.sin(.53*y-.16*x);
+      const scuff=kendall?Math.max(0,sample(x+4,y,16)-.68)*52:0;
+      d=clay+mineral+patch+glaze-edge*(kendall?84:66)-(r>.991?30:0)-scuff;
+      v=147+(r-.5)*12+(grain-.5)*22-edge*24;
     }else if(tunnel){
       const u=x/n,vv=y/n, board=name==='tunnelboard',stone=name==='tunnelblock';
       const bay=stone?11:board?5:7,courses=stone?12:board?9:5;
@@ -171,7 +184,7 @@ export function surface(name,color,light=0,opts={}) {
     paver:[.018,.74,.010], concrete:[.018,.86,.015], tar:[.018,.91,.013],
     steel:[.62,.32,.0037], tactile:[.025,.63,.008], iron:[.47,.69,.008],
     timber:[.018,.92,.012], perforated:[.55,.42,.004], plain:[.035,.67,0],
-    deckcast:[.016,.91,.012], tunnelboard:[.02,.88,.026], tunnelblock:[.026,.85,.037], tunnelcast:[.021,.79,.030]
+    kendallTile:[.017,.55,.0044], harvardTile:[.016,.67,.0068], deckcast:[.016,.91,.012], tunnelboard:[.02,.88,.026], tunnelblock:[.026,.85,.037], tunnelcast:[.021,.79,.030]
   })[name];
   const tex=name==='plain'?{}:makeSurface(name);
   const physical=!!opts.clearcoat||name==='glaze'||name==='steel'||name==='smalltile'||name==='perforated';

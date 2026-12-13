@@ -1,18 +1,30 @@
 [![Headway · Boston rail simulator. A Red Line train crosses the Charles River on the Longfellow Bridge between Kendall/MIT and Charles/MGH.](media/cover.jpg)](https://isiliconx.github.io/boston/)
 
-**[Play Platform Life 5](https://isiliconx.github.io/boston/)** &nbsp; / &nbsp; [Download for offline play](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) &nbsp; / &nbsp; [Original trailer · 19 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4) &nbsp; / &nbsp; [Controls](GUIDE.md#controls) &nbsp; / &nbsp; [Print the atlas](media/atlas.pdf) &nbsp; / &nbsp; [Gallery](docs/gallery.md)
+**[Play Interchanges 6.1](https://isiliconx.github.io/boston/)** &nbsp; / &nbsp; [Download for offline play](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) &nbsp; / &nbsp; [Original trailer · 19 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4) &nbsp; / &nbsp; [Controls](GUIDE.md#controls) &nbsp; / &nbsp; [Print the atlas](media/atlas.pdf) &nbsp; / &nbsp; [Gallery](docs/gallery.md)
 
 # Headway · Boston
 
-The doors are closing at Kendall/MIT. Step off and the train leaves without you. Stay aboard and the tunnel gives way to the Charles.
+You have one stop to decide. At Park Street you can stay on Red, step across the center island for Alewife, or climb the stairs and try to catch a B to Boston College. The trains keep moving while you make up your mind.
 
-**Platform Life 5 · in development** &nbsp; / &nbsp; [What's playable](docs/platform-life.md) · [Controls](GUIDE.md#controls) · [Run the source](#build-it-locally)
+**[Watch the Park Street transfer · 11 s, sound on](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Park-Street-Transfer.mp4)** &nbsp; / &nbsp; [Station connections](docs/interchanges.md) · [Controls](GUIDE.md#controls) · [Run the source](#build-it-locally)
+
+The clip follows a rider from the Red Line to a Boston College train. It uses three in-game shots, with cuts during the walk and wait. The announcements are reconstructed.
+
+| [![A Red Line car with the low sun over the Charles](assets/previews/LastLight.webp)](docs/city.md) | [![Back Bay at night through the window of a moving Red Line car](assets/previews/NightWindow.webp)](docs/rail-realism.md) |
+| :--- | :--- |
+| **Last light on the Charles.** The departure time follows the season. | **Back Bay through the glass.** A moving shoreline, lights across the water and the reflection of your car. |
+
+[![Looking out at the center platform through the open doors of a Red Line car](assets/previews/Park.webp)](docs/interchange-hall.md)
+
+**Try the change at Park Street.** Open *Scenic rides → Change at Park Street*. Press **E** to step off, then **T** to compare the walk with the next trains. Pick *Boston College*. Take over the walk with the movement keys or let the guide lead you to Green. Wait for an open door and press **E** again. For a shorter trip, step off onto the center island and press **I** instead.
+
+The same system links Green and Blue at Government Center, Red and Orange at Downtown Crossing, and Red with the Mattapan trolley at Ashmont. [How station connections work](docs/interchanges.md) · [Where you can cross an island](docs/island.md) · [How fresh reports affect boarding](docs/platform-service.md)
 
 | [![Looking down the aisle of a Red Line car at Kendall/MIT](assets/previews/Kendall.webp)](docs/passenger-seats.md) | [![Blue Line train beside the crowd at Aquarium](assets/previews/Blue.webp)](docs/platform-service.md) | [![PCC trolley controls and treadles at Cedar Grove](assets/previews/PccDesk.webp)](docs/platform-life.md#cab) |
 | :--- | :--- | :--- |
 | **Find a seat.** Walk down the aisle and sit beside a window. | **Change trains.** Watch arrivals from the platform. | **Drive.** Work the switches, bell and pedals. |
 
-| [![A Red Line train to Alewife at Charles/MGH in daylight](media/platform-charles.jpg)](media/platform-charles.jpg) | [![The Esplanade exit at Charles/MGH through a reflected train window after dark](media/platform-esplanade.jpg)](media/platform-esplanade.jpg) |
+| [![A Red Line train to Alewife at Charles/MGH in daylight](media/platform-charles.jpg)](media/platform-charles.jpg) | [![The Esplanade exit at Charles/MGH through a train window after dark](media/platform-esplanade.jpg)](media/platform-esplanade.jpg) |
 | :--- | :--- |
 | **On the platform.** A 1900-series train pulls up at Charles/MGH. | **Through the glass.** Try *Esplanade after dark* in Scenic rides. |
 
@@ -46,6 +58,7 @@ Both views are rendered in the game. The cover, original trailer and [nine-frame
 | `1` Cab · `2` Passenger | `W` Power · `S` Brake | `V` Switch window |
 | `3` Exterior · `4` Trackside | `X` Coast · `Space` Emergency brake | `G` Walk · `Y` Sit or stand |
 | `R` Face train from platform | `Z` Look at controls · `B` Horn or bell | `E` Board or step off |
+| `I` Cross a supported island | `T` Traction or neutral | `T` Transfers on a platform |
 | Drag to look · Wheel or pinch to zoom | `D` Doors · `A` Change driver | `P` Pause · `M` Sound · `H` Hide HUD |
 
 ## Listen for Boylston
@@ -104,7 +117,7 @@ npm start
 <details>
 <summary><strong>Downloads and production notes</strong></summary>
 
-- [Public source tree](https://github.com/isiliconx/boston/archive/refs/heads/main.zip) · [Platform Life 5 source ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Source.zip) · [Ready-to-host ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Static.zip)
+- [Public source tree](https://github.com/isiliconx/boston/archive/refs/heads/main.zip) · [Interchanges 6.1 source ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Source.zip) · [Ready-to-host ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Static.zip)
 - [Offline player ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) · [Full-resolution gallery](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Gallery.zip) · [Public SHA-256 checksums](https://github.com/isiliconx/boston/blob/main/release/SHA256SUMS.txt)
 - [Player and developer guide](GUIDE.md) · [Preview and artwork pipeline](docs/gallery.md#rebuild-the-media) · [Vehicle passengers](docs/people.md) · [Bridge traffic](docs/bridge-traffic.md)
 
