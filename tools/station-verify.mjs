@@ -5,14 +5,31 @@ import {chromium} from 'playwright';
 import {createServer} from 'node:http';
 import {readFile, mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
-const cwd=process.cwd(), target=resolve(cwd,'qa/station/station.bundle.js');
-await build({entryPoints:['qa/station/main.js'],bundle:true,format:'esm',outfile:target,logLevel:'warning',define:{MATERIAL_ASSETS:JSON.stringify(materialAssets)}});
+const cwd=process.cwd(), output=process.env.STATION_QA_DIR??'qa/station/images';
+const control=process.env.STATION_QA_CONTROL;
+if(control&&!hasBrowser(resolve(control,'station.js')))throw new Error('STATION_QA_CONTROL must contain a station.js fixture');
+const served='qa/station/station.bundle.js';
+const target=resolve(output,'station.bundle.js');
+const art=control?{
+  name:'Station QA matched state',
+  setup(build){
+    build.onResolve({filter:/station(?:-[a-z-]+)?\.js$/},args=>{
+      const from=resolve(control,args.path.split('/').at(-1));
+      if(hasBrowser(from))return {path:from};
+    });
+    build.onResolve({filter:/^\.\/[^/]+\.js$/},args=>{
+      if(args.resolveDir===resolve(control))return {path:resolve('src',args.path)};
+    });
+  }
+}:null;
+await build({entryPoints:['qa/station/main.js'],bundle:true,format:'esm',outfile:target,
+  logLevel:'warning',plugins:art?[art]:[],define:{MATERIAL_ASSETS:JSON.stringify(materialAssets)}});
 let faults=[];
 const server=createServer(async(req,res)=>{
  const address=req.url.split('?')[0].replace(/^\//,'');
  try{
   if(!['qa/station/index.html','qa/station/station.bundle.js','data/network.json'].includes(address))throw new Error('Unknown fixture');
-  const raw=await readFile(resolve(cwd,address));
+  const raw=await readFile(address===served?target:resolve(cwd,address));
   const ct=address.endsWith('.js')?'text/javascript':address.endsWith('.html')?'text/html':'application/json';
   res.writeHead(200,{'Content-Type':ct,'Cache-Control':'no-store'});res.end(raw);
  }catch{res.writeHead(404).end();}
@@ -63,8 +80,20 @@ try{
    ['Red','Charles/MGH','walk',0,0],['Green-E','Lechmere','walk',0,0],['Mattapan','Ashmont','walk',0,0],
  ];
  const named=process.argv.find(value=>value.startsWith('--name='))?.slice(7);
- if(named)tests=tests.filter(([,name])=>name===named);
  if(process.argv.includes('--coverage'))tests=[];
+ const plate=process.argv.includes('--plate');
+ if(plate)tests=[
+   ['Red','Kendall/MIT','wall',0,0],['Red','Kendall/MIT','walk',0,0],
+   ['Red','Kendall/MIT','hero',0,1],['Red','Harvard','walk',0,1],
+   ['Red','Harvard','walk',0,0],['Red','Harvard','hero',0,1],
+   ['Blue','Aquarium','walk',0,1],['Blue','Aquarium','hero',0,1],
+   ['Green-B','Park Street','walk',0,0],
+ ];
+ if(process.argv.includes('--plate-skim'))tests=tests.filter((_,i)=>[0,2,3,4,6,8].includes(i));
+ if(plate&&process.argv.includes('--landmarks'))tests=[
+   ['Blue','Aquarium','collar',0,1],['Blue','Aquarium','stairs',0,1]
+ ];
+ if(named)tests=tests.filter(([,name])=>name===named);
  if(process.argv.includes('--tunnel')){
    tests=[];
    const bores=[
@@ -81,11 +110,11 @@ try{
    }
  }
  if(process.argv.includes('--gallery'))tests=tests.filter((_,i)=>[2,3,5,6,7,9,10,14,16,17,20].includes(i));
- await mkdir('qa/station/images',{recursive:true});
+ await mkdir(output,{recursive:true});
  for(const [route,name,view,night=0,dir=0] of tests){
-  const q=await page.evaluate(k=>window.show(k),{route,name,view,night,dir,integrated});
+  const q=await page.evaluate(k=>window.show(k),{route,name,view,night,dir,integrated:plate?['hero','collar','stairs'].includes(view):integrated,cleanPlate:plate});
   console.log(q);
-  await page.screenshot({path:'qa/station/images/'+[name,route,view,night,dir,...(integrated?['integrated']:[])].map(s=>String(s).replace(/[^a-z0-9]/gi,'-')).join('_')+'.jpg',type:'jpeg',quality:87});
+  await page.screenshot({path:output+'/'+[name,route,view,night,dir,...(integrated?['integrated']:[])].map(s=>String(s).replace(/[^a-z0-9]/gi,'-')).join('_')+'.jpg',type:'jpeg',quality:87});
  }
  if(faults.length)process.exitCode=1;
 }finally{await browser.close();server.close();}

@@ -1,0 +1,453 @@
+import * as T from 'three';
+import {makeHallProfile} from './interchange-hall-profile.js';
+import {createHallMaterials} from './interchange-hall-materials.js';
+import {createHallSigns} from './interchange-hall-signs.js';
+import {buildSurfaceHall} from './interchange-hall-surface.js';
+
+const UP=new T.Vector3(0,1,0);
+const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const blend=(a,b,t)=>a+(b-a)*t;
+const noise=(i,s=0)=>{let t=Math.sin(i*12.9898+s*78.233)*43758.5453;return t-Math.floor(t);};
+
+export function createInterchangeHall({from={},option={},quality='medium'}={}){
+  const path=makeHallProfile(from,option);
+  const {a,b,park,linked,k0,k1,k2,k3,limit,headroom,hallWidth,floor,axes}=path;
+  const scene=new T.Scene();
+  scene.name=(park?'Park Street':linked?a.station+' / '+b.station:b.station)+' transfer passage';
+  scene.background=new T.Color(0x1b1a18);
+  scene.fog=new T.FogExp2(0x24221e,.025);
+  const kit=createHallMaterials(quality,{surface:path.surface});
+  const {mat,materials,textures,environment}=kit,geos=new Set();
+  scene.environment=environment; scene.environmentIntensity=.31;
+  scene.add(new T.HemisphereLight(0xf2f2e1,0xa28e78,1.43));
+  const signs=createHallSigns(scene,kit,geos);
+  const shell=new Map(),instanced=new Map();
+  const bGeo=new T.BoxGeometry(1,1,1),cGeo=new T.CylinderGeometry(1,1,1,quality==='low'?8:12),sGeo=new T.SphereGeometry(1,12,6);
+  bGeo.setAttribute('color',new T.Float32BufferAttribute(new Float32Array(bGeo.attributes.position.count*3).fill(1),3));
+  geos.add(bGeo);geos.add(cGeo);geos.add(sGeo);
+  const obj=new T.Object3D();
+  function instance(geometry,mat,point,scale,rotation=null,tone=null){
+    if(!instanced.has(geometry))instanced.set(geometry,new Map());
+    const list=instanced.get(geometry);
+    if(!list.has(mat))list.set(mat,[]);
+    obj.position.copy(point);obj.scale.copy(scale);
+    if(typeof rotation==='number')obj.rotation.set(0,rotation,0);
+    else if(rotation)obj.quaternion.copy(rotation);
+    else obj.quaternion.identity();
+    obj.updateMatrix();
+    list.get(mat).push({matrix:obj.matrix.clone(),color:tone});
+  }
+  const box=(p,w,h,d,m,rotation=null,shade=null)=>instance(bGeo,m,p,V(w,h,d),rotation,shade);
+  const orb=(p,x,y,z,m)=>instance(sGeo,m,p,V(x,y,z));
+  function tube(a,b,r,m){
+    const diff=b.clone().sub(a);
+    if(diff.length()<1e-6)return;
+    const q=new T.Quaternion().setFromUnitVectors(UP,diff.clone().normalize());
+    instance(cGeo,m,a.clone().lerp(b,.5),V(r,diff.length(),r),q);
+  }
+  const p=(s,x=0,y=0)=>{const ax=axes(s);return V(ax.x+x*ax.rx,y,-s+x*ax.rz);};
+  const local=(s,x=0,y=0)=>p(s,x,floor(s)+y);
+  const yaw=(s)=>Math.atan2(-axes(s).dx,1);
+  const angle=(s,side)=>yaw(s)-side*Math.PI*.5;
+  const signPos=(s,x,y)=>local(s,x,y).toArray();
+
+  const lampSites=[-1.75,1.2,4.15,k0+.8,(k1+k2)*.5,k3-.7,k3+2.25,limit-.43,limit+1.83];
+  if(linked)lampSites.push(k1+2.8,k2-2.8);
+  function baked(s,h,fac=1){
+    let nearby=0;
+    for(const ls of lampSites)nearby=Math.max(nearby,Math.exp(-(((s-ls)/1.43)**2)));
+    const base=(.78+.21*nearby)*fac;
+    // Distributed occlusion around baseboards and the ceiling cove.
+    const ao=Math.min(.22,Math.max(0,h)*1.06)+.78;
+    return base*ao*(1-Math.max(0,h-2.27)*.08);
+  }
+  function quad(m,points,uvs,shades=[1,1,1,1]){
+    if(!shell.has(m))shell.set(m,{position:[],color:[],uv:[]});
+    const q=shell.get(m);
+    for(const i of [0,1,2,0,2,3]){
+      const v=points[i],s=shades[i];
+      q.position.push(v.x,v.y,v.z);q.color.push(s,s,s);q.uv.push(...uvs[i]);
+    }
+  }
+  function floorQuad(m,from,to,w1,w2,y1,y2,u=0){
+    const distances=[-1,-.95,-.85,-.65,0,.65,.85,.95,1];
+    for(let i=0;i<distances.length-1;i++){
+      const l=distances[i],r=distances[i+1];
+      const pts=[p(from,l*w1,y1),p(from,r*w1,y1),p(to,r*w2,y2),p(to,l*w2,y2)];
+      const shade=(s,x)=>baked(s,1,.95-Math.pow(Math.abs(x),5.8)*.31);
+      quad(m,pts,pts.map(v=>[v.x+u,-v.z]),[shade(from,l),shade(from,r),shade(to,r),shade(to,l)]);
+    }
+  }
+  function wall(s1,s2,side,w1,w2,y1,y2,h1,h2,m,flatGrid=true){
+    const g=[p(s1,side*w1,y1),p(s2,side*w2,y2),p(s2,side*w2,y2+h2),p(s1,side*w1,y1+h1)];
+    const uv=g.map((v,i)=>[-v.z,flatGrid?v.y:(i<2?0:i===2?h2:h1)]);
+    const colors=g.map((v,i)=>{const s=i===0||i===3?s1:s2;return baked(s,v.y-floor(s),side===1?.93:1);});
+    if(side<0){g.reverse();uv.reverse();colors.reverse();}
+    quad(m,g,uv,colors);
+  }
+  function overhead(s1,s2,w1,w2,y1,y2,m=mat.soot){
+    const t=[p(s1,-w1,y1),p(s2,-w2,y2),p(s2,w2,y2),p(s1,w1,y1)];
+    quad(m,t,t.map(v=>[v.x,v.z]),[.93,.88,.88,.93]);
+  }
+
+  let externalCleanup=null;
+  if(path.surface)externalCleanup=buildSurfaceHall({scene,path,kit,geos,signs,box,orb,tube,quad,p,local,yaw});
+  else {
+    // Eye path follows the ramp average, but the geometry is independent:
+    // each stair has a solid vertical riser, a wear strip and five grooved ribs.
+    function stairs(start,end,count){
+      if(end-start<.001)return;
+      for(let i=0;i<count;i++){
+        const f0=start+(end-start)*i/count,f1=start+(end-start)*(i+1)/count;
+        const y0=floor(f0),y1=floor(f1),width0=hallWidth(f0),width1=hallWidth(f1);
+        floorQuad(mat.step,f0,f1,width0,width1,y1,y1);
+        const ra=p(f0,-width0,Math.min(y0,y1)),rb=p(f0,width0,Math.min(y0,y1)),rt=p(f0,width0,Math.max(y0,y1)),lt=p(f0,-width0,Math.max(y0,y1));
+        quad(mat.step,[ra,rb,rt,lt],[[0,0],[2.7,0],[2.7,Math.abs(y1-y0)],[0,Math.abs(y1-y0)]],[.61,.61,.83,.83]);
+        const lip=y1>y0?f0+.022:f0-.022,yt=Math.max(y0,y1)+.003,theta=yaw(lip);
+        box(p(lip,0,yt),2*width0-.066,.014,.052,mat.nosing,theta);
+        for(let n=0;n<5;n++){
+          box(p(lip+(n-2)*.008,0,yt+.008),2*width0-.093,.005,.0039,mat.runner,theta);
+        }
+      }
+    }
+    stairs(k0,k1,path.n1);stairs(k2,k3,path.n2);
+    const lowBay=1.92,highBay=limit-2.48;
+    const polys=new Set([lowBay,k0,k1,k2,k3,highBay]);
+    for(let s=lowBay;s<highBay;s+=.32)polys.add(s);
+    const slices=[...polys].sort((a,b)=>a-b);
+    function wallTheme(s){
+      if(park&&path.dip)return [mat.blackTile,mat.greenTile,path.stairAt(s)?mat.greenTile:mat.paint];
+      if(path.stairAt(s)&&park)return [mat.redDark,mat.red,mat.red];
+      if(park&&s>k0&&s<k3)return [mat.redDark,mat.red,mat.paint];
+      if(park&&s<k0-.45)return [mat.redDark,mat.red,mat.paint];
+      if(park&&s>k3)return [mat.redDark,mat.blackTile,mat.paint];
+      return [mat.blackTile,mat.offWhite,mat.paint];
+    }
+    for(let i=0;i<slices.length-1;i++){
+      const s1=slices[i],s2=slices[i+1],mid=(s1+s2)*.5;
+      const w1=hallWidth(s1),w2=hallWidth(s2),y1=floor(s1),y2=floor(s2),h1=headroom(s1),h2=headroom(s2);
+      if(mid>=lowBay&&mid<=highBay){
+        overhead(s1,s2,w1+.25,w2+.25,y1+h1,y2+h2);
+        for(const side of [-1,1]){
+          const [,main,upper]=wallTheme(mid);
+          const mold=.129,band=path.stairAt(mid)&&park?h1:1.26;
+          wall(s1,s2,side,w1,w2,y1-.11,y2-.11,mold+.11,mold+.11,mat.blackTile);
+          wall(s1,s2,side,w1,w2,y1+mold,y2+mold,band-mold,band-mold,main);
+          if(upper!==main){
+            const accent=park&&!path.dip&&mid<k1?.149:0;
+            if(accent)wall(s1,s2,side,w1,w2,y1+band,y2+band,accent,accent,mat.gold);
+            wall(s1,s2,side,w1,w2,y1+band+accent,y2+band+accent,h1-band-accent,h2-band-accent,upper);
+          }
+        }
+        if(!path.stairAt(mid))floorQuad(park&&mid<k0?mat.floor:mat.step,s1,s2,w1,w2,y1,y2);
+      }
+    }
+    // Flush joints and header coves: the dark gaps between flights are not
+    // open black planes, and the step nosings lead into a level landing.
+    for(const s of [lowBay,highBay,k0,k1,k2,k3].filter((v,i,all)=>all.indexOf(v)===i)){
+      const w=hallWidth(s),y=floor(s)+headroom(s),ang=yaw(s);
+      box(p(s,0,y-.087),2*w+.37,.18,.29,mat.pale,ang);
+      box(p(s,0,y-.18),2*w+.35,.017,.33,mat.dull,ang);
+      if(s===lowBay||s===highBay){
+        for(const side of [-1,1]){
+          const edge=side*(w+.105);
+          box(local(s,edge,headroom(s)*.5),.23,headroom(s),.36,park?mat.cladding:mat.pale,ang);
+          box(local(s,edge,.18),.28,.35,.41,mat.blackSteel,ang);
+        }
+      }
+    }
+
+    function mixedRail(s0,s1,side,height,r,continuous){
+      if(s1-s0<.25)return;
+      const point=(s)=>local(s,side*(hallWidth(s)-.11),height);
+      let prev=point(s0);
+      const count=Math.ceil((s1-s0)/.30);
+      for(let i=1;i<=count;i++){
+        const a=blend(s0,s1,(i-1)/count),b=blend(s0,s1,i/count),next=point(b);tube(prev,next,r,mat.metal);
+        const wp=(s,h)=>local(s,side*(hallWidth(s)-.003),height+h);
+        quad(mat.contact,[wp(a,-.167),wp(b,-.167),wp(b,-.046),wp(a,-.046)],[[0,0],[1,0],[1,1],[0,1]]);
+        if(i<count)orb(next,r,r,r,mat.metal);
+        prev=next;
+      }
+      for(let i=0;i<=Math.floor((s1-s0)/.81);i++){
+        const s=Math.min(s0+.13+i*.81,s1-.08);
+        const q=point(s),anch=local(s,side*(hallWidth(s)-.007),height-.095);
+        box(anch,.023,.124,.052,mat.blackSteel,yaw(s));
+        tube(anch,q,.014,mat.dull);
+      }
+      if(!continuous){
+        for(const s of [s0,s1]){
+          const t=point(s);tube(t,local(s,side*(hallWidth(s)-.011),height),r,mat.metal);
+          orb(t,r,r,r,mat.metal);
+        }
+      }
+    }
+    for(const side of [-1,1]){
+      mixedRail(path.change?k0-.64:2.8,path.change?k3+.76:limit-3.05,side,.922,.020,false);
+      if(park&&path.change)mixedRail(k0-.15,k3+.28,side,.675,.014,false);
+    }
+
+    // Uneven utilitarian fluorescent strips, conduit bends and junction boxes.
+    function strip(s,x,h,wide,sideways=false,cold=false,boost=1){
+      const th=yaw(s),c=local(s,x,h),dims=sideways?[wide,.085,.20]:[.20,.085,wide];
+      box(c,...dims,mat.pale,th);
+      box(local(s,x,h-.048),dims[0]-.018,.022,dims[2]-.018,mat.dull,th);
+      const glowing=local(s,x,h-.063);
+      box(glowing,dims[0]-.046,.023,dims[2]-.044,cold?mat.tubeCool:mat.bulb,th);
+      if(sideways){
+        for(const q of [-1,1])tube(local(s,x+q*wide*.41,h),local(s,x+q*wide*.41,h+.19),.017,mat.dull);
+      }else{
+        for(const q of [-1,1])tube(local(s+q*wide*.40,x,h),local(s+q*wide*.40,x,h+.19),.015,mat.dull);
+      }
+      if(boost){
+        const light=new T.PointLight(cold?0xeaf5ff:0xfff4de,boost*18,7.5,2);
+        light.position.copy(local(s,x,h-.24));scene.add(light);
+      }
+    }
+    function conduits(s1,s2,side){
+      const count=Math.ceil((s2-s1)/.5);
+      for(let n=0;n<4;n++){
+        const rr=n===0?.041:n===1?.023:.015;
+        const offset=s=>side*(hallWidth(s)-.31-.085*n),h=s=>headroom(s)-.14-.032*(n===0?0:1);
+        let a=local(s1,offset(s1),h(s1));
+        for(let i=1;i<=count;i++){
+          const s=blend(s1,s2,i/count),b=local(s,offset(s),h(s));tube(a,b,rr,n===0?mat.pipe:n===1?mat.dull:mat.cable);a=b;
+        }
+      }
+      for(let s=s1+.3;s<s2;s+=1.37){
+        const w=hallWidth(s);box(local(s,side*(w-.41),headroom(s)-.195),.41,.023,.037,mat.dull,yaw(s));
+        tube(local(s,side*(w-.43),headroom(s)-.205),local(s,side*(w-.43),headroom(s)),.012,mat.cable);
+      }
+    }
+    for(const s of lampSites){
+      if(s<=lowBay||s>=highBay)continue;
+      const isFlight=path.stairAt(s);
+      strip(s,isFlight?0:(noise(s*5)>.63?-.22:.16),headroom(s)-.157,isFlight?1.31:1.73,!isFlight,noise(s)>.60,isFlight?1.08:.87);
+    }
+    conduits(lowBay+.05,highBay-.04,-1);
+    conduits(lowBay+.05,highBay-.04,1);
+
+    function makeDeck(start){
+      const s=start?0:limit,y=floor(s),axis=axes(s),zSign=start?1:-1;
+      const near=start?lowBay+.006:highBay-.006;
+      const span=10.7,width=hallWidth(near),roofY=y+(start?3.32:3.06);
+      const deckMat=park?mat.paver:mat.floor;
+      const endP=(X,h,Z)=>V(axis.x+X,y+h,-s+Z*zSign);
+      const worldQuad=(m,points,uv='floor',shade=1)=>{
+        quad(m,points,points.map(v=>uv==='floor'?[v.x,v.z]:[v.x,v.y]),[shade,shade*.97,shade,shade*.94]);
+      };
+      // A crosswise slice of full-width platform ends in a tactile edge;
+      // the player never walks on the rail preview, even at full progress.
+      worldQuad(deckMat,[p(near,-width,y),p(near,width,y),p(start?0:limit,span,y),p(start?0:limit,-span,y)]);
+      worldQuad(deckMat,[endP(-span,0,0),endP(span,0,0),endP(span,0,3.39),endP(-span,0,3.39)]);
+      worldQuad(mat.soot,[endP(-span,roofY-y,-2.35),endP(span,roofY-y,-2.35),endP(span,roofY-y,11.55),endP(-span,roofY-y,11.55)],'floor',.75);
+      box(endP(0,-.162,3.36),span*2,.324,.25,mat.pale);
+      worldQuad(mat.tactile,[endP(-span,.012,2.90),endP(span,.012,2.90),endP(span,.012,3.36),endP(-span,.012,3.36)]);
+      box(endP(0,-.86,5.10),span*2,.25,3.34,mat.ballast);
+      for(let i=0;i<39;i++){
+        const x=-10.43+i*.55,shade=new T.Color().setScalar(.69+.29*noise(i,8));
+        box(endP(x,-.665,5.12),.192,.114,2.15,mat.sleeper,0,shade);
+        for(const q of [-.74,.74])box(endP(x,-.58,5.12+q),.124,.042,.28,mat.blackSteel);
+      }
+      for(const q of [-.74,.74]){
+        box(endP(0,-.530,5.12+q),21.4,.089,.09,mat.blackSteel);
+        box(endP(0,-.475,5.12+q),21.4,.028,.072,mat.metal);
+      }
+      box(endP(0,-.37,6.33),21.4,.12,.12,mat.dull);
+      worldQuad(deckMat,[endP(-span,0,6.84),endP(span,0,6.84),endP(span,0,9.41),endP(-span,0,9.41)],'floor',.76);
+      box(endP(0,-.148,6.87),span*2,.30,.30,mat.pale);
+      worldQuad(mat.tactile,[endP(-span,.013,6.85),endP(span,.013,6.85),endP(span,.013,7.26),endP(-span,.013,7.26)],'floor',.82);
+      const wallMaterial=park?(start?a.line:b.line)==='Red'?mat.redDark:mat.blackTile:mat.offWhite;
+      worldQuad(wallMaterial,[endP(-span,-.11,9.43),endP(span,-.11,9.43),endP(span,2.31,9.43),endP(-span,2.31,9.43)],'wall',.73);
+      worldQuad(mat.paint,[endP(-span,2.31,9.44),endP(span,2.31,9.44),endP(span,roofY-y,9.44),endP(-span,roofY-y,9.44)],'wall',.84);
+      for(const side of [-1,1]){
+        const sideX=span*side;
+        const endWall=[endP(sideX,-1.02,-2.67),endP(sideX,-1.02,10.1),endP(sideX,roofY-y,10.1),endP(sideX,roofY-y,-2.67)];
+        quad(mat.soot,endWall,endWall.map(v=>[v.z,v.y]),[.15,.16,.18,.20]);
+        // Lateral background wings screen the junction between the transverse
+        // platform and the narrower corridor, not the central aisle.
+        const insideX=side*(width+.12),wing=[endP(insideX,-.06,-(start?lowBay:limit-highBay)),endP(sideX,-.06,-(start?lowBay:limit-highBay)),endP(sideX,roofY-y,-(start?lowBay:limit-highBay)),endP(insideX,roofY-y,-(start?lowBay:limit-highBay))];
+        quad(mat.paint,wing,wing.map(v=>[v.x,v.y]),[.68,.68,.79,.84]);
+        for(const x of [2.58,5.16,7.74,10.32]){
+          const x1=side*x;
+          for(const z of [1.34,8.55]){
+            box(endP(x1,(roofY-y)*.5,z),.49,roofY-y,.49,mat.paint);
+            box(endP(x1,.89,z),.523,1.79,.524,park?mat.cladding:mat.dull);
+            box(endP(x1,.071,z),.566,.137,.566,mat.blackSteel);
+            box(endP(x1,2.72,z),.63,.19,.63,mat.pale);
+          }
+        }
+      }
+      for(let x=-10.33;x<=10.4;x+=2.59){
+        box(endP(x,roofY-y-.117,4.12),.27,.25,12.57,mat.pale);
+        for(const z of [1.65,8.26]){
+          box(endP(x+.17,roofY-y-.268,z),2.21,.082,.13,mat.dull);
+          box(endP(x+.17,roofY-y-.318,z),2.12,.028,.105,mat.tubeCool);
+        }
+      }
+      for(const z of [2.70,7.34,4.02]){
+        box(endP(0,roofY-y-.20,z),21.15,.103,.19,z===4.02?mat.pipe:mat.dull);
+        if(z!==4.02)box(endP(0,roofY-y-.271,z),21.10,.042,.135,mat.bulb);
+      }
+      for(const z of [1.72,7.96]){
+        const light=new T.PointLight(0xf2f3e4,28,11,2);
+        light.position.copy(endP(-.7,roofY-y-.51,z)); scene.add(light);
+      }
+      const routeSide=start?a:b,dir=start?Math.PI:0;
+      signs.station({side:routeSide,pos:endP(.35,2.05,9.396).toArray(),yaw:dir,w:3.12});
+      signs.station({side:routeSide,pos:endP(-4.48,1.98,9.39).toArray(),yaw:dir,w:2.85});
+      signs.direction({side:routeSide,pos:endP(.20,2.32,1.65).toArray(),yaw:dir,arrowDir:start?'right':'left'});
+      if(park&&routeSide.line==='Green'){
+        if(routeSide.west){
+          signs.branchGrid({pos:endP(3.0,1.49,.62).toArray(),yaw:dir,active:routeSide.branch});
+          signs.track({pos:endP(-2.89,2.34,1.42).toArray(),yaw:dir,branch:routeSide.branch});
+        }
+        // Off-axis platform details. The elevator is set behind the columns,
+        // independent of the player's stair route and never used as a door.
+        const elevatorX=-4.80,elevatorZ=.22;
+        box(endP(elevatorX,1.16,elevatorZ),1.99,2.32,.51,mat.cladding);
+        box(endP(elevatorX,1.03,elevatorZ+.263),1.66,2.01,.024,mat.dull);
+        for(const k of [-1,1]){
+          box(endP(elevatorX+k*.395,1.031,elevatorZ+.283),.777,1.96,.020,mat.cladding);
+          box(endP(elevatorX+k*.204,1.377,elevatorZ+.301),.076,.48,.013,mat.glass);
+        }
+        box(endP(elevatorX-.928,.927,elevatorZ+.275),.09,.262,.044,mat.dull);
+        orb(endP(elevatorX-.928,.944,elevatorZ+.305),.018,.018,.018,mat.littleLED);
+        signs.elevator({pos:endP(elevatorX,2.21,elevatorZ+.291).toArray(),yaw:dir});
+        for(const slat of [0,.095,.19,.285]){
+          box(endP(3.88,.461,.63+slat),2.33,.046,.072,mat.bench);
+        }
+        for(const xx of [2.94,4.80]){
+          box(endP(xx,.226,.78),.089,.444,.292,mat.blackSteel);
+          box(endP(xx,.031,.78),.164,.059,.394,mat.dull);
+        }
+      }
+      for(const off of [-.91,.91])tube(endP(off+.20,2.55,1.65),endP(off+.20,roofY-y-.17,1.65),.013,mat.dull);
+      const lightSignal=endP(-9.05,1.10,5.79);
+      box(lightSignal,.21,.55,.18,mat.blackSteel);
+      orb(lightSignal.clone().add(V(0,.14,-zSign*.098)),.058,.058,.019,mat.signalRed);
+      tube(endP(-9.05,-.51,5.78),lightSignal,.028,mat.blackSteel);
+    }
+    makeDeck(true);makeDeck(false);
+
+    // Wayfinding is scene geometry, not a screen overlay. Signs on both sides
+    // of the route are close enough to read before the next corner.
+    const leading=path.change?k0-.84:k0-1.3;
+    const trailing=path.change?k3+.68:k3+1.3;
+    signs.direction({side:b,pos:signPos(leading,0,2.086),yaw:yaw(leading),arrowDir:path.yB<path.yA?'down':'up'});
+    signs.direction({side:a,pos:signPos(trailing,0,2.080),yaw:yaw(trailing)+Math.PI,arrowDir:path.yA<path.yB?'down':'up'});
+    for(const s of [leading,trailing]){
+      for(const x of [-1.035,1.035]){
+        tube(local(s,x,2.31),local(s,x,headroom(s)-.03),.013,mat.blackSteel);
+      }
+    }
+    if(option.via){
+      const s=k1+(k2-k1)*.46,edge=hallWidth(s)-.046;
+      signs.link({pos:signPos(s,-edge,1.75),yaw:angle(s,-1),text:option.via});
+      signs.link({pos:signPos(s,edge,1.75),yaw:angle(s,1),text:option.via});
+    }
+    if(option.access==='fare-gate'){
+      const s=(k1+k2)*.5;
+      for(const sign of [-1,1]){
+        const x=sign*Math.max(1.0,hallWidth(s)-.30);
+        box(local(s,x,.468),.287,.925,1.18,mat.cladding,yaw(s));
+        box(local(s-.403,x,.802),.213,.240,.411,mat.blackSteel,yaw(s));
+        box(local(s-.602,x,.877),.121,.033,.028,mat.littleLED,yaw(s));
+        box(local(s+.071,x,.94),.192,.028,.175,mat.dull,yaw(s));
+      }
+      signs.link({pos:signPos(s-.61,0,2.27),yaw:yaw(s),text:'Fare gates / Red Line'});
+    }
+    const branchK=k3+1.71;
+    if(park&&(a.line==='Green'&&a.west||b.line==='Green'&&b.west)){
+      const s=b.line==='Green'&&b.west?Math.min(highBay-.34,branchK):Math.max(lowBay+.39,k0-1.62);
+      signs.branchGrid({pos:signPos(s,hallWidth(s)-.079,1.53),yaw:angle(s,1),active:b.line==='Green'?b.branch:a.branch});
+    }
+    if(park)signs.map({pos:signPos(k1+1.35,-hallWidth(k1+1.35)+.076,1.54),yaw:angle(k1+1.35,-1)});
+    const notice=k3+.46;
+    signs.placard({type:'watch',pos:signPos(notice,-hallWidth(notice)+.05,1.23),yaw:angle(notice,-1)});
+    if(path.change){
+      signs.placard({type:'watch',pos:signPos(k0-.41,hallWidth(k0-.41)-.05,1.22),yaw:angle(k0-.41,1)});
+    }
+
+    function utility(s,side){
+      const w=hallWidth(s),th=angle(s,side),x=side*(w-.062);
+      box(local(s,x,1.095),.196,.446,.118,mat.dull,th);
+      box(local(s,side*(w-.133),1.09),.145,.379,.051,mat.blackSteel,th);
+      for(let i=0;i<9;i++)box(local(s,side*(w-.163),1.189+i*.017),.108,.004,.009,mat.dull,th);
+      orb(local(s,side*(w-.171),1.035),.010,.010,.010,mat.littleLED);
+      orb(local(s,side*(w-.172),.978),.016,.016,.016,mat.vermilion);
+      tube(local(s,x,1.31),local(s+.08,x,headroom(s)-.15),.011,mat.dull);
+      signs.placard({type:'help',pos:signPos(s,side*(w-.029),1.548),yaw:th});
+    }
+    utility((k1+k2)*.5,1);
+    const vent=Math.min(highBay-.33,k3+1.87),w=hallWidth(vent),ang=angle(vent,-1);
+    box(local(vent,-w+.025,2.047),.59,.311,.092,mat.dull,ang);
+    box(local(vent,-w+.078,2.046),.545,.268,.035,mat.blackSteel,ang);
+    for(let i=0;i<11;i++)box(local(vent,-w+.100,1.921+i*.024),.523,.011,.017,mat.dull,ang);
+    const boxS=lowBay+1.07,boxW=hallWidth(boxS);
+    box(local(boxS,boxW-.063,2.13),.48,.49,.119,mat.cladding,angle(boxS,1));
+    for(const i of [-1,1])tube(local(boxS+i*.15,boxW-.047,2.37),local(boxS+i*.19,boxW-.063,headroom(boxS)-.13),.020,mat.dull);
+
+    const d1=k1+Math.min((k2-k1)*.19,.98);
+    const d2=k1+(k2-k1)*.82;
+    for(const [i,s,t] of [[1,d1,-.59],[2,d2,.63],[3,k3+.67,-.79],[4,k0-1.2,.36]]){
+      const root=local(s,t,.002),turn=yaw(s)+.17*(i%2?1:-1);
+      box(root,.38,.004,.269,mat.dull,turn);
+      for(let j=0;j<13;j++)box(local(s+(j-6)*.018,t,.006),.326,.007,.006,mat.black,turn);
+      box(local(s+.027,t+.014,.007),.038,.006,.014,mat.nosing,turn);
+    }
+    for(let i=0;i<(quality==='low'?27:59);i++){
+      const s=blend(lowBay+.13,highBay-.13,noise(i,11)),side=i%2?1:-1;
+      if(path.stairAt(s))continue;
+      const xr=side*(hallWidth(s)-.045-noise(i,12)*.59),rt=yaw(s)+noise(i,13)*2;
+      const lp=local(s,xr,.005+noise(i,16)*.002);
+      const scale=.021+noise(i,15)*.042;
+      box(lp,scale,.004,.67*scale,mat.step,rt,new T.Color().setScalar(1.09+noise(i,9)*.24));
+    }
+
+  }
+
+  // Material buckets turn the architecture and small repeated details into
+  // a compact static draw list. All scene allocations are per passage.
+  for(const [m,q] of shell){
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(q.position,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(q.color,3));
+    g.setAttribute('uv',new T.Float32BufferAttribute(q.uv,2));
+    g.computeVertexNormals();g.computeBoundingSphere();geos.add(g);
+    scene.add(new T.Mesh(g,m));
+  }
+  for(const [geometry,mats] of instanced)for(const [m,list] of mats){
+    const mesh=new T.InstancedMesh(geometry,m,list.length);
+    list.forEach((item,i)=>{mesh.setMatrixAt(i,item.matrix);if(item.color)mesh.setColorAt(i,item.color);});
+    mesh.instanceMatrix.needsUpdate=true;
+    if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+    mesh.computeBoundingSphere();scene.add(mesh);
+  }
+  shell.clear();instanced.clear();
+  const matrix=new T.Matrix4(),center=V(),look=V();
+  function pose(progress=0,side=0){
+    const s=path.at(progress),x=clamp(Number.isFinite(side)?side:0,-.65,.65);
+    const ax=axes(s),gazeS=Math.min(s+2.15,limit+.23);
+    const position=p(s,x,path.eye(s));
+    center.copy(position);
+    const forward=axes(gazeS);
+    const dx=(forward.x-ax.x)/Math.max(.05,gazeS-s);
+    const dy=(floor(gazeS)-floor(s))/Math.max(.05,gazeS-s);
+    look.set(center.x+dx,center.y+dy*.23-.037,center.z-1);
+    matrix.lookAt(center,look,UP);
+    return {position,quaternion:new T.Quaternion().setFromRotationMatrix(matrix)};
+  }
+  let disposed=false;
+  return {scene,length:path.length,exposure:1,pose,dispose(){
+    if(disposed)return;disposed=true;
+    scene.traverse(o=>{if(o.isInstancedMesh)o.dispose();});
+    for(const g of geos)g.dispose();
+    for(const m of materials)m.dispose();
+    for(const t of textures)t.dispose();
+    geos.clear();materials.clear();textures.clear();
+    externalCleanup?.();externalCleanup=null;
+    scene.environment=null;scene.clear();
+  }};
+}

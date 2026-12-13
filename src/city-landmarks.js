@@ -70,7 +70,7 @@ export function landmarks(world,project,terrain){
  frame=M({color:0x697278,roughness:.7,metalness:.33}),brick=M({color:0x704743,roughness:.9});
  const aviation=M({color:0xb32421,emissive:0xff1e0b,emissiveIntensity:.22}),
  icy=M({color:0x709db7,emissive:0x426fa1,emissiveIntensity:0}),
- skywalk=M({color:0xc7c3c0,emissive:0x9a8bc6,emissiveIntensity:0,roughness:.46}),
+ skywalk=M({color:0xc7c3c0,emissive:0xb4a2df,emissiveIntensity:0,roughness:.46}),
  crownLight=M({color:0x8c8c85,emissive:0xc7bb9f,emissiveIntensity:0,roughness:.43}),
  crownGlass=M({color:0x65717c,metalness:.37,roughness:.29,emissive:0x918a7c,emissiveIntensity:0}),
  engineGold=M({color:0xcb932e,metalness:.53,roughness:.32,emissive:0x4b280a,emissiveIntensity:.07});
@@ -80,8 +80,8 @@ export function landmarks(world,project,terrain){
   const height=225.22+j*.98,w=38.5-j*.49,d=47.2-j*.41;
   // The Skywalk/Top of the Hub crown reads as narrow continuous lines, not a luminous slab.
   for(const side of [-1,1]){
-   place(prud,cuboid(w,.39,.31),skywalk,0,height,side*d*.5);
-   place(prud,cuboid(.31,.39,d),skywalk,side*w*.5,height,0);
+   place(prud,cuboid(w,j===1?.63:.46,.31),skywalk,0,height,side*d*.5);
+   place(prud,cuboid(.31,j===1?.63:.46,d),skywalk,side*w*.5,height,0);
   }
  }
  for(const side of [-1,1]){
@@ -287,9 +287,30 @@ export function landmarks(world,project,terrain){
   redCloth=M({color:0xda713f,roughness:.87,side:T.DoubleSide}),
   lightHull=M({color:0xece6d9,roughness:.35,metalness:.07}),
   rib=M({color:0x6b7669,roughness:.72});
- const dinghies=[];
+ const dinghies=[],wakes=[];
+ const washMaterial=new T.ShaderMaterial({
+  uniforms:{clock:{value:0},soft:{value:1}},
+  vertexShader:`varying vec2 ribbon;
+    void main(){ribbon=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`uniform float clock,soft; varying vec2 ribbon;
+    void main(){
+     float d=ribbon.y, x=(ribbon.x-.5)*2.;
+     float target=.08+.64*d;
+     float branch=abs(abs(x)-target+sin(d*24.-clock*2.1)*.03);
+     float beam=exp(-branch*branch/(.0053+.012*d));
+     float scum=exp(-abs(x)*(.10+d*.27)*17.)*(1.-d)*.55;
+     float fleck=.63+.23*sin(d*104.-clock*4.+x*17.)+.10*sin(d*211.+x*29.+clock);
+     gl_FragColor=vec4(vec3(.59,.68,.70),(beam+scum)*fleck*soft*(1.-smoothstep(.08,1.,d))*.44*smoothstep(0.,.09,d));
+     #include <tonemapping_fragment>
+     #include <colorspace_fragment>
+    }`,
+  depthWrite:false,transparent:true,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1
+ });
+ mats.push(washMaterial);
  for(let k=0;k<7;k++){
   const p=new T.Group();boats.add(p);dinghies.push(p);
+  const geo=new T.PlaneGeometry(11.8,20.6).rotateX(Math.PI*.5).translate(0,0,12.67);
+  const wash=new T.Mesh(geo,washMaterial);wash.renderOrder=4;boats.add(wash);wakes.push(wash);
   const deckShape=new T.Shape();
   deckShape.moveTo(0,-2.57);deckShape.bezierCurveTo(.8,-1.4,1.0,.55,.73,2.0);
   deckShape.lineTo(-.73,2);deckShape.bezierCurveTo(-1,.55,-.8,-1.4,0,-2.57);
@@ -313,15 +334,20 @@ export function landmarks(world,project,terrain){
  }
  return {update(t,night,wet=0,eye){
   boats.visible=night<.59&&wet<.57&&(!eye||Math.hypot(boats.position.x-eye.x,boats.position.z-eye.z)<3950);
-  if(boats.visible)dinghies.forEach((s,i)=>{
-   const angle=t*(.0045+(i%2)*.00089)+i*.87,rx=191+(i%3)*95,rz=56+(i%4)*44;
-   const dx=-Math.sin(angle)*rx,dz=Math.cos(angle)*rz;
-   s.position.set(Math.cos(angle)*rx+((i%3)-1)*44,Math.sin(t*.91+i*.81)*.064,Math.sin(angle)*rz+((i%2)-.5)*76);
-   s.rotation.set(Math.sin(t*.62+i)*.023,Math.atan2(dx,dz),Math.sin(t*.54+i*.4)*.045);
-  });
+  if(boats.visible){
+   washMaterial.uniforms.clock.value=t%3701;
+   washMaterial.uniforms.soft.value=(1-night*.89)*(1-wet*.83);
+   dinghies.forEach((s,i)=>{
+    const angle=t*(.0066+(i%2)*.00113)+i*.878,rx=154+(i%3)*65,rz=43+(i%4)*16;
+    const dx=-Math.sin(angle)*rx,dz=Math.cos(angle)*rz,yaw=Math.atan2(-dx,-dz);
+    s.position.set(Math.cos(angle)*rx+((i%3)-1)*38,Math.sin(t*.91+i*.81)*.049,Math.sin(angle)*rz+59+((i%2)-.5)*32);
+    s.rotation.set(Math.sin(t*.62+i)*.021,yaw,Math.sin(t*.54+i*.4)*.027);
+    wakes[i].position.set(s.position.x,-.099,s.position.z);wakes[i].rotation.y=yaw;
+   });
+  }
 
   cm.emissiveIntensity=night*.8;sm.emissiveIntensity=.105+.62*night;
-  skywalk.emissiveIntensity=.015+night*3.21;crownLight.emissiveIntensity=night*.81;crownGlass.emissiveIntensity=night*.24;
+  skywalk.emissiveIntensity=.015+night*4.49;crownLight.emissiveIntensity=night*.81;crownGlass.emissiveIntensity=night*.24;
   campusLit.emissiveIntensity=night*.56;campusGlass.emissiveIntensity=night*.05;
   icy.emissiveIntensity=.08+night*1.07;aviation.emissiveIntensity=(.14+.95*night)*(.3+.7*Math.pow(Math.max(0,Math.cos(t*2.62)),4));
   engineGold.emissiveIntensity=.065+night*.28;

@@ -211,6 +211,8 @@ export class Experience{
    if(i)Object.assign(base,{speed:i.speed,acceleration:i.phase==='approach'?-.65:i.phase==='departing'?.8:0,door:i.door,side:i.side,
       route:i.path.route,trainId:i.vehicle.id,variant:next.train.fleet,doorCommand:i.phase==='boarding'?'open':'close'});
   }
+  if(w.passage)Object.assign(base,{speed:0,acceleration:0,door:0,doorCommand:'',curve:0,trainId:'passage',
+   station:this.journey.atStation.name,section:w.passage.option.access==='surface'?'surface':'tunnel'});
   base.throttle=r.lever/4;base.gear=w.driver.gear;
   base.wiperMode=w.driver.wipers;base.wiperPhase=w.driver.wiperPhase;
   audio.update(base);
@@ -224,7 +226,7 @@ export class Experience{
   let hint;
   const duration=r.automatic?10:23;
   if(this.journey?.running){
-   hint=this.journey.outside?'Walk with WASD or the joystick. When doors open, use E to board. Trains leave on their own.':
+   hint=this.journey.outside?(this.journey.transfers.options().length?'T for transfers. Walk with WASD or the joystick. E boards an open train.':'Walk with WASD or the joystick. When doors open, use E to board. Trains leave on their own.'):
     'Walk with WASD or the joystick. Y sits in a nearby empty seat. E walks to the exit.';
   }else if(r.automatic){
    hint=this.world.view==='passenger'?'Tap Walk or press G, then use WASD to explore. E takes you to an open door.':'Drag to look around. Pinch or scroll to zoom. Switch cameras above or take the controls.';
@@ -426,7 +428,7 @@ export class Experience{
   if(!this.active)return false;
   const r=this.run,w=this.world;
   if(this.photo.action(name))return true;
-  if(this.journey.action(name))return true;
+  if(this.journey.action(name,button))return true;
   if((this.journey.running||this.journey.a.cross)&&['control','power','brake','coast','emergency','door','desk','signal'].includes(name))return true;
   if(this.journey.outside&&['window','cycle','camera'].includes(name))return true;
   if(this.journey.outside&&this.journey.live&&(name==='rate'||name==='pause')){

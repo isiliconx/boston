@@ -8,7 +8,7 @@ const UP=V(0,1,0);
 // thigh, calf, and foot. Drive ankle contacts in world space, then solve the
 // two-bone support chains at real metre lengths. This avoids translating an
 // in-place canned gait and sliding both soles down the platform.
-export function attachGait(visual,rig,height){
+export function attachGait(visual,rig,height,stance){
  rig.updateWorldMatrix(true,true);
  const pelvis=rig.getObjectByName('pelvis');
  if(!pelvis)return ()=>{};
@@ -38,8 +38,8 @@ export function attachGait(visual,rig,height){
   bone.parent.getWorldQuaternion(qP).invert();bone.quaternion.copy(qP.multiply(local));
   bone.updateWorldMatrix(false,true);
  }
- function plant(limb,slide,dest,ground){
-  const sideways=limb.side*limb.offsetX;
+ function plant(limb,slide,dest,ground,spread=0){
+  const sideways=limb.side*(limb.offsetX+spread);
   dest.copy(root).addScaledVector(forward,slide).addScaledVector(right,sideways);
   if(ground){
    const on=ground(dest,slide,sideways,limb.index);
@@ -107,7 +107,8 @@ export function attachGait(visual,rig,height){
     }
     l.lastSwing=swing;
    }else{
-    plant(l,l.index?.067:-.042,wanted,ground);
+    const lead=stance?l.side===stance.hand:l.index===1;
+    plant(l,lead?(stance?.lead??.067):(stance?.trailing??-.042),wanted,ground,stance?.spread??0);
     if(active&&pausing<1){
      l.worldTarget.lerp(wanted,e(pausing));
      l.worldTarget.y+=.023*Math.sin(Math.PI*pausing);
@@ -119,12 +120,13 @@ export function attachGait(visual,rig,height){
   // exaggerated root oscillation is replaced, while the skinned upper-body
   // rotations, fabric, grip and individual hand animation are retained.
   const onTreads=Boolean(absoluteFeet);
-  const sway=walk?(onTreads?.023:.015)*Math.sin(cycle*a):.011*Math.sin(phase*.694);
+  const hold=stance?(stance.hand*stance.shift):0;
+  const sway=walk?(onTreads?.023:.015)*Math.sin(cycle*a):hold+(reduced?0:.009*Math.sin(phase*.694));
   // Keep a naturally extended support leg on flat decks. The older
   // 6–7% drop was intended for stair contact, but made slow walkers squat
   // even with both feet on the same platform tile.
   let y=walk?(onTreads?H*.933-.022*Math.cos(cycle*a*2):H*.974-.007*Math.cos(cycle*a*2)):
-   H*1.012-.004*Math.cos(phase*.37);
+   H*1.012-(reduced?0:.004*Math.cos(phase*.37));
   const z=walk?.023+.010*Math.sin(cycle*a*2):.009;
   for(const l of limbs){
    const localTarget=visual.worldToLocal(wanted.copy(l.worldTarget));
@@ -136,8 +138,10 @@ export function attachGait(visual,rig,height){
   pelvis.position.copy(pelvis.parent.worldToLocal(visual.localToWorld(wanted)));
   // Keep the chest stacked over the hips rather than preserving the donor's
   // exaggerated in-place forward/rearward root excursion.
-  qBind.copy(qV).multiply(qTarget.setFromAxisAngle(bd.set(1,0,0),walk?.062:.015));
-  qBind.multiply(qTarget.setFromAxisAngle(UP,walk?.044*Math.sin(cycle*a):.018*Math.sin(phase*.54))).multiply(pelvisRest);
+  qBind.copy(qV).multiply(qTarget.setFromAxisAngle(bd.set(1,0,0),walk?.062:.015+(stance?.lean??0)));
+  qBind.multiply(qTarget.setFromAxisAngle(UP,walk?.044*Math.sin(cycle*a):(stance?.twist??0)*(stance?.hand??1)+(reduced?0:.018*Math.sin(phase*.54))));
+  if(!walk&&stance)qBind.multiply(qTarget.setFromAxisAngle(bd.set(0,0,1),-stance.hand*stance.shift*.79));
+  qBind.multiply(pelvisRest);
   pelvis.quaternion.copy(pelvis.parent.getWorldQuaternion(qP).invert().multiply(qBind));
   for(let i=0;i<spine.length;i++)spine[i].quaternion.slerp(spineRest[i],walk?.52:.43);
   pelvis.updateWorldMatrix(false,true);

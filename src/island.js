@@ -1,46 +1,58 @@
-import {clamp,sectionAt} from './geometry.js';
+import {sectionAt} from './geometry.js';
 import {platformNavigation} from './station-navigation.js';
 
 // A shared station name, a left-hand door, and even a common parent stop are
 // insufficient. These pairs describe one documented physical island.
 export const SHARED_ISLANDS=Object.freeze({
-  'place-astao':Object.freeze({route:'Orange',stops:Object.freeze(['70278','70279'])}),
-  'place-mlmnl':Object.freeze({route:'Orange',stops:Object.freeze(['70034','70035'])}),
+  'place-astao':Object.freeze({route:'Orange',type:'surface',stops:Object.freeze(['70278','70279'])}),
+  'place-mlmnl':Object.freeze({route:'Orange',type:'surface',stops:Object.freeze(['70034','70035'])}),
+  'place-pktrm':Object.freeze({route:'Red',type:'tunnel',dual:true,stops:Object.freeze(['70075','70076'])}),
 });
 const SIDE=-1, RADIUS=.25, CENTRAL=21;
 const X_LIMIT=.075,Y_LIMIT=.10,ANGLE_LIMIT=3*Math.PI/180;
 const wrap=r=>Math.atan2(Math.sin(r),Math.cos(r));
 const realDirection=d=>d===0||d===1;
-const isSide=(p,s)=>!!s&&realDirection(p?.direction)&&s.side===SIDE&&s.layout==='island';
 
-function islandRule(path,stop){
-  if(!isSide(path,stop))return null;
+function islandRule(path,stop,side){
+  if(!stop||!realDirection(path?.direction))return null;
   const rule=SHARED_ISLANDS[stop.parentId];
-  return rule?.route===path.route&&rule.stops[path.direction]===stop.id?rule:null;
+  if(rule?.route!==path.route||rule.stops[path.direction]!==stop.id)return null;
+  if(rule.dual)return side===SIDE&&stop.side===0&&stop.layout==='dual'&&
+    ['Red-1','Red-3'].some(branch=>path.id===branch+'-'+path.direction)?rule:null;
+  return (side===undefined||side===SIDE)&&stop.side===SIDE&&stop.layout==='island'?rule:null;
 }
 
 // Only exact directional children. This is a topology query, not a boarding
 // permit or confirmation that a train is actually approaching.
-export function islandMatches(network,path,stop){
-  const rule=islandRule(path,stop);
-  if(!rule||!Array.isArray(network?.paths)||!path.stops?.some(s=>s.id===stop.id&&s.parentId===stop.parentId))return [];
-  return network.paths.flatMap(to=>{
+export function islandMatches(network,path,stop,{sourceSide,preferredPathId}={}){
+  const rule=islandRule(path,stop,sourceSide);
+  if(!rule||!Array.isArray(network?.paths)||!path.stops?.some(s=>s.id===stop.id&&s.parentId===stop.parentId&&islandRule(path,s,sourceSide)===rule))return [];
+  const matches=network.paths.flatMap(to=>{
     if(to.id===path.id||to.route!==path.route||to.direction!==1-path.direction)return [];
+    if(preferredPathId&&to.id!==preferredPathId)return [];
     const index=to.stops.findIndex(s=>s.parentId===stop.parentId&&s.id===rule.stops[to.direction]);
     const target=to.stops[index];
-    return index>=0&&index<to.stops.length-1&&isSide(to,target)?[{path:to,stop:target,index,direction:to.direction}]:[];
+    return index>=0&&index<to.stops.length-1&&islandRule(to,target,SIDE)===rule?[{path:to,stop:target,index,direction:to.direction}]:[];
   });
+  // The physical Red berth is shared by both branch services. Prefer its
+  // same-branch reverse frame for display unless a specific path is chosen.
+  if(rule.dual&&!preferredPathId){
+    const sameBranch=path.id.slice(0,-1)+(1-path.direction);
+    matches.sort((a,b)=>Number(b.path.id===sameBranch)-Number(a.path.id===sameBranch));
+  }
+  return matches;
 }
 
-function berth(frame,requested){
+function berth(frame,requested,side){
   if(typeof frame!=='function'||!frame.fromNative||typeof frame.point!=='function'||typeof frame.yaw!=='function')return null;
   const path=frame.path,index=path?.stops.findIndex(s=>s.id===requested?.id&&s.parentId===requested?.parentId)??-1;
   const stop=path?.stops[index];
-  if(!islandRule(path,stop))return null;
+  const rule=islandRule(path,stop,side);
+  if(!rule)return null;
   const section=sectionAt(path,stop.d);
-  // Only the audited at-grade island models; don't infer a deck between
-  // platform IDs on different structures or levels.
-  if(section.type!=='surface')return null;
+  // Only the audited model and level for each island; never infer a deck
+  // between platform IDs on different structures.
+  if(section.type!==rule.type)return null;
   const nav=platformNavigation({route:path.route,stop,type:section.type,frame});
   if(!nav?.sample(stop.d,SIDE)?.inside)return null;
   return {frame,path,stop,nav,index};
@@ -99,6 +111,7 @@ function edgeGate(from,to,d){
 
 function mapPose(from,to,pose){
   if(!pose||!Number.isFinite(pose.d)||!Number.isFinite(pose.x)||!isCentral(from,pose.d))return null;
+  if(pose.side!==undefined&&pose.side!==SIDE)return null;
   if(pose.yaw!==undefined&&!Number.isFinite(pose.yaw)||pose.y!==undefined&&!Number.isFinite(pose.y))return null;
   const a=from.nav.sample(pose.d,SIDE,pose.x);
   if(!a?.inBounds||!canStand(from,pose.d,pose.x))return null;
@@ -157,8 +170,8 @@ function corridors(from,to){
 
 // A read-only proof of overlap for one pair of metric frames. This does not
 // switch a run, synthesize service, move a player or open a door.
-export function createIslandTransfer({fromFrame,fromStop,toFrame,toStop}={}){
-  const from=berth(fromFrame,fromStop),to=berth(toFrame,toStop);
+export function createIslandTransfer({fromFrame,fromStop,toFrame,toStop,sourceSide}={}){
+  const from=berth(fromFrame,fromStop,sourceSide),to=berth(toFrame,toStop,SIDE);
   if(!from||!to||from.path.id===to.path.id||from.stop.parentId!==to.stop.parentId||
      from.path.route!==to.path.route||from.path.direction===to.path.direction||
      to.index>=to.path.stops.length-1||from.index>=from.path.stops.length-1)return null;

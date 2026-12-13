@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {railAcoustics as mix, announcementCues as pa, createAudio} from '../../src/audio.js';
 import {foley,voices} from '../../src/audio-assets.js';
-import {listenerSpace,walkingSurface,createStepPlan} from '../../src/audio-spatial.js';
+import {listenerSpace,walkingSurface,createStepPlan,acousticAperture} from '../../src/audio-spatial.js';
 
 const ranges=['Red','Orange','Blue','Green-B','Green-C','Green-D','Green-E','Mattapan'];
 for(const route of ranges){
@@ -61,6 +61,17 @@ assert.ok(near.trackGain>far.trackGain*5);
 assert.ok(far.cutoff<near.cutoff&&far.doppler<1&&near.doppler>1);
 assert.ok(far.trackPan<0&&near.trackPan>0);
 assert.equal(listenerSpace({view:'passenger',trainDistance:100,trainPan:1,trainRadialVelocity:20}).doppler,1);
+const aperture=s=>acousticAperture({view:'passenger',tunnel:1,door:1,...s});
+const sealed=aperture({door:0,side:-1}),leftOpen=aperture({side:-1}),facingRight=aperture({side:-1,doorPan:1});
+assert.equal(sealed.pan,0);
+assert.ok(sealed.level<leftOpen.level/30&&sealed.cutoff<leftOpen.cutoff/5);
+assert.ok(leftOpen.pan<-.4&&facingRight.pan>.7);
+assert.equal(aperture({side:0}).pan,0);
+assert.ok(aperture({doorDistance:13}).level<aperture({doorDistance:1}).level/3);
+assert.ok(aperture({view:'cab'}).level<leftOpen.level/4);
+assert.equal(aperture({view:'platform'}).diffuseGate,1);
+assert.ok(aperture({tunnel:.2}).cutoff>aperture({tunnel:.8}).cutoff);
+
 assert.ok(listenerSpace({view:'platform',trainDistance:4,platformObstruction:true}).trackGain<listenerSpace({view:'platform',trainDistance:4}).trackGain);
 for(const surface of ['rubber','concrete','tile','gravel','metal'])assert.ok(foley[walkingSurface({view:'platform',surface}).asset]);
 for(const view of ['passenger','platform']){

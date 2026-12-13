@@ -1,0 +1,174 @@
+#ride #transferTrigger{
+ color:#d6fff0;background:#94dfbb18;box-shadow:0 0 0 1px #9eedc844 inset;
+}
+#ride #transferTrigger:hover{background:#9eedc835;color:#fff}
+#ride #transferTrigger:active{background:#a0ecca;color:#102a23}
+#ride #transferTrigger:focus-visible,#transferGuide button:focus-visible{outline-color:#9cebc8}
+@media(max-width:430px){
+ #ride #transferTrigger{padding:0 8px;font-size:11.5px;gap:4px}
+ #ride #transferTrigger svg{width:14px;height:14px}
+ #ride.onPlatform #useDoor{padding-inline:7px}
+}
+@media(max-width:355px){
+ #ride #transferTrigger{padding-inline:6px}
+ #ride #transferTrigger svg{display:none}
+}
+
+#modal[data-topic=transfers]{
+ --transfer-paper:#15212c;
+ --transfer-rail:#8edbbe;
+ --transfer-muted:#c1cdd8;
+ --transfer-rule:#b3cbe733;
+ background:var(--transfer-paper);color:#f5f8fb;
+ max-width:min(94vw,544px,calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px));
+ max-height:min(90dvh,796px,calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px));
+}
+#modal[data-topic=transfers] #dialogHeader{
+ padding:8px 15px 8px 22px;border-color:var(--transfer-rule);background:#111b25;
+}
+#modal[data-topic=transfers] #dialogHeader h2{font-size:15px;letter-spacing:0}
+#modal[data-topic=transfers] #dialogHeader .icon{
+ width:44px;height:44px;background:#ffffff0b;color:#e4edf5;
+}
+#modal[data-topic=transfers] #dialogHeader .icon:hover{background:#ffffff22}
+#modal[data-topic=transfers] #dialogBody{padding:0}
+.transferSign{
+ display:flex;align-items:flex-end;justify-content:space-between;gap:16px;
+ padding:21px 22px 19px;background:#101923;border-bottom:2px solid #546979;
+}
+.transferPrompt{
+ display:block;color:var(--transfer-muted);font-weight:520;font-size:13px;line-height:1.35;
+}
+.transferSign strong{
+ display:block;margin-top:3px;font-size:clamp(25px,7vw,37px);
+ letter-spacing:-.038em;line-height:1.07;overflow-wrap:anywhere;
+}
+.transferFrom{
+ display:flex;align-items:center;justify-content:flex-end;flex-shrink:0;gap:5px;
+ min-height:28px;color:#ecf2f7;white-space:nowrap;font-size:11.5px;font-weight:600;
+}
+.transferFrom span:first-child{color:var(--transfer-muted);margin-right:3px}
+.transferList{padding:0 18px 5px}
+#dialogBody .transferGroup h3{
+ margin:0;padding:13px 4px 6px;font:500 11px/1.35 var(--mono);
+ text-transform:uppercase;letter-spacing:.065em;color:#d5e2ed;
+}
+.transferGroup+.transferGroup{margin-top:5px}
+.transferGroup .transferRow{
+ display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:start;column-gap:11px;
+ width:100%;padding:11px 8px 11px 9px;min-height:64px;border-radius:0;text-align:left;
+ border-top:1px solid #bccfdf29;color:#f7f9fc;box-shadow:3px 0 var(--transfer-line) inset;
+ transition:background-color .15s;touch-action:manipulation;
+}
+.transferGroup .transferRow:hover{background-color:#eef6ff12}
+.transferGroup .transferRow:active{background-color:#eef6ff21;transform:none}
+#modal[data-topic=transfers] button:focus-visible{outline:2px solid #a0efce;outline-offset:0;z-index:1}
+.transferRow .transferBadge{
+ justify-self:center;min-width:34px;width:34px;height:34px;font-size:17px;
+ border:1px solid #ffffff38;box-shadow:0 1px 4px #0005;
+}
+.transferChoice,.transferGo{display:flex;flex-direction:column;gap:3px;min-width:0}
+.transferChoice strong{font-size:17px;line-height:1.17;letter-spacing:-.022em;overflow-wrap:anywhere}
+.transferLine,.transferPlace{font-size:11.5px;line-height:1.35;color:#d9e6ed;font-weight:640}
+.transferPlace{font-weight:570}
+.transferDetail{
+ font-size:12px;line-height:1.4;font-weight:450;color:#c6d3de;margin-top:1px;overflow-wrap:anywhere;
+}
+.transferMeta{display:flex;align-items:center;gap:3px 10px;flex-wrap:wrap;margin-top:2px}
+.transferMeta:empty{display:none}
+.transferMeta span{
+ display:flex;align-items:center;gap:4px;color:var(--transfer-rail);
+ font-size:10.5px;line-height:1.28;font-weight:630;
+}
+.transferGo{
+ justify-self:end;align-items:flex-end;align-self:center;gap:5px;
+ font:500 11px/1.1 var(--mono);color:#d4e1eb;white-space:nowrap;
+}
+.transferGo svg{color:var(--transfer-rail)}
+.transferNotice{
+ display:flex;align-items:center;gap:8px;color:#c8d5e1;font-size:11.5px;line-height:1.45;
+ padding:12px 22px 13px;border-top:1px solid var(--transfer-rule);background:#101923;
+}
+.transferNotice svg{color:var(--transfer-rail)}
+#dialogBody .transferEmpty{margin:0;padding:20px 22px;color:#cbd9e5}
+
+#transferGuide.dark{
+ position:absolute;right:max(var(--hu),env(safe-area-inset-right));bottom:calc(max(var(--hu),env(safe-area-inset-bottom)) + 5px);
+ width:min(286px,calc(100% - 2 * var(--hu) - 122px));padding:9px 11px 8px;pointer-events:none;
+ border-left:3px solid var(--transfer-line);z-index:1;
+}
+#ride:has(#transferGuide:not([hidden])) #bottomHUD,
+#ride:has(#transferGuide:not([hidden])) #guide{visibility:hidden}
+.transferGuideSign{display:flex;align-items:center;gap:8px}
+.transferGuideCopy{min-width:0;display:grid;gap:3px}
+.transferGuideCopy small{font-size:10.5px;line-height:1;color:#c5d5e2;font-weight:580}
+.transferGuideCopy strong{font-size:16px;line-height:1.12;color:#fff;letter-spacing:-.026em;overflow-wrap:anywhere}
+.transferGuideMeta{
+ display:flex;align-items:baseline;justify-content:space-between;gap:6px;
+ margin-top:8px;color:#d2e0eb;font-size:10.5px;font-weight:580;line-height:1.32;
+}
+.transferGuideFeet{white-space:nowrap;font:500 10.5px/1.2 var(--mono);color:#ddffef}
+.transferProgress{
+ display:block;appearance:none;width:100%;height:3px;margin:5px 0 7px;border:0;
+ border-radius:10px;overflow:hidden;background:#526675;color:#9eedcb;
+}
+.transferProgress::-webkit-progress-bar{background:#526675}
+.transferProgress::-webkit-progress-value{background:#9eedcb}
+.transferProgress::-moz-progress-bar{background:#9eedcb}
+.transferGuideTools{display:flex;gap:4px}
+#transferGuide .transferGuideTools button{
+ flex:1;min-width:0;min-height:44px;padding:2px 5px;gap:4px;
+ color:#e9f1f8;background:#ffffff0b;font-size:11.5px;touch-action:manipulation;
+}
+#transferGuide .transferGuideTools button:hover{background:#ffffff24}
+#transferGuide .transferGuideTools button[aria-pressed=true]{color:#142b23;background:#a3e7cb}
+
+@media(max-width:470px){
+ #modal[data-topic=transfers] #dialogHeader{padding:5px 9px 5px 15px}
+ .transferSign{padding:16px 15px 15px;gap:8px}
+ .transferFrom{font-size:10.5px;gap:4px}
+ .transferFrom span:first-child{display:none}
+ .transferList{padding-inline:10px}
+ .transferGroup .transferRow{grid-template-columns:30px minmax(0,1fr) auto;column-gap:7px;padding:9px 6px 9px 7px}
+ .transferRow .transferBadge{width:27px;height:27px;min-width:27px;font-size:14px}
+ .transferChoice strong{font-size:16px}
+ .transferGo{font-size:10px}
+ .transferGo svg{width:17px;height:17px}
+ .transferNotice{padding-inline:15px}
+ #transferGuide.dark{padding:8px}
+ .transferGuideCopy strong{font-size:14px}
+ .transferGuideSign{gap:6px}
+ #transferGuide .transferGuideTools button{font-size:11px;line-height:1.16}
+}
+@media(max-width:360px){
+ .transferSign{align-items:flex-start;flex-direction:column;gap:7px}
+ .transferFrom span:first-child{display:inline}
+ #transferGuide .transferGuideTools button svg{display:none}
+}
+@media(max-height:520px){
+ #transferGuide.dark{width:min(270px,calc(100% - 2 * var(--hu) - 99px))}
+ #modal[data-topic=transfers] #dialogHeader{padding-block:3px}
+ .transferSign{padding-block:11px}
+ .transferSign strong{font-size:27px}
+}
+@media(prefers-reduced-motion:reduce){
+ .transferGroup .transferRow,#transferTrigger,#transferGuide button{transition:none}
+}
+#modal[data-topic=transfers] [data-route=Orange] .badge,
+#transferGuide[data-route=Orange] .badge{color:#192229}
+.transferNotice.transferLive{
+ padding-block:6px;border-top:0;border-bottom:1px solid var(--transfer-rule);
+ background:#1b2b35;
+}
+@media(max-height:440px) and (orientation:landscape){
+ .transferSign{align-items:center;padding-block:7px}
+ .transferSign>div:first-child{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+ .transferSign strong{order:-1;margin:0;font-size:24px}
+ .transferPrompt{font-size:11.5px}
+ .transferGroup .transferRow{padding-block:7px}
+ #dialogBody .transferGroup h3{padding-block:7px 4px}
+ .transferChoice{gap:2px}
+ .transferDetail{font-size:11.5px}
+}
+.transferGuideHeading{display:flex;align-items:center;gap:4px}
+.transferGuideBearing{flex:none;color:#a3e7cb}

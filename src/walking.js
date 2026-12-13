@@ -294,7 +294,13 @@ export class Traveler{
     if(!this.doors.length)return [];
     const coords=this;
     const score=door=>this.outside?dist(door.landing,coords):Math.hypot(door.z-this.z,door.x-this.x);
-    return this.doors.filter(d=>!this.outside||d.side===this.side).map(door=>({door,distance:score(door)})).sort((a,b)=>a.distance-b.distance);
+    // A rider exactly in the centre at Park can use either door. Default
+    // to the connecting island on ties; stepping right still selects the
+    // outer platform. The train keeps both sets of physical leaves open.
+    const island=!this.outside&&this.frameState?.side===0&&
+      ['70075','70076'].includes(this.frameState.stop?.id);
+    return this.doors.filter(d=>!this.outside||d.side===this.side).map(door=>({door,distance:score(door)}))
+      .sort((a,b)=>a.distance-b.distance||(island?a.door.side-b.door.side:0));
   }
   get closest(){return this.candidates()[0]}
   get canCross(){const near=this.closest;return Boolean(near&&this.canStart(near.door));}

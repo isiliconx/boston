@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {Batch,silk} from './trainGeo.js';
+import {displayReceivers,displayReflectionMaterial} from './saloon-reflection.js';
 
 // Printed cards and LEDs are drawn locally. Onboard maps use this trip's
 // ordered stop list, so a branch or short turn never inherits another run.
@@ -99,13 +100,18 @@ export function displayText(path,r,time){
 export function electronicSigns(train,path){
  if(!path||typeof document==='undefined')return null;
  const screens=[];
- let tex,material,canvas;
+ let tex,material,canvas,reflection;
  for(const car of train.cars){
   if(!car.signs?.length)continue;
   if(!tex){
    canvas=document.createElement('canvas');canvas.width=1024;canvas.height=120;
    tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
    material=new T.MeshBasicMaterial({color:0xffffff,map:tex,side:T.DoubleSide,toneMapped:false});
+  }
+  if(car.profile.id==='red'||car.profile.id==='orange'){
+   reflection??=displayReflectionMaterial(tex);
+   const receiver=displayReceivers(car,reflection);
+   if(receiver){screens.push(receiver);car.group.add(receiver)}
   }
   const atlas={material,rects:{board:[0,.006,1,.994]}};
   const segments=new Map();
@@ -123,12 +129,16 @@ export function electronicSigns(train,path){
  const g=canvas.getContext('2d',{alpha:false});
  return {
   update(r,clock){
-   const next=displayText(path,r,clock).toUpperCase();
+   const message=displayText(path,r,clock);
+   const next=reflection?message.replace('APPROACHING   ','Approaching: ').replace('NEXT   ','Next: ').replace('TO   ','To: ').replace(/^DOORS   (.+)$/,(_,d)=>'Doors: '+d.toLowerCase()):message.toUpperCase();
    if(old===next)return;
    old=next;
-   block(g,0,0,1024,120,'#121413');
-   g.shadowColor='#fe8d1f';g.shadowBlur=7;
-   text(g,next,512,62,67,'#ffd778',986,'center',600,'IBM Plex Mono,monospace');
+   block(g,0,0,1024,120,reflection?'#0e0c0e':'#121413');
+   g.shadowColor=reflection?'#ff1c04':'#fe8d1f';g.shadowBlur=reflection?12:7;
+   if(reflection){
+    text(g,next,512,63,97,'#ff2412',987,'center',500);
+    g.shadowBlur=3;text(g,next,512,63,97,'#ff6949',987,'center',500);
+   }else text(g,next,512,62,67,'#ffd778',986,'center',600,'IBM Plex Mono,monospace');
    g.shadowBlur=0;
    for(let i=0;i<120;i+=6)block(g,0,i,1024,1.75,'#17120bc0');
    for(let i=0;i<1024;i+=6)block(g,i,0,1.7,120,'#17130c88');
@@ -136,7 +146,7 @@ export function electronicSigns(train,path){
   },
   dispose(){
    for(const group of screens){group.removeFromParent();group.traverse(o=>o.geometry?.dispose())}
-   material.dispose();tex.dispose();
+   reflection?.dispose();material.dispose();tex.dispose();
   }
  };
 }

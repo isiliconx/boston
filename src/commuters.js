@@ -5,6 +5,8 @@ import { bodyHalf, cabOffset } from './trainBody.js';
 import {trainStair} from './train-stairs.js';
 import { insideFloor, sideDoors } from './trainSpec.js';
 import {createBoarding,boardableStation,startRiderCirculation,walkRiderBerth} from './boarding.js';
+import {naturalLook} from './people-stance.js';
+import {isCRRC} from './appointments.js';
 import {crowdRandom,createPedestrian,hashPeople,pedestrianStyles,riderLight,clothingSimilarity} from './people-rig.js';
 
 const palette=[
@@ -434,11 +436,11 @@ export function seatAnchors(car,lead) {
     const cabFront=j===0&&(lead||p.articulated||p.heritage),cabBack=p.articulated&&j===1;
     const zstart=lo+(cabFront?cabOffset(p)+.03:.091),zend=hi-(cabBack?cabOffset(p)+.03:.091);
     for(const s of [-1,1]){
-      const D=sideDoors(p,s).filter(a=>a>lo&&a<hi),gaps=[];
+      const D=sideDoors(p,s).filter(a=>a>lo&&a<hi),gaps=[],padding=isCRRC(p)?.186:.10;
       let zlast=zstart;
       for(const z of D){
-        if(z-p.doorW*.5>zlast)gaps.push([zlast,z-p.doorW*.5-.10]);
-        zlast=Math.max(zlast,z+p.doorW*.5+.1);
+        if(z-p.doorW*.5>zlast)gaps.push([zlast,z-p.doorW*.5-padding]);
+        zlast=Math.max(zlast,z+p.doorW*.5+padding);
       }
       if(zend>=zlast)gaps.push([zlast,zend]);
       for(const [a,c] of gaps){
@@ -449,7 +451,7 @@ export function seatAnchors(car,lead) {
         if(longitudinal){
           const accessible=len>2.3&&(Math.abs(center)<1.01||p.articulated&&Math.abs(center)<4.9)&&s>0;
           const N=Math.floor((len+.04)/(p.id==='blue'||p.id==='red18'?.482:.47));
-          const chairs=accessible?[a+.26,c-.26]:Array.from({length:N},(_,i)=>mix(a,c,(i+.5)/N));
+          const chairs=accessible?[a+.24,c-.24]:Array.from({length:N},(_,i)=>mix(a,c,(i+.5)/N));
           for(const z of chairs)result.push({x:s*(width-.275),z,y:insideFloor(p,z),s,angle:-s*Math.PI/2,section:j,stance:'seated'});
           if(accessible)standing.push({x:s*(width-.448),z:center,y:insideFloor(p,center),s,angle:-s*Math.PI*.44,section:j,stance:'standing'});
         } else {
@@ -641,18 +643,23 @@ export function createCommuters(options={}){
    if(fit<lowest){lowest=fit;chosen=i;}
   }
   const short=seat.stance==='seated';
-  const isPhone=!short&&!seat.grip&&n%3!==1&&styles[chosen].id!=='jordan';
+  const activityRoll=hashPeople(key+'|prop|'+index+'|'+n)%100;
+  const nearby=people.filter(o=>o.car===car&&o.activity);
+  const wantsBook=short&&(activityRoll<26||(index===0&&n===1&&activityRoll%4===1));
+  const activity=nearby.length>=2?null:wantsBook&&!nearby.some(o=>o.activity==='book')?'book':
+   !seat.grip&&activityRoll>=42&&activityRoll<57&&!nearby.some(o=>o.activity==='coffee')?'coffee':null;
+  const isPhone=!activity&&!short&&!seat.grip&&n%3!==1&&styles[chosen].id!=='jordan';
   const pose=short?'sit':isPhone?'phone':'idle';
   const carryRoll=((key+(index*8+n)*2713)>>>0)%1009/1009;
   const bag=carryChoice(carryRoll,people.filter(p=>p.car===car).map(p=>({kind:p.actor.carry,distance:Math.abs(p.seat.z-seat.z)})),{tight:true});
-  const actor=createPedestrian({style:chosen,lod:index===0&&q>0?'near':'far',phase,bag,initialPose:pose});
+  const actor=createPedestrian({style:chosen,lod:index===0&&q>0?'near':'far',phase,bag,initialPose:pose,activity});
   const g=car.sections?.[seat.section]??car.group;
   g.add(actor.root);
   actor.root.position.copy(carSeatPoint(seat));
   actor.root.rotation.y=seat.angle+(rand()-.5)*(seat.grip?.04:.22);
   const lap=short&&(phase%3.1<2.2);
-  const reader=short&&lap&&['sam','maya'].includes(actor.style.id)&&phase%4.6<2.2;
-  return {...actor,actor,pose,seat,index,car,phase,lap,reader,claimed:false,isNew:false};
+  const reader=!activity&&short&&lap&&['sam','maya'].includes(actor.style.id)&&phase%4.6<2.2;
+  return {...actor,actor,pose,seat,index,car,phase,lap,reader,activity,claimed:false,isNew:false};
  }
  for(const [index,car] of train.cars.entries()){
   const p=car.profile,eye=index===0?train.passenger.z:Math.min(3.1,.20*car.length);
@@ -698,9 +705,9 @@ export function createCommuters(options={}){
     continue;
    }
    if(!p.root.visible)continue;
-   const turn=Math.sin(time*.48+p.phase)*.105+(p.pose==='sit'?Math.sin(p.phase*2.1)*.21:0);
-   const nod=p.reader?.27+.043*Math.sin(time*.44+p.phase):p.pose==='sit'?.055+.061*Math.sin(p.phase*2)**2:
-     p.pose==='phone'?.24:.035+.046*Math.sin(time*.91+p.phase);
+   const attention=naturalLook(time,p.phase,{reduced:reduced||mono?.matches,inTrain:true});
+   const turn=p.activity==='book'?attention.yaw*.29:attention.yaw;
+   const nod=p.activity==='book'?.26:p.reader?.27:p.pose==='phone'?.23:attention.pitch;
    const g=p.seat.grip;let grip=null;
    if(g){const sec=p.car.sections?.[p.seat.section]??p.car.group;grip=sec.localToWorld(handle.set(g.x,g.y,g.z));}
    p.animate(dt,{pose:p.pose,reduced:reduced||mono?.matches,quality,cabin:true,lighting,lookYaw:turn,lookDown:nod,
@@ -710,7 +717,7 @@ export function createCommuters(options={}){
  }
  function pickExit({car,index,side,z,standing=false}){
   const pool=people.filter(p=>!p.claimed&&!p.circulation&&(!p.isNew||Number.isFinite(p.boardedAtD)&&(run.d-p.boardedAtD)>230)&&p.car===car&&p.actor.ready&&(!standing||p.pose!=='sit'))
-   .map(p=>[p,(p.pose==='sit'?4.3:0)+Math.abs(p.root.position.z-z)+(p.seat.s===side?0:3.7)]).sort((a,b)=>a[1]-b[1]);
+   .map(p=>[p,(p.pose==='sit'?4.3:0)+Math.abs(p.root.position.z-z)+(p.seat.s===side?0:3.7)+(p.activity?.48:0)]).sort((a,b)=>a[1]-b[1]);
   const best=pool[0];
   if(!best||best[1]>(best[0].pose==='sit'?6.2:5.0))return null;
   return best[0];

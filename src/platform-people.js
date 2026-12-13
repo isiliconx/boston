@@ -1,3 +1,5 @@
+import {platformHat} from './rider-headwear.js';
+import {naturalLook} from './people-stance.js';
 import {carryChoice} from './people-bags.js';
 import * as T from 'three';
 import {createPedestrian,pedestrianStyles,crowdRandom,hashPeople,riderLight,clothingSimilarity} from './people-rig.js';
@@ -128,6 +130,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
    .filter(([,distance])=>distance<14.7);
   const clash=j=>{
    const candidate=pedestrianStyles[j];
+   const exposed=(state.weather==='snow'||state.weather==='ice')&&candidate.id==='maya';
    return friends.reduce((m,[style,distance])=>{
     const f=Math.max(0,1-distance/14.7);
     const same=style?.id===candidate.id;
@@ -135,7 +138,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
     // read as the same person when two of them are near the same doorway.
     const maya=same&&candidate.id==='maya'?Math.max(0,9.7-distance)*5.3:0;
     return m+maya+f*(same?12:0)+f*clothingSimilarity(style,candidate)*(style===candidate?37:8);
-   },0);
+   },exposed?62:0);
   };
   let low=clash(n),choice=n;
   for(let j=1;j<pedestrianStyles.length;j++){
@@ -145,12 +148,16 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   n=choice;
   const phase=rand()*8,bagRoll=rand();
   const bag=carryChoice(bagRoll,state.people.filter(p=>p.side===location.side).map(p=>({kind:p.actor.carry,distance:metric(p,location)})));
-  const actor=makePassenger({style:n,lod:'far',phase,bag});
+  const headwear=platformHat(pedestrianStyles[n].id,phase,n,state.weather);
+  const cups=state.people.filter(p=>p.side===location.side&&p.activity==='coffee');
+  const drinkRoll=hashPeople(state.key+'|drink|'+i)%100;
+  const activity=cups.length<2&&!cups.some(p=>metric(p,location)<5.0)&&drinkRoll<(moving?8:23)?'coffee':null;
+  const actor=makePassenger({style:n,lod:'far',phase,bag,headwear,activity});
   group.add(actor.root);actor.root.visible=false;
   const dir=rand()>.5?1:-1,sv=state.nav.sample(location.d,location.side);
   const angle=frame.yaw(location.d)+(moving?(dir>0?Math.PI:0):-sv.side*Math.PI*.5+(rand()-.5)*1.25);
   const a={...location,actor,moving,phaseType:role,phase,pace:.93+rand()*.35,direction:dir,
-    lane:Math.min(sv.width-.40,1.30+rand()*1.09),velocity:0,yaw:angle,reading:rand()<(moving?.28:.37),path:[],
+    lane:Math.min(sv.width-.40,1.30+rand()*1.09),velocity:0,yaw:angle,reading:(rand()<(moving?.28:.37))&&!activity,activity,path:[],
     pauseUntil:moving?state.now+rand()*1.2:Infinity,locked:false};
   place(a,state);state.people.push(a);return a;
  }
@@ -308,19 +315,19 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
    return location.add(V(Math.cos(y)*sideOff,0,-Math.sin(y)*sideOff));
   };
   const looking=a.phaseType==='waiting'||a.velocity<.11;
-  const yawAt=looking?.11*Math.sin(now*.69+a.phase)+.17*Math.sin(a.phase*2.06):.065*Math.sin(now*.48+a.phase);
+  const attention=looking?naturalLook(now,a.phase,{reduced}):{yaw:reduced?0:.065*Math.sin(now*.48+a.phase),pitch:.025};
   if(root.visible)a.actor.animate(dt,{ground,pose:a.velocity>.12?(a.reading?'carry':'walk'):a.reading&&a.actor.style?.id!=='jordan'?'phone':'idle',speed:a.velocity,
-    reduced,lookYaw:yawAt,lookDown:a.reading?.17:.025+.054*Math.max(0,Math.sin(now*.31+a.phase)),
+    reduced,lookYaw:attention.yaw,lookDown:a.reading?.185:attention.pitch,
     lighting:state.lighting,quality:range<(q===2?17:q===1?12:0)?'near':'far',shortStep:!!step});
   if(root.visible)a.actor.fadeNear?.(eye);
  }
- function update({time=0,door=0,station,view,night=0,reduced=false,eye,navigation,consist,trainD,trainState,playerDoor}={}){
+ function update({time=0,door=0,station,view,night=0,weather='clear',reduced=false,eye,navigation,consist,trainD,trainState,playerDoor}={}){
   if(disposed||!Number.isFinite(time))return;
   group.visible=activeView(view);
   const key=station&&navigation?(station.id??station.name)+'@'+Number(station.d).toFixed(2):null;
   let state=key?all.get(key):savedState;
   if(!state&&key){
-   state={key,station,nav:navigation,now:time,last:time-.02,people:[],count:0,
+   state={key,station,nav:navigation,now:time,last:time-.02,people:[],count:0,weather,
      rand:crowdRandom(hashPeople(key+run.path?.id)),initialized:false};
    all.set(key,state);
   }

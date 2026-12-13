@@ -1,6 +1,6 @@
 import {loadAsset,readSlice} from './packs.js';
 import {foley, voices} from './audio-assets.js';
-import {listenerSpace,createStepPlan} from './audio-spatial.js';
+import {listenerSpace,createStepPlan,acousticAperture} from './audio-spatial.js';
 import {wiperEnvelope} from './audio-wipers.js';
 
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
@@ -159,8 +159,8 @@ function makeImpulse(c,rand){
 export function createAudio({context=null,destination=null}={}){
   let c=context, graph, initializing, disposed=false, targetVolume=.75, muted=false, eventId=0, speakers=new Set();
   let lastState,lastTime,lastRoute='',lastTrain,doorMotion=0,locator=0,distance=0,lastTick=0,squelch=0,latch=false;
-  let activeRoll='',loopA,recordedKey='',recordedMotor,activeBed='',bedLoop,voiceDuckUntil=0,previousGear='',previousNotch=null,controlAt=-9,pressure=.82,compressorOn=false,compressorUntil=0,signalHold=null,selectedDoppler=1;
-  const passers=new Map(), curveLoops=new Map(), planStep=createStepPlan();
+  let activeRoll='',loopA,recordedKey='',recordedMotor,voiceDuckUntil=0,previousGear='',previousNotch=null,controlAt=-9,pressure=.82,compressorOn=false,compressorUntil=0,signalHold=null,selectedDoppler=1;
+  const passers=new Map(), curveLoops=new Map(), beds=new Map(), bedRetryAt=new Map(), planStep=createStepPlan();
   const decoded=new Map(), effects=new Map(), rand=seedRandom();
   const rainRand=seedRandom(30861);
   let lastWiperPhase,lastWiperClock,lastWindshieldTrain,nextDrop=0;
@@ -369,27 +369,31 @@ export function createAudio({context=null,destination=null}={}){
     });
     if(stepInfo.key==='metal'||stepInfo.key==='gravel')hiss(t+.035,.065*gain,.17,stepInfo.key==='metal'?4200:2580,pan,graph.footEq);
   }
-  function updateRoomBed(space,s,st,t){
-    const key=s.t>.47?'ambient-platform':'ambient-boston';
-    if(space.ambience>.035&&activeBed!==key){
-      activeBed=key;
-      sample(key).then(b=>{
-        if(!usable()||activeBed!==key||!b)return;
-        const old=bedLoop;
-        if(old){
-          param(old.g.gain,0,c.currentTime,.26);
-          old.s.stop(c.currentTime+1.15);
-          old.s.onended=()=>{old.g.disconnect();old.s.disconnect()};
-        }
-        const g=makeGain(c,graph.bedEQ),source=c.createBufferSource();
-        source.buffer=b;source.loop=true;source.connect(g);
-        source.start(c.currentTime+.012,b.duration*.27);bedLoop={g,s:source};
-      });
+  function updateRoomBed(space,ap,t){
+    const people=.61+.55*space.crowd;
+    for(const [key,factor] of [['ambient-platform',1-ap.surface],['ambient-boston',ap.surface]]){
+      const level=ap.level*factor*people;
+      if(level>.008&&!beds.has(key)&&t>=(bedRetryAt.get(key)||0)){
+        beds.set(key,null);
+        sample(key).then(b=>{
+          if(!usable()||!b){
+            beds.delete(key);
+            if(usable())bedRetryAt.set(key,c.currentTime+1.25);
+            return;
+          }
+          bedRetryAt.delete(key);
+          const g=makeGain(c,graph.bedEQ),source=c.createBufferSource();
+          source.buffer=b;source.loop=true;source.connect(g);
+          source.start(c.currentTime+.012,b.duration*.27);beds.set(key,{g,s:source});
+        });
+      }
+      const bed=beds.get(key);
+      if(bed)param(bed.g.gain,level,t,.24);
     }
-    const air=(space.platform?.44:space.ext?.26:.14)*space.ambience;
-    if(bedLoop)param(bedLoop.g.gain,air*(.61+.55*space.crowd),t,.33);
-    param(graph.bedEQ.frequency,s.t>.5?3900:7100,t,.31);
-    param(graph.stationAir.gain,space.ambience*(.040+.022*s.t),t,.31);
+    param(graph.bedEQ.frequency,ap.cutoff,t,.17);
+    if(graph.bedPan.pan)param(graph.bedPan.pan,ap.pan,t,.14);
+    param(graph.stationAir.gain,space.mounted?0:space.ambience*(.040+.022*ap.depth),t,.31);
+    param(graph.carStationAir.gain,space.mounted?ap.level*(.142+.068*(1-ap.surface)):0,t,.24);
   }
   function updateLoops(s,t){
     if(activeRoll!==s.p.road){
@@ -558,15 +562,29 @@ export function createAudio({context=null,destination=null}={}){
       osc.type='sine';osc.frequency.value=f;
       osc.connect(gain);osc.start();cabinParts.push(osc);
     }
-    const bedEQ=filter(c,'lowpass',4500);bedEQ.connect(room);
-    const footEq=filter(c,'lowpass',5600);footEq.connect(room);
-    const local=makeGain(c,room,.85);
-    const stationAir=makeGain(c,room);
+    // Dry cabin actions still arrive immediately. This second, small room
+    // only supplies close interior reflections, never the distant platform tail.
+    const cabinSend=makeGain(c,null,0),cabinEarly=c.createConvolver();
+    const shortIR=c.createBuffer(2,Math.round(c.sampleRate*.148),c.sampleRate);
+    for(let side=0;side<2;side++){
+      const x=shortIR.getChannelData(side);
+      for(const [i,[delay,amp]] of [[.011,.20],[.019,.14],[.028,.11],[.044,.076],
+                                    [.059,.058],[.079,.043],[.103,.029],[.128,.017]].entries()){
+        const j=Math.round((delay+(side===i%2?.0037:0))*c.sampleRate);
+        x[j]+=amp*(i%3===1?-.7:1);x[j+1]+=amp*.31;
+      }
+    }
+    cabinEarly.normalize=false;cabinEarly.buffer=shortIR;
+    cabinSend.connect(cabinEarly).connect(filter(c,'highpass',257)).connect(filter(c,'lowpass',3650)).connect(master);
+    const bedEQ=filter(c,'lowpass',4500),bedPan=stereoPan(c,room);bedEQ.connect(bedPan);
+    const footEq=filter(c,'lowpass',5600);footEq.connect(room);footEq.connect(cabinSend);
+    const local=makeGain(c,room,.85);local.connect(cabinSend);
+    const stationAir=makeGain(c,room),carStationAir=makeGain(c,bedEQ);
     const paH=filter(c,'highpass',188),paL=filter(c,'lowpass',4700),paPresence=filter(c,'peaking',2150,1.26);
     const paLow=filter(c,'lowshelf',385),paComp=c.createDynamicsCompressor();
     paPresence.gain.value=2.0;paLow.gain.value=-2.7;
     paComp.threshold.value=-21;paComp.ratio.value=2.2;paComp.knee.value=9;paComp.attack.value=.006;paComp.release.value=.115;
-    const pa=makeGain(c,paH,1);paH.connect(paL).connect(paLow).connect(paPresence).connect(paComp).connect(room);
+    const pa=makeGain(c,paH,1);paH.connect(paL).connect(paLow).connect(paPresence).connect(paComp).connect(room);paComp.connect(cabinSend);
     const stagePAH=filter(c,'highpass',246),stagePAL=filter(c,'lowpass',3950),stagePA=makeGain(c,stagePAH,.83);
     stagePAH.connect(stagePAL).connect(room);
     const noise=makeNoise(c,c.sampleRate*3,rand,1,.27),motorOsc=[],noiseLanes=[];
@@ -599,7 +617,7 @@ export function createAudio({context=null,destination=null}={}){
       noiseLanes.push([n,eq,g]);
     }
     const nv=c.createBufferSource(),nFilter=filter(c,'bandpass',820,.50);
-    nv.buffer=stereoNoise;nv.loop=true;nv.connect(nFilter).connect(stationAir);nv.start(0,stereoNoise.duration*.43);
+    nv.buffer=stereoNoise;nv.loop=true;nv.connect(nFilter).connect(stationAir);nFilter.connect(carStationAir);nv.start(0,stereoNoise.duration*.43);
     const pump=makeGain(c,vehicle,0),pumpBP=filter(c,'lowpass',880);pumpBP.connect(pump);
     const pumpOsc=c.createOscillator(),pumpNoise=c.createBufferSource();
     pumpOsc.type='sawtooth';pumpOsc.frequency.value=57.2;
@@ -615,7 +633,7 @@ export function createAudio({context=null,destination=null}={}){
     drops.buffer=stereoNoise;drops.loop=true;drops.connect(glass).connect(rainLevel);drops.start(0,2.19);
     const windshield={movement,pan,sweep,rubber,grain,drops,motor,motorLevel,rainLevel};
     return{master,room,tunnelSend,track,vehicle,vehiclePan,pa,paH,paL,stagePA,noise,motorOsc,noiseLanes,tractionFilter,compressor,
-      bedEQ,stationAir,stationSource:nv,footEq,local,pump,pumpOsc,pumpNoise,carbodyEQ,cabinEquipment,cabinParts,carriageBed,cabinetGains,windshield};
+      bedEQ,bedPan,cabinSend,stationAir,carStationAir,stationSource:nv,footEq,local,pump,pumpOsc,pumpNoise,carbodyEQ,cabinEquipment,cabinParts,carriageBed,cabinetGains,windshield};
   }
   async function resume(){
     if(disposed)return false;
@@ -706,7 +724,9 @@ export function createAudio({context=null,destination=null}={}){
       const carTimbre=[.54-.21*rollLive,.27+.27*rollLive,.084+.030*rollLive,.036+.015*rollLive];
       graph.cabinetGains.forEach((g,i)=>param(g.gain,redRoom*bridgeGain*carTimbre[i]*Math.sqrt(warble),real,.24));
       param(graph.carbodyEQ.gain,redRoom*(-3.5-.8*step(2,11,s.v)),real,.23);
-      param(graph.tunnelSend.gain,s.tunnelWet,real,.23);
+      const aperture=acousticAperture(st,space);
+      param(graph.tunnelSend.gain,s.tunnelWet*aperture.diffuseGate,real,.23);
+      param(graph.cabinSend.gain,aperture.cabinSend,real,.16);
       const duck=voiceDuckUntil>real?(space.platform?.79:.65):1;
       param(graph.vehicle.gain,space.trackGain*duck,real,.13);
       if(graph.vehiclePan.pan)param(graph.vehiclePan.pan,space.trackPan,real,.13);
@@ -737,7 +757,7 @@ export function createAudio({context=null,destination=null}={}){
       });
       updateLoops(s,t);
       updatePassing(s,t,st.nearby);
-      updateRoomBed(space,s,st,real);
+      updateRoomBed(space,aperture,real);
     }
     if(!muted){
       const stepInfo=planStep(st,dt);
@@ -814,8 +834,8 @@ export function createAudio({context=null,destination=null}={}){
     for(const v of passers.values())retirePassingVoice(v,c.currentTime);
     passers.clear();
     if(recordedMotor){try{recordedMotor.v.stop()}catch{};recordedMotor.v.disconnect();recordedMotor.g.disconnect();recordedMotor=null}
-    for(const loop of [loopA,bedLoop,...curveLoops.values()]){if(loop){try{loop.s.stop()}catch{};loop.g.disconnect()}}
-    curveLoops.clear();
+    for(const loop of [loopA,...beds.values(),...curveLoops.values()]){if(loop){try{loop.s.stop()}catch{};loop.g.disconnect()}}
+    curveLoops.clear();beds.clear();bedRetryAt.clear();
     if(graph){
       for(const [o,g] of graph.motorOsc){try{o.stop()}catch{};o.disconnect();g.disconnect()}
       for(const [n,f,g] of graph.noiseLanes){try{n.stop()}catch{};n.disconnect();f.disconnect();g.disconnect()}

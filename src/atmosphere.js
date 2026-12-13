@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {bostonSky} from './sky-light.js';
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {clamp,mix,smooth,tau} from './geometry.js';
 
@@ -22,35 +23,44 @@ uniform float weather;
 uniform float hazeAmount;
 uniform float t;
 uniform float twilight;
-const float PI=3.14159265;
-float hash(vec2 p){return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453);}
+${bostonSky}
+float starSeed(vec2 p){
+ vec3 a=fract(p.xyx*vec3(.1033,.1091,.137));
+ a+=dot(a,a.yzx+23.31);return fract((a.x+a.y)*a.z);
+}
 void main(){
  vec3 d=normalize(ray);
- float h=max(.006,d.y);
- vec2 uv=vec2(atan(d.z,d.x)/6.2831853+.5+t*.00005, .5+asin(clamp(h,0.,1.))/PI);
- vec3 cloud=texture2D(panorama,uv).rgb;
- float lum=dot(cloud,vec3(.21,.72,.07));
- vec3 solarH=normalize(vec3(solar.x,0.,solar.z));
- float side=clamp(dot(solarH,d),0.,1.);
- float sunD=max(0.,dot(d,solar));
- vec3 clear=vec3(.105,.265,.595)*(.54+.5*(1.-h));
- vec3 gray=vec3(.245,.285,.32);
- vec3 clouds=cloud*.82+vec3(.11,.122,.13);
- vec3 sky=mix(clear,clouds,clamp((lum-.10)*1.95,.1,.95));
- sky=mix(sky,gray*(.78+min(1.,lum)*.72),weather);
- sky=mix(sky,vec3(.098,.138,.29)+vec3(1.55,.45,.112)*pow(1.-h,4.)*(.15+.82*side),twilight*.8);
- float stars=step(.99935,hash(floor(uv*vec2(1750.,900.))))*smoothstep(.49,.82,h);
+ float h=clamp(d.y,0.,1.);
+ vec3 cloud=bostonCloud(panorama,d,t);
+ vec3 sky=bostonSky(d,cloud,solar,haze,night,weather,twilight);
+ // Warm street glow is concentrated over Boston rather than on an
+ // equirectangular band that follows the player's orientation.
  float cityBearing=dot(normalize(d.xz+vec2(.00001)),urbanDirection)*.5+.5;
- float dome=exp(-h*(3.3+weather*2.1))*(.18+.82*pow(cityBearing,1.6));
- vec3 sodium=mix(vec3(.039,.032,.027),vec3(.080,.063,.045),weather);
- vec3 nocturne=vec3(.0095,.0115,.016)+sodium*dome+vec3(stars*.045*(1.-weather));
- sky=mix(sky,nocturne,night);
- sky=mix(sky,haze,(1.-smoothstep(-.025,.085,h))*.94+hazeAmount*max(0.,1.-h)*.05);
- vec3 glow=mix(vec3(1.,.916,.81),vec3(1.,.40,.13),twilight);
- sky+=glow*(pow(sunD,26.)*.32+pow(sunD,220.)*.91+pow(sunD,3100.)*2.4+smoothstep(.999942,.999978,sunD)*15.)*(1.-night)*(1.-weather*.91);
- float moon=max(0.,dot(d,normalize(vec3(-solar.x,.45,-solar.z))));
- sky+=vec3(.78,.87,1.)*(pow(moon,2500.)*.04+smoothstep(.999943,.999962,moon)*.86)*night*(1.-weather);
- gl_FragColor=vec4(mix(haze,sky,smoothstep(-.022,.035,d.y)),1.);
+ float dome=exp(-h*(4.1+weather*2.1))*(.16+.84*pow(max(.001,cityBearing),1.67));
+ vec3 sodium=mix(vec3(.020,.014,.012),vec3(.052,.036,.029),weather);
+ float l=clamp(dot(cloud,vec3(.21,.72,.07)),0.,1.);
+ sky+=sodium*dome*night*(.76+.94*l);
+ vec2 uv=vec2(atan(d.z,d.x),asin(clamp(h,0.,1.)))*329.;
+ vec2 cell=floor(uv);
+ float star=step(.9988,starSeed(cell))*(1.-smoothstep(.005,.36,length(fract(uv)-.5)));
+ sky+=star*vec3(.13,.156,.184)*smoothstep(.37,.82,h)*night*night*(1.-weather);
+ sky=mix(sky,haze,hazeAmount*(.20+.34*exp(-h*2.)));
+ // Apparent diameter ~0.53 degrees. Halo width and colour track air
+ // mass; the disk is separate from the low-frequency reflection field.
+ float dotSun=clamp(dot(d,solar),0.,1.);
+ float angle=length(d-solar);
+ float aa=max(.00012,min(.0024,fwidth(angle)*.58));
+ float disc=1.-smoothstep(.00463-aa,.00463+aa,angle);
+ float nearHorizon=1.-smoothstep(-.013,.235,solar.y);
+ float direct=smoothstep(-.045,.015,solar.y)*(1.-smoothstep(.17,.87,weather));
+ vec3 colour=mix(vec3(1.,.905,.786),vec3(1.,.395,.123),nearHorizon);
+ float light=(pow(dotSun,75.)*.29+pow(dotSun,620.)*.66+pow(dotSun,3721.)*1.24);
+ sky+=colour*light*direct*(1.-.38*l);
+ sky+=mix(colour,vec3(1.,.826,.49),.55)*disc*44.*direct*(1.-.67*l);
+ float lunar=length(d-normalize(vec3(-solar.x,.45,-solar.z)));
+ sky+=vec3(.785,.865,1.)*(.068*exp(-lunar*lunar*441.)+
+   .84*(1.-smoothstep(.0042-aa,.0042+aa,lunar)))*night*(1.-weather)*(1.-.74*l);
+ gl_FragColor=vec4(mix(haze,sky,smoothstep(-.03,.010,d.y)),1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
 }`;
@@ -185,6 +195,8 @@ export class Atmosphere{
     scene.fog=new T.Fog(0xd6e3eb,140,2900);
     scene.background=C(0x161d27);
     this.lastShadow=-10;
+    this.lastShadowOrigin=V(0,0,0);
+    this.lastSolar=V(0,0,0);
   }
   useQuality(quality){
     const sun=this.sun;
@@ -205,7 +217,8 @@ export class Atmosphere{
     const {scene,sun,ambient,sky,renderer,cabin,lamp}=this;
     const solar=V(solarPosition.x,solarPosition.y,solarPosition.z);
     const night=solarPosition.night,day=1-night;
-    const twilight=(1-smooth(.012,.29,Math.abs(solar.y)))*day;
+    const twilight=(1-smooth(.012,.24,Math.abs(solar.y)))*smooth(-.154,-.012,solar.y);
+    const late=smooth(-.154,-.016,solar.y)*(1-smooth(-.016,.072,solar.y));
     const wet=weather==='rain'?1:weather==='snow'?.58:0;
     const overcast=weather==='clear'?0:weather==='clouds'?.62:weather==='mist'?.78:.93;
     const u=sky.material.uniforms;
@@ -214,21 +227,23 @@ export class Atmosphere{
     u.urbanDirection.value.set(-635-eye.x,258-eye.z).normalize();
     const urban=T.MathUtils.smoothstep(4200-Math.hypot(eye.x+635,eye.z-258),0,4200);
     const nocturne=C(0x202735).lerp(C(0x3a332d),urban*.84).lerp(C(0x47362e),urban*overcast*.26);
-    const haze=C(0xcbdff1).lerp(C(0xa6afbb),overcast).lerp(C(0xffba86),twilight*.62).lerp(nocturne,night);
+    const haze=C(0xcbdff1).lerp(C(0xa6afbb),overcast).lerp(C(0xffb386),twilight*(.75-.63*overcast))
+      .lerp(nocturne,night).lerp(C(0x8b6386),late*(.42-.28*overcast));
     u.haze.value.copy(haze);sky.position.copy(eye);
     sky.visible=tunnel<.995;
     scene.fog.color.copy(haze).lerp(C(0x11161b),tunnel);
     const hazy=weather==='mist'||weather==='snow';
     scene.fog.near=mix(hazy?17:90,26,tunnel);
     scene.fog.far=mix(weather==='mist'?420:weather==='snow'?620:weather==='rain'?1400:night>.7?3200:4800,164+tunnel*26,tunnel);
-    sun.position.copy(solar).multiplyScalar(116).add(lead);
-    sun.target.position.copy(lead);
-    sun.intensity=(1.36+1.04*smooth(0,.42,solar.y))*day*(1-.90*overcast)*(1-.985*tunnel);
-    sun.color.copy(C(0xfff1db)).lerp(C(0xffa464),twilight);
-    ambient.color.copy(C(0xe1ecff)).lerp(C(0xffd2b6),twilight*.45).lerp(C(0x85a4d8),night).lerp(C(0xbbb8b0),tunnel);
+    const origin=view==='platform'||view==='passenger'?eye:lead;
+    sun.position.copy(solar).multiplyScalar(116).add(origin);
+    sun.target.position.copy(origin);
+    sun.intensity=(1.69+1.13*smooth(0,.48,solar.y))*smooth(-.018,.061,solar.y)*(1-.96*overcast)*(1-.985*tunnel);
+    sun.color.copy(C(0xfff4dc)).lerp(C(0xff9949),twilight);
+    ambient.color.copy(C(0xe1ecff)).lerp(C(0xabc5ef),twilight*.72).lerp(C(0x85a4d8),night).lerp(C(0xbbb8b0),tunnel);
     ambient.groundColor.copy(C(0xb6a891)).lerp(C(0x656777),night).lerp(C(0x5c5f61),tunnel);
     ambient.intensity=mix((1.12-.18*overcast)*day+.29*night,.24+platform*.56,tunnel);
-    scene.environmentIntensity=mix(.82-.66*night-.26*overcast*day,.087+.18*platform,tunnel);
+    scene.environmentIntensity=mix(.81-.69*night-.26*overcast*day-.115*twilight,.087+.18*platform,tunnel);
     scene.environmentRotation.y=(hour-12)/24*tau;
     lamp.position.copy(lead);lamp.position.y+=1.65;
     lamp.target.position.copy(front);lamp.target.position.y+=.36;
@@ -237,8 +252,9 @@ export class Atmosphere{
     cabin.intensity=view==='passenger'?.96+.44*tunnel:view==='cab'?.31:.0;
     this.platform.position.copy(lead);this.platform.position.y+=4.12;this.platform.intensity=platform*(2+11*tunnel+9*night);
     renderer.toneMappingExposure=mix(1.0+night*.19,1.22,tunnel);
-    if(renderer.shadowMap.enabled&&(clock-this.lastShadow>.09||clock<this.lastShadow)){
+    if(renderer.shadowMap.enabled&&(clock-this.lastShadow>.09||clock<this.lastShadow||this.lastShadowOrigin.distanceToSquared(origin)>12||this.lastSolar.distanceToSquared(solar)>.00004)){
       renderer.shadowMap.needsUpdate=true;this.lastShadow=clock;
+      this.lastShadowOrigin.copy(origin);this.lastSolar.copy(solar);
     }
     this.weather.update(eye,clock,weather,1-tunnel);
     return {night,wet};

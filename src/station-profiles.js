@@ -11,13 +11,13 @@ export function gaugeEnvelope(route){
 }
 const s=(wall,floor,column,kind,details={})=>({wall,floor,column,kind,...details});
 const known=new Map([
-  ['harvard',s('#a75b47','#89807b','#9b513e','atrium',{wallTex:'brick',floorTex:'paver',roof:7.6,stair:true,single:true,trim:'cream'})],
+  ['harvard',s('#a75b47','#89807b','#9b513e','atrium',{wallTex:'brick',floorTex:'harvardTile',floorU:1.82,floorD:1.95,roof:7.6,stair:true,single:true,trim:'cream',harvard:'lower'})],
   ['porter',s('#9c6943','#97928a','#98705e','atrium',{wallTex:'brick',floorTex:'paver',roof:7.4,stair:true,single:true,trim:'cream'})],
   ['davis',s('#c38864','#9d7467','#9b6957','brick',{wallTex:'brick',floorTex:'paver',roof:5.4})],
   ['central',s('#ccc1a8','#867f73','#5a594d','old',{wallTex:'glaze',floorTex:'paver'})],
-  ['kendallmit',s('#ddd5c4','#aa9e8b','#ab3a31','kendall',{wallTex:'glaze',floorTex:'paver',feature:'band',roof:5.23,width:4.34,floorU:1.26,floorD:1.26})],
+  ['kendallmit',s('#d5cbb8','#b6a88b','#ab3a31','kendall',{wallTex:'glaze',floorTex:'kendallTile',feature:'band',roof:5.23,width:4.34,floorU:1.72,floorD:1.72})],
   ['charlesmgh',s('#c4ac87','#a6a397','#55595b','charles',{shelter:'cantilever',roof:4.26,canopy:CANOPY_HALF/CHARLES_HALF})],
-  ['parkstreet-red',s('#c6c5b7','#8b8376','#ba493e','old',{wallTex:'smalltile',floorTex:'paver',roof:5.1,extra:true})],
+  ['parkstreet-red',s('#c6c5b7','#8b8376','#ba493e','old',{wallTex:'smalltile',floorTex:'paver',roof:5.1,extra:true,stair:true})],
   ['parkstreet-green',s('#c9c7ba','#a39b91','#939d99','park',{wallTex:'glaze',floorTex:'brick',floorU:1.72,floorD:1.16,roof:5.55,extra:true,stair:true})],
   ['downtowncrossing-red',s('#c7bda8','#827971','#b96e62','old',{wallTex:'smalltile',floorTex:'paver',roof:5.5,extra:true,stair:true})],
   ['downtowncrossing-orange',s('#d0c5b6','#87827b','#845d4a','old',{wallTex:'smalltile',floorTex:'paver',roof:5.1,extra:true,stair:true})],
@@ -34,7 +34,7 @@ const known=new Map([
   ['milton',s('#ada8a0','#999285','#666c64','trolley',{shelter:'small',canopy:.45})],
   ['butler',s('#ada8a0','#999285','#666c64','trolley',{shelter:'small',canopy:.27})],
   ['cedargrove',s('#ada8a0','#999285','#666c64','trolley',{shelter:'small',canopy:.3})],
-  ['aquarium',s('#dbd6cf','#ae8976','#345d75','aquarium',{roof:7.55,wallTex:'smalltile',floorTex:'paver',curve:true,stair:true})],
+  ['aquarium',s('#dbd6cf','#ae8976','#345d75','aquarium',{roof:7.55,wallTex:'smalltile',floorTex:'paver',curve:true,stair:true,glass:true})],
   ['state-orange',s('#c1b299','#8d7c6e','#ce672f','state',{wallTex:'smalltile',floorTex:'paver',roof:5.5,stair:true,single:true})],
   ['state-blue',s('#d7c9af','#82838b','#33488a','old',{wallTex:'smalltile',floorTex:'paver',roof:5.3,stair:true})],
   ['bowdoin',s('#b4b0a4','#8d8a80','#547586','bowdoin',{floorTex:'paver',roof:5.4,extra:true})],
@@ -84,7 +84,7 @@ export function profile(route,stop,type,direction,headsign='') {
       shelter:key==='fenwoodroad'&&inbound?'small':'none',canopy:0,curbNoParking:key==='fenwoodroad'
     });
   }
-  if(key==='harvard'&&(direction===1||/alewife/i.test(headsign)))return s('#d6c6a4','#92918c','#8c7760','atrium',{wallTex:'glaze',floorTex:'paver',roof:6.04,stair:true,single:true,trim:'cream'});
+  if(key==='harvard'&&(direction===1||/alewife/i.test(headsign)))return s('#d6c6a4','#92918c','#8c7760','atrium',{wallTex:'glaze',floorTex:'harvardTile',floorU:1.82,floorD:1.95,roof:6.04,stair:true,single:true,trim:'cream',harvard:'upper'});
   const model=known.get(key+'-'+route.split('-')[0].toLowerCase())??known.get(key);
   if(model) return model;
   if(type==='tunnel') return s('#c3bca9','#92877b','#69736b','old',{wallTex:'smalltile',floorTex:'paver',roof:lightRail(route)?5.45:5.24,stair:true});

@@ -17,10 +17,10 @@ export function fitGlazing(m,p){
  const anchors=windshieldWipers(p).map(a=>new T.Vector4(a.x,a.y,a.w*.50,a.h*.89));
  while(anchors.length<4)anchors.push(new T.Vector4(16,16,1,1));
  Object.assign(m.userData,{wet,time,sweep,cabTint,reflection:state});
- m.customProgramCacheKey=()=>'laminated-glazing-v10';
+ m.customProgramCacheKey=()=>'laminated-glazing-v11';
  m.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,{cabinProject:state.matrix,cabinImage:state.frame,cabinReflect:state.strength,
-   cabinSide:state.side,cabTint,trainWet:wet,trainSeconds:time,swept:sweep,arms:{value:anchors}});
+   cabinSide:state.side,outerPane:state.exterior,cabTint,trainWet:wet,trainSeconds:time,swept:sweep,arms:{value:anchors}});
   shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
     uniform mat4 cabinProject;
     varying vec4 vCarReflection;
@@ -33,7 +33,7 @@ export function fitGlazing(m,p){
    varying vec3 vCarPane;
    ${mirrorRadiance}
    uniform sampler2D cabinImage;
-   uniform float cabinReflect,cabinSide,cabTint,trainWet,trainSeconds,swept;
+   uniform float cabinReflect,cabinSide,outerPane,cabTint,trainWet,trainSeconds,swept;
    uniform vec4 arms[4];
    float paneRand(vec2 p){
     vec3 t=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -90,13 +90,31 @@ export function fitGlazing(m,p){
       float feather=smoothstep(.0,.016,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
       vec2 warped=uv+vec2(scuff-.5,cloud-.5)*(.0015+smudge*.003+drops*.018);
       vec3 rc=mirrorSample(cabinImage,warped).rgb;
-      vec3 ghost=mirrorSample(cabinImage,warped+vec2(.0024,-.0020)).rgb;
-      float fresnel=(.112+.21*skim)*cabinReflect*feather;
-      reflected=(rc*.85+ghost*.15)*fresnel;
+      vec3 ghost=mirrorSample(cabinImage,warped+vec2(.0027,-.0021)).rgb;
+      float fresnel=(.106+.246*skim)*cabinReflect*feather;
+      if(outerPane<.001){
+       // Looking nearly square-on, a face close to the glass screens out
+       // most of the image of the far wall. At a grazing angle both plies
+       // still reflect the full aisle. Keep the small bright light images.
+       float distanceToPane=length(vViewPosition)*faceAngle;
+       float close=1.-smoothstep(.47,1.48,distanceToPane);
+       float across=smoothstep(.57,.978,faceAngle);
+       float shield=close*across;
+       float highlights=smoothstep(.32,2.1,max(max(rc.r,rc.g),rc.b));
+       float darkening=mix(.58+.30*skim,.022+.17*(1.-across),shield);
+       fresnel*=darkening+highlights*(.44-.13*shield);
+       alpha*=1.-.64*shield;
+       coating*=1.-.78*shield;
+       // Light caught between the two panes travels farther off-axis.
+       vec2 separation=vec2(.0021,-.0008)+vViewPosition.xy/max(.26,vViewPosition.z)*.0068;
+       ghost=mix(ghost,mirrorSample(cabinImage,warped+separation),.69);
+       coating+=vec3(.041,.047,.054)*smudge*(.64+3.*highlights);
+      }
+      reflected=(rc*.78+ghost*.22)*fresnel;
       alpha+=fresnel*.37;
     }
     diffuseColor.a=clamp(alpha,.05,.88);
-    outgoingLight=coating+reflected/max(diffuseColor.a,.1);
+    outgoingLight=coating+reflected/max(diffuseColor.a,.05);
     #include <opaque_fragment>
   `);
  };

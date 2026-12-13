@@ -167,19 +167,23 @@ export function poster(b,x,y,d,side,kit,bright){
 }
 export function lamp(b,x,y,d,width,length,{bright=true,warm=false}={}){
   const housing=surface('steel','#646964',.17);
+  b.practical?.(x,y-.045,d,width,length,{warm,power:bright?1:.46});
   b.box(housing,x,y+.025,d,width+.048,.13,length+.035);
   b.box(glow(warm?'#ffe6b8':'#e5f2ff',bright?1.48:.86),x,y-.045,d,width,.033,length);
 }
 export function stair(b,region,y,d,side,p,bright){
   const steel=surface('steel','#7e8989',bright),edge=surface('plain','#47575c',bright);
-  const concrete=surface('paver','#a39e93',bright),border=surface('concrete','#868581',bright);
+  const aquarium=p.kind==='aquarium', harvard=!!p.harvard;
+  const concrete=surface(aquarium?'iron':'paver',aquarium?'#4c4b45':'#a39e93',aquarium?bright*.71:bright),border=surface('concrete','#868581',bright);
+  const treads=aquarium?surface('tactile','#ca9b2c',bright*.84):harvard?surface('plain','#8b7351',bright*.89):edge;
   const [xa,xb]=region;
   const xc=(xa+xb)*.5, width=xb-xa;
   const n=18,g=.29,h=.16,l=g*n;
   for(let i=0;i<n;i++){
     const z=d+i*g;
-    b.box(concrete,xc,y+h*(i+.5),z,width-.20,h*(i+1),g+.008);
-    b.box(edge,xc,y+h*(i+1)+.006,z-g*.39,width-.235,.018,.035);
+    const top=y+h*(i+1),rise=aquarium?.157:h*(i+1);
+    b.box(concrete,xc,top-rise*.5,z,width-.20,rise,g+.008);
+    b.box(treads,xc,y+h*(i+1)+.006,z-g*.39,width-.235,.016,aquarium?.046:.035);
   }
   for(const a of [-1,1]){
     const x=xc+a*(width*.5-.10);
@@ -190,12 +194,34 @@ export function stair(b,region,y,d,side,p,bright){
       b.rod(steel,[x,y+h*n*t+.16,z],[x,y+h*n*t+.96,z],.037);
     }
   }
-  const sleeve=surface('glaze','#acaa99',bright,double);
-  b.strip(d-.38,d+l+.96,[[xa,y],[xa,y+4.5]],sleeve,{swapUV:true});
-  b.strip(d-.38,d+l+.96,[[xb,y],[xb,y+4.5]],sleeve,{swapUV:true});
-  b.box(edge,xc,y+4.52,d+l*.42,width+.15,.14,l+1.6);
+  const sleeve=surface('glaze',aquarium?'#637071':harvard?'#ae9781':'#acaa99',bright,double);
+  if(aquarium){
+    const metal=surface('steel','#626e6d',.173),rubber=surface('plain','#423e36',.18);
+    for(const sign of [-1,1]){
+      const x=xc+sign*(width*.5-.16);
+      b.rod(metal,[x,y-.01,d-.08],[x,y+h*n-.153,d+l-.1],.117);
+      b.box(metal,x,y+.059,d+.13,.162,.125,.255);
+      b.box(rubber,x,y+.012,d+.13,.198,.025,.39);
+    }
+    b.box(metal,xc,y+h*n-.11,d+l+.22,width-.068,.198,.69);
+    const glass=transparentGlass('#9dafad'),rail=surface('steel','#9ba39d',bright*.82);
+    for(const x of [xa,xb]) {
+      for(let i=0;i<6;i++){
+        const j=i*.87,z=d+j,e=Math.min(j+.87,l),lo=y+j*h/g,hi=y+e*h/g;
+        b.strip(z,d+e,[(v)=>[x,lo+(hi-lo)*(v-z)/(e-j)],(v)=>[x,lo+.95+(hi-lo)*(v-z)/(e-j)]],glass,{step:.38});
+        b.box(rail,x,lo+.49,z,.043,.99,.050);
+      }
+      for(const cap of [.065,.35,1.02])b.rod(rail,[x,y+cap,d-.1],[x,y+h*n+cap,d+l-.08],.044);
+    }
+    const wallTrim=surface('steel','#626d71',bright*.90);
+    b.box(wallTrim,xc,y+4.52,d+l*.58,width+.15,.146,l*.87);
+  }else{
+    b.strip(d-.38,d+l+.96,[[xa,y],[xa,y+4.5]],sleeve,{swapUV:true});
+    b.strip(d-.38,d+l+.96,[[xb,y],[xb,y+4.5]],sleeve,{swapUV:true});
+    b.box(edge,xc,y+4.52,d+l*.42,width+.15,.14,l+1.6);
+  }
   b.box(concrete,xc,y+h*n-.1,d+l+.38,width,.2,1.1);
-  b.box(surface('plain','#404642',.18),xc,y+h*n+.85,d+l+.95,width,2.0,.2);
+  b.box(surface(aquarium?'smalltile':'plain',aquarium?'#9aabab':'#404642',aquarium?.26:.18),xc,y+h*n+.85,d+l+.95,width,2.0,.2);
   lamp(b,xc,y+4.4,d+l*.46,.23,2.4);
 }
 export function elevator(b,x,y,d,side,bright,glass=false){

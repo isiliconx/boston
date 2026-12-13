@@ -65,7 +65,7 @@ export function finishOutdoorDeck(b,p,deck,begin,end,y,rows,floor,quality='high'
     b.box(major?wide:fine,center,y+.0017,d0,w,.0015,major?.032:.014);
     if(major||quality!=='low')b.box(edge,center,y+.0018,d0+(major?.021:.013),w,.001,.009);
     if(i%9===5&&quality!=='low'&&span>1.5){
-      const x=deck.inside?center:mix(l,r,.81),flat=surface('iron','#605e55',.026,ds);
+      const x=deck.inside?center:mix(l,r,.81),flat=surface('iron','#605e55',.026,{...ds,name:'Flush platform drain'});
       const radius=.107+(i%3)*.013;
       b.cyl(flat,x,y+.001,d0+.72,radius*2,.0046);
       for(let j=-2;j<=2;j++){

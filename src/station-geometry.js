@@ -41,7 +41,7 @@ export function maker(frame, base) {
         uv.push(...(opts.swapUV?[texD,texU]:[texU,texD]));
         if(material.vertexColors){
           const v=opts.shade?opts.shade(x,y,d):1;
-          color.push(v,v,v);
+          if(Array.isArray(v))color.push(...v);else color.push(v,v,v);
         }
         if(j<seg&&i<cols-1){
           const i0=j*cols+i;

@@ -18,10 +18,11 @@
 import * as T from 'three';
 import {clamp,mix,rrect} from './trainGeo.js';
 import {carSideX} from './trainSpec.js';
+import {crrcOpticMaterials} from './train-lamps.js';
 
 const styles={
-  red:{rake:.16,curve:3.34,flute:0,band:[1.045,1.658],satin:0xa90b15},
-  orange:{rake:.15,curve:3.38,flute:0,band:[.927,1.483],satin:0xd07605},
+  red:{rake:.16,curve:3.34,flute:0,band:[1.045,1.658],satin:0xda1726},
+  orange:{rake:.15,curve:3.38,flute:0,band:[.927,1.483],satin:0xff891d},
   blue:{rake:.23,curve:3.08,flute:.0,band:[1.125,1.622],satin:0x176b9e},
   red15:{rake:.035,curve:3.58,flute:0,band:[1.119,2.014],satin:0xa91926},
   red16:{rake:.035,curve:3.58,flute:0,band:[1.119,2.014],satin:0xa91926},
@@ -50,6 +51,37 @@ export function exteriorMaterials(m,p,detail){
     m.exteriorColor=new T.MeshPhysicalMaterial({side:T.DoubleSide,name:'exterior enamel',color:externalStyle(p).satin,
       roughness:p.heritage?.43:.37,metalness:.10,clearcoat:.34,clearcoatRoughness:.31,envMapIntensity:1.02});
     if(isCrrcStock(p)){
+      crrcOpticMaterials(m,p);
+      // Thin, black-coated metal fittings and broad satin-painted caps
+      // return sky/fixture light quite differently from the glazing.
+      m.face.color.setHex(p.id==='orange'?0x292d31:0x333439);
+      m.face.emissive.setHex(0x333339);
+      m.face.emissiveIntensity=.14;
+      m.face.roughness=.371;m.face.clearcoat=.49;m.face.clearcoatRoughness=.264;
+      m.face.metalness=.19;m.face.envMapIntensity=1.14;
+      m.face.bumpMap=m.paint.bumpMap;m.face.bumpScale=.0013;
+      if(detail!=='low'){
+        m.face.customProgramCacheKey=()=>'crrc-dark-nose';
+        m.face.onBeforeCompile=shader=>{
+          shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 crrcFace;')
+            .replace('#include <begin_vertex>','#include <begin_vertex>\ncrrcFace=position.xy;');
+          shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
+            varying vec2 crrcFace;
+            float faceHash(vec2 p){vec3 v=fract(p.xyx*vec3(.1031,.103,.0973));v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
+            float faceNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(faceHash(i),faceHash(i+vec2(1.,0.)),f.x),mix(faceHash(i+vec2(0.,1.)),faceHash(i+1.),f.x),f.y);}
+          `).replace('#include <color_fragment>',`#include <color_fragment>
+            vec2 a=crrcFace;
+            float washed=faceNoise(a*vec2(3.9,4.6));
+            float runoff=pow(faceNoise(a*vec2(29.3,2.34)),4.);
+            float grime=(.36+.64*washed)*(1.-smoothstep(1.29,1.94,a.y));
+            float nearGlass=(1.-smoothstep(.05,.26,abs(a.y-2.02)))*runoff;
+            float haze=.46*runoff+.28*nearGlass+.26*grime;
+            diffuseColor.rgb=diffuseColor.rgb*(.91+washed*.17)+vec3(.025,.021,.019)*haze;
+          `);
+        };
+      }
+      m.crrcDoor=standard('CRRC gray-black cab egress door',p.id==='orange'?0x252a2e:0x343439,.451,.24,
+        {emissive:0x2b2b31,emissiveIntensity:.105,envMapIntensity:1.01,bumpMap:m.paint.bumpMap,bumpScale:.0014});
       // Passivated metal must remain legible in reflected sky light. The
       // broad diffuse lobe represents stained, lightly abraded zinc, not
       // glowing illumination; small darker pieces keep the load paths visible.
@@ -135,15 +167,6 @@ export function faceBolt(b,m,Z,sgn,x,y,size=.011,relief=.056) {
   b.rod(m.exteriorGrey,[x,y,zz],[x,y,zz+sgn*.009],size,6);
 }
 
-export function markerModule(b,m,Z,sgn,x,y,lit){
-  const h=.104,w=.151,z=Z(x,y);
-  const proj=(a,c)=>[x+a,y+c,Z(x+a,y+c)+sgn*.061];
-  b.round(m.exteriorDark,x,y,z+sgn*.043,w+.015,h+.026,.031,.018);
-  for(let j=-1;j<=1;j++)b.shape(lit?m.taillight:m.exteriorRedLens,
-    rrect(j*.036-.010,-.040,j*.036+.010,.040,.008,2),[],proj);
-  for(const s of [-1,1])faceBolt(b,m,Z,sgn,x+s*.066,y,.007,.064);
-}
-
 export function bufferShroud(b,m,p,Z,sgn,split=false) {
   const wx=p.width*.5,y=p.sill+.115;
   const profile=split?[[.12,.80]]:[[0,.89]];
@@ -173,7 +196,7 @@ export function crrcSafetyFork(b,m,p,Z,g,s,low=false){
   const z=Z(s*h*.65,nose)+g*.151;
   const steel=m.crrcZinc,dirty=m.exteriorGrey;
   const a=s*h*.527,y0=t-.157,y1=p.windowBottom+.217;
-  const bottom=t+.291,top=t+.484;
+  const bottom=t+(p.id==='orange'?.350:.291),top=t+(p.id==='orange'?.485:.484);
   const F=(x,y,d=0)=>[x,y,z+g*(d-.032*(Math.abs(x)/h-.65)+.016*(y-nose))];
   const rect=(x,y,w,h,r=.012)=>rrect(x-w*.5,y-h*.5,x+w*.5,y+h*.5,r,low?2:3);
   // The edge stake is a broader stamped strap above and below the welded fork.
@@ -183,9 +206,14 @@ export function crrcSafetyFork(b,m,p,Z,g,s,low=false){
   ];
   plateXY(b,steel,dirty,upright,F,.039);
   const left=Math.min(a,x),right=Math.max(a,x);
-  for(const [y,h0] of [[top,.110],[bottom,.088]]){
+  for(const [y,h0] of [[top,p.id==='orange'?.096:.110],[bottom,.088]]){
     const fork=rect((left+right)*.5,y,right-left+.048,h0,.010);
     plateXY(b,steel,dirty,fork,(a,c,d)=>F(a,c,d-.008),.035);
+    // Orange's open, welded triangles leave the high lower marker banks clear.
+    if(p.id==='orange'&&y===top){
+      const peak=x-s*.051,foot=s*h*.765;
+      b.rod(steel,F(foot,y+.042,-.007),F(peak,y+.294,-.008),.013,5);
+    }
     if(!low){
       for(const k of [a+(x-a)*.08,x-s*.102]) {
         b.rod(dirty,F(k,y,.005),F(k,y,.019),.014,7);

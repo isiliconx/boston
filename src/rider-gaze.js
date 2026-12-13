@@ -53,13 +53,18 @@ export function fitRiderGaze(scene,id){
    // The second pair of face targets introduces restrained differences
    // in the jaw, chin and lip corners between instances of the same mesh.
    // No changes to eye spacing, neck alignment or eyewear attachment.
-   if(face&&point.y<15&&point.y>-82&&point.z>5){
+   if(face&&point.y<36&&point.y>-82&&point.z>5){
     const left=point.x<0?-1:1,side=Math.abs(point.x),height=point.y;
     const h=height-lipLine[id];
     const chin=smooth(7,44,point.z)*smooth(-82,-56,height)*(1-smooth(-22,15,height));
     const cheek=chin*smooth(8,48,side)*(1-smooth(58,76,side));
     const tip=chin*(1-smooth(7,36,side))*(1-smooth(-49,-31,height));
-    store(face,i,4.8*left*cheek,-2.36*tip,1.78*tip-.84*cheek);
+    // The short nasal band narrows into the bridge. It never pushes the
+    // moving eye/rim positions, nor the fixed edge of the inner nostril.
+    const nose=(1-smooth(5,17,side))*smooth(-21,-6,height)*(1-smooth(11,34,height))*
+       smooth(cz+3,cz+24,point.z);
+    const bridge=nose*smooth(-4,18,height);
+    store(face,i,left*(4.8*cheek+1.19*nose),-2.36*tip+.71*bridge,1.78*tip-.84*cheek+3.1*nose);
     const lips=(1-smooth(7,20,Math.abs(h)))*(1-smooth(21,34,side))*smooth(65,86,point.z);
     const corner=smooth(6,20,side)*lips*(left>0?1:.89);
     store(mouth,i,left*.38*corner,1.42*corner-.84*Math.tanh(h)*lips,.34*lips);

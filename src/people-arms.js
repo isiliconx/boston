@@ -20,6 +20,7 @@ export function attachCabinArms(rig,visual){
  const root=V(),dir=V(),right=V(),base=V(),target=V(),north=V(),aim=V(),a0=V(),pole=V(),r=V(),out=V(),
   elbow=V(),spare=V(),handAim=V(),handBase=V(),qWorld=Q(),qLocal=Q(),qTurn=Q(),qTwist=Q();
  const x=V(1,0,0),y=V(0,1,0),z=V(0,0,1);
+ let pocketLevel=0;
  function orient(b,o){
   const u=aim.copy(o).sub(b.getWorldPosition(a0)).normalize();
   b.getWorldQuaternion(qWorld);
@@ -48,10 +49,12 @@ export function attachCabinArms(rig,visual){
    b.quaternion.multiply(qTwist.setFromAxisAngle(x,(j===4?-l.side:l.side)*strength*level));
   }
  }
- return function pose({grip,lap=false,seated=false,phase=0,reduced=false,relaxed=false,walking=false}={}){
-  if(!limbs.length||!grip&&!lap&&!relaxed)return null;
+ return function pose({grip,lap=false,seated=false,phase=0,reduced=false,relaxed=false,walking=false,activity=null,stance,dt=0}={}){
+  if(!limbs.length||!grip&&!lap&&!relaxed&&!activity)return null;
   visual.getWorldPosition(root);visual.getWorldQuaternion(qWorld);
   dir.copy(z).applyQuaternion(qWorld);right.copy(x).applyQuaternion(qWorld);
+  const settlePocket=relaxed&&!walking&&!seated&&!grip&&!activity&&stance?.pocket?1:0;
+  pocketLevel=reduced?settlePocket:T.MathUtils.damp(pocketLevel,settlePocket,6.5,dt);
   let contact=null;
   if(grip?.isVector3){
    pole.copy(grip);
@@ -74,8 +77,43 @@ export function attachCabinArms(rig,visual){
     contact={id:l.i,world:l.hand.getWorldPosition(V()),target:C.wrist.clone()};
    }
   }
-  if(lap&&seated){
+  if(!grip&&activity&&limbs.length===2){
+   const hand=stance?.hand??1;
+   const coffee=activity==='coffee';
+   const drift=reduced?0:Math.sin(phase*.622)*.011;
+   const h=coffee?(seated?.735:1.025):.679;
+   const x=coffee?hand*(seated?.191:.195):0;
+   const anchor=root.clone().addScaledVector(right,x).addScaledVector(dir,coffee?(seated?.133:.184):.218)
+    .addScaledVector(UP,h+drift);
+   const positions=[];
    for(const l of limbs){
+    if(coffee&&l.side!==hand)continue;
+    handBase.copy(anchor).addScaledVector(right,l.side*(coffee?.061:.102))
+     .addScaledVector(dir,coffee?-.013:-.031).addScaledVector(UP,coffee?-.027:-.039);
+    r.copy(right).multiplyScalar(l.side*.35).addScaledVector(dir,-.28).addScaledVector(UP,-.85);
+    solve(l,handBase,r);
+    handAim.copy(anchor).addScaledVector(dir,coffee?.037:.024).addScaledVector(UP,coffee?-.019:-.019)
+     .addScaledVector(right,l.side*(coffee?.019:.061));
+    orient(l.hand,handAim);curl(l,coffee?.76:.35);
+    const middle=l.fingers[1]?.[coffee?0:1];
+    const thumb=l.fingers[4]?.[1];
+    if(middle&&thumb){
+     const tip=middle.getWorldPosition(V());
+     if(coffee){
+      tip.lerp(thumb.getWorldPosition(V()),.49)
+       .addScaledVector(right,-l.side*.019).addScaledVector(dir,.003).addScaledVector(UP,.023);
+     }
+     positions.push(tip);
+    }
+   }
+   if(coffee&&positions[0])anchor.copy(positions[0]);
+   if(!coffee&&positions.length===2)anchor.copy(positions[0]).lerp(positions[1],.5)
+    .addScaledVector(dir,.023).addScaledVector(UP,.024);
+   contact={prop:{kind:activity,anchor,right:right.clone(),forward:dir.clone()}};
+  }
+  if(lap&&seated&&activity!=='book'){
+   for(const l of limbs){
+    if(activity==='coffee'&&l.side===(stance?.hand??1))continue;
     const f=reduced?0:Math.sin(phase*.69+l.i*1.8)*.013;
     handBase.copy(root).addScaledVector(right,l.side*(.132+l.i*.012))
      .addScaledVector(dir,l.i===0?-.117:-.194).addScaledVector(UP,.598+f+(l.i===1?.018:0));
@@ -85,22 +123,25 @@ export function attachCabinArms(rig,visual){
     orient(l.hand,handAim);curl(l,.23);
    }
   }
-  if(relaxed&&!contact&&!seated){
+  if(relaxed&&!contact?.world&&!seated){
    const delta=walking&&feet.every(Boolean)?
     feet[0].getWorldPosition(footL).sub(feet[1].getWorldPosition(footR)).dot(dir):0;
    for(const l of limbs){
+    if(activity==='coffee'&&l.side===(stance?.hand??1))continue;
     const draw=reduced?0:.012*Math.sin(phase*.86+l.i*1.94);
     l.shoulder.getWorldPosition(handBase);
     // Preserve the swing on its natural fore-aft axis. An almost lateral
     // elbow axis on the donor locomotion clips makes knit and suit sleeves
     // flare out unnaturally even when the passenger is only waiting.
-    handBase.addScaledVector(right,l.side*(.039+draw*.27))
-     .addScaledVector(UP,-(l.A+l.B)*.965)
-     .addScaledVector(dir,.014+draw-clamp(delta*l.side*.23,-.087,.087));
-    r.copy(right).multiplyScalar(l.side*.10).addScaledVector(dir,-.92).addScaledVector(UP,-.21);
+    const pocket=l.side===stance?.hand?pocketLevel:0;
+    handBase.addScaledVector(right,l.side*(.039+draw*.27-.058*pocket))
+     .addScaledVector(UP,-(l.A+l.B)*.965+.087*pocket)
+     .addScaledVector(dir,.014+draw+.106*pocket-clamp(delta*l.side*.23,-.087,.087));
+    r.copy(right).multiplyScalar(l.side*(.10+.36*pocket)).addScaledVector(dir,-.92).addScaledVector(UP,-.21-.26*pocket);
     solve(l,handBase,r);
-    handAim.copy(l.hand.getWorldPosition(footL)).addScaledVector(UP,-.080).addScaledVector(dir,.013);
-    orient(l.hand,handAim);curl(l,.12);
+    handAim.copy(l.hand.getWorldPosition(footL)).addScaledVector(UP,-.080).addScaledVector(dir,.013-.019*pocket)
+     .addScaledVector(right,-l.side*.022*pocket);
+    orient(l.hand,handAim);curl(l,.12+.28*pocket);
    }
   }
   return contact;
