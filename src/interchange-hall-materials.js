@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {pavementMaps} from './hall-pavement.js';
 
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
 const smooth=(n)=>{n=clamp(n);return n*n*(3-2*n);};
@@ -17,7 +18,7 @@ const PALETTES={
 
 // UVs are expressed in metres, so a repeated pattern retains its real scale
 // across flight wedges, flat landings, parapets and broad platform floors.
-export function createHallMaterials(quality,{surface=false}={}){
+export function createHallMaterials(quality,{surface=false,visit=false,pavement=null}={}){
   const textures=new Set(),materials=new Set();
   const px=quality==='high'?512:quality==='low'?224:384;
   const field=new Float32Array(px*px*5);
@@ -49,8 +50,8 @@ export function createHallMaterials(quality,{surface=false}={}){
         const joint=smooth((edge-(mode==='tile'?.013:.011))/(mode==='tile'?.020:.022));
         const ramp=smooth((edge-.02)/.115),variation=hash(row,c,23)-.5;
         const drag=Math.max(0,-coarse)*.11+(1-ramp)*.14;
-        const tileGain=1+variation*(mode==='tile'?.24:.19)+grain-drag;
-        const grout=mode==='tile'?[91,73,64]:[70,67,60];
+        const tileGain=1+(variation*(mode==='tile'?.24:.19)+grain-drag)*(visit&&key!=='clay'?(mode==='tile'?.4:.67):1);
+        const grout=visit&&key==='pearl'?[145,142,134]:mode==='tile'?[91,73,64]:[70,67,60];
         r=grout[0]*(1-joint)+r*tileGain*joint;
         g=grout[1]*(1-joint)+g*tileGain*joint;
         b=grout[2]*(1-joint)+b*tileGain*joint;
@@ -112,6 +113,7 @@ export function createHallMaterials(quality,{surface=false}={}){
     signalRed:basic({color:new T.Color(3.9,.16,.10),toneMapped:true}),
     littleLED:basic({color:new T.Color(.22,.64,.34),toneMapped:true})
   };
+  if(pavement)mat.paidFloor=pavementMaps(pavement,{px,field,hash,smooth,set,standard,side:T.DoubleSide});
   if(surface)mat.brick=paint('clay',{mode:'paver',countX:12,countY:27,periodX:2.62,periodY:1.99,roughness:.85,bumpScale:.027});
   const mask=new Uint8Array(2*64*4);
   for(let y=0;y<64;y++)for(let x=0;x<2;x++){

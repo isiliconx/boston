@@ -2,6 +2,8 @@ import {loadAsset,readSlice} from './packs.js';
 import {foley, voices} from './audio-assets.js';
 import {listenerSpace,createStepPlan,acousticAperture} from './audio-spatial.js';
 import {wiperEnvelope} from './audio-wipers.js';
+import {createPorterSound} from './porter-sound.js';
+import {authoredPA,jointBeat,phraseGap,speakerCharacter} from './audio-character.js';
 import {murmurField,createMurmurPlan} from './car-murmur.js';
 
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
@@ -59,7 +61,7 @@ export function railAcoustics({speed,acceleration,curve,tunnel,wet,door,route,vi
   const asynchronous=p.motor==='ac';
   const stages=asynchronous?1+Math.round(step(.3,7,v)*3):1;
   return {
-    p,v,w,t,open,ext,cab,street,bridge,load,launch,exterior1900,regen,brake,roll,squeal,nearTight,
+    p,v,w,t,open,ext,cab,street,bridge,load,launch,exterior1900,regen,brake,roll,squeal,nearTight,green,mattapan,curveSign:Math.sign(curve)||0,
     shaft,carrier:p.carrier*(asynchronous?[1,1,.79,1.15,.94][stages]:1)+(asynchronous?shaft*.39:0),
     pulse:p.motor==='dc'?28+v*2.5:38+v*3.9,
     driveGain:(.156*load+.131*regen+.010*running)*face*(.34+.66*step(0,2.1,v)),
@@ -170,15 +172,16 @@ export function paContinuation(previous,event,now){
 export function createAudio({context=null,destination=null}={}){
   let previousPA=null;
   let c=context, graph, initializing, disposed=false, targetVolume=.75, muted=false, eventId=0, speakers=new Set();
-  let lastState,lastTime,lastRoute='',lastTrain,doorMotion=0,locator=0,distance=0,lastTick=0,squelch=0,latch=false;
+  let lastState,lastTime,lastRoute='',lastTrain,doorMotion=0,locator=0,distance=0,jointScale=1,lastTick=0,squelch=0,latch=false;
   let activeRoll='',loopA,recordedKey='',recordedMotor,voiceDuckUntil=0,previousGear='',previousNotch=null,controlAt=-9,pressure=.82,compressorOn=false,compressorUntil=0,signalHold=null,selectedDoppler=1;
   const passers=new Map(), curveLoops=new Map(), beds=new Map(), bedRetryAt=new Map(), planStep=createStepPlan();
   const decoded=new Map(), effects=new Map(), rand=seedRandom();
-  const rainRand=seedRandom(30861);
+  const rainRand=seedRandom(30861), jointRand=seedRandom(98460), paRand=seedRandom(48371);
   const murmurPlan=createMurmurPlan(seedRandom(28713));
   let murmurBuffer=null,murmurPending=null,murmurRetryAt=0,murmurScene=null;
   const murmurs=new Set();
   let lastWiperPhase,lastWiperClock,lastWindshieldTrain,nextDrop=0;
+  let porterSound=null;
   const offline=typeof context?.startRendering==='function';
   const usable=()=>graph && (c.state==='running'||offline&&c.state==='suspended') && !disposed;
   function decode(key,base64,cache=decoded,cacheCount=9){
@@ -252,8 +255,13 @@ export function createAudio({context=null,destination=null}={}){
       return Boolean(bufferShot(buffer,bus,Math.max(t,c.currentTime+.007),{amp,pan,...opts}));
     });
   }
+  function doorPosition(st={}){
+    const pan=Number.isFinite(st.doorPan)?clamp(.82*st.doorPan,-.9,.9):clamp((st.side||0)*.36,-1,1);
+    const gain=Number.isFinite(st.doorDistance)?clamp(1.12/(1+.065*st.doorDistance),.54,1):1;
+    return {pan,gain};
+  }
   function arrivalChime(state,t){
-    const pan=clamp((lastState?.side || 0)*.36,-1,1),gain=state.ext?.67:state.cab?.59:1;
+    const {pan,gain:near}=doorPosition(lastState),gain=(state.ext?.67:state.cab?.59:1)*near;
     if (state.p.door==='crrc'){
       playField('crrc-open',t,.49*gain,pan).then(ok=>{
         if(!ok&&usable())electricDoor(c.currentTime+.01,588,.089*gain,pan,.21);
@@ -266,8 +274,8 @@ export function createAudio({context=null,destination=null}={}){
     hiss(t+.085,((state.p.door==='pneumatic'||state.p.door==='pcc')?.22:.10)*gain,.33,1300,pan);
     tone(graph.vehicle,t+.067,174,.041*gain,.29,{shape:'triangle',pan,fall:77});
   }
-  function closingChime(state,t,explicit=false){
-    const pan=clamp((lastState?.side || 0)*.36,-1,1),gain=state.ext?.65:state.cab?.64:1;
+  function closingChime(state,t){
+    const {pan,gain:near}=doorPosition(lastState),gain=(state.ext?.65:state.cab?.64:1)*near;
     switch(state.p.door){
       case 'legacy':
         sample('red-chime').then(b=>{
@@ -277,7 +285,7 @@ export function createAudio({context=null,destination=null}={}){
         });
         break;
       case 'crrc':
-        playField('crrc-close',t,.65*gain,pan,{rate:explicit?1.012:1.085}).then(ok=>{
+        playField('crrc-close',t,.65*gain,pan,{rate:1}).then(ok=>{
           if(!ok&&usable())for(let i=0;i<4;i++)electricDoor(c.currentTime+.01+i*.247,588,.11*gain,pan,.156);
         });
         break;
@@ -300,13 +308,18 @@ export function createAudio({context=null,destination=null}={}){
     }
   }
   function impact(t,s){
-    const amp=(.023+.064*step(1,21,s.v))*(s.bridge?1.46:1)*(s.ext?.83:s.cab?.71:1), detune=rand()*9;
+    const beat=jointBeat(s,jointRand()),detune=jointRand()*15-6;
+    const amp=(.017+.061*step(1,21,s.v))*(s.bridge?1.24:1)*(s.ext?.83:s.cab?.74:1)*beat.shade;
     for(let i=0;i<2;i++){
-      const pan=i===0?-.21:.18, u=t+i*clamp(2.05/Math.max(1,s.v),.058,.27);
-      tone(graph.vehicle,u,120+detune,amp,.265,{shape:'triangle',fall:63,pan});
-      tone(graph.vehicle,u+.001,347+detune,amp*.26,.093,{fall:80,pan});
-      hiss(u+.001,amp*.31,.095,1470,pan);
+      const pan=clamp(s.curveSign*.08+(i===0?-.14:.12),-.4,.4);
+      const u=t+i*beat.delay,a=amp*(i? .86+jointRand()*.20:1);
+      // The axle touches first, then the carbody rings. Fixed structural
+      // modes replace the same downward-pitched knock used on every track.
+      tone(graph.vehicle,u,beat.ring+detune,a,.208,{shape:'sine',attack:.004,pan});
+      tone(graph.vehicle,u+.006,beat.ring*2.68+detune,a*.28,.084,{attack:.004,pan});
+      hiss(u+.002,a*.37,.104,1170+beat.ring*3.7,pan);
     }
+    return beat.nextScale;
   }
   function cabClick(t,kind='switch',value){
     const heavy=kind==='notch'||kind==='reverser';
@@ -464,7 +477,7 @@ export function createAudio({context=null,destination=null}={}){
         loopA={s:v,g,ref:key};
       });
     }
-    if(s.squeal>.035){
+    if(s.green&&s.squeal>.035){
       const key=s.nearTight?'boylston-screech':'green-screech';
       if(!curveLoops.has(key)){
         curveLoops.set(key,null);
@@ -479,7 +492,7 @@ export function createAudio({context=null,destination=null}={}){
     const {exterior1900}=s;
     // Real Red wheel bed + a related CRRC family underframe recording.
     // The secondary sample is filtered running texture, not a claim of an exact 1900 recording.
-    const layer=exterior1900?'red1900-underframe':s.p===profiles.blue?'blue-traction':s.p===profiles.pcc?'pcc-traction':
+    const layer=exterior1900?'red1900-underframe':s.p===profiles.type9?'type9-running':s.p===profiles.legacyRed&&s.ext?'red18-running':s.p===profiles.blue?'blue-traction':s.p===profiles.pcc?'pcc-traction':
       s.p===profiles.type7||s.p===profiles.type8?'green-traction':
       /^red/.test(String(lastState?.route||'').toLowerCase())&&!s.ext?'red-cabin-roll':'';
     if(recordedKey!==layer){
@@ -499,7 +512,9 @@ export function createAudio({context=null,destination=null}={}){
     }
     if(recordedMotor){
       const inRed=layer==='red-cabin-roll';
+      const newRunning=layer==='red18-running'||layer==='type9-running';
       const applied=exterior1900?s.launch*(.40+s.roll*.17):
+        newRunning?(s.load*.22+s.regen*.115+s.roll*.165)*(s.ext?1:.77):
         inRed?(.076+s.roll*.37)*(!s.ext?(s.cab?.83:1):0):s.load*.24+s.regen*.09+s.roll*.095;
       param(recordedMotor.g.gain,applied,t,.15);
       param(recordedMotor.v.playbackRate,clamp((exterior1900?.79+s.v*.034:inRed?.67+s.v*.026:.66+s.v*.037)*selectedDoppler,.53,1.54),t,.13);
@@ -511,8 +526,9 @@ export function createAudio({context=null,destination=null}={}){
     }
     for(const [key,loop] of curveLoops){
       if(!loop)continue;
-      const right=(key==='boylston-screech')===s.nearTight;
-      param(loop.g.gain,right?s.squeal*(s.ext?.70:s.cab?.45:.65):0,t,.145);
+      const right=s.green&&(key==='boylston-screech')===s.nearTight;
+      const bend=clamp(.74+.14*Math.sin(t*3.99)+.068*Math.sin(t*9.7+1.2),.51,.96);
+      param(loop.g.gain,right?s.squeal*bend*(s.ext?.83:s.cab?.53:.78):0,t,.12);
       param(loop.s.playbackRate,(.91+.17*step(3,16,s.v)+.014*Math.sin(t*5.22))*selectedDoppler,t,.28);
     }
   }
@@ -556,8 +572,10 @@ export function createAudio({context=null,destination=null}={}){
       const doppler=343/(343+radial);
       const range=1/(1+Math.pow(a.distance/8.7,1.73));
       const vol=(.018+.73*move)*range*(s.ext?1:.72)*(1+.18*s.t)*(1-step(51,62,a.distance));
-      param(v.g.gain,vol,t,.065);
-      param(v.filter.frequency,clamp(3400/(1+a.distance/9),410,4000),t,.13);
+      const screen=Number.isFinite(a.apertureGain)?clamp(a.apertureGain):1;
+      const cutoff=Number.isFinite(a.apertureCutoff)?clamp(a.apertureCutoff,280,7600):4000;
+      param(v.g.gain,vol*screen,t,.065);
+      param(v.filter.frequency,clamp(3400/(1+a.distance/9),Math.min(410,cutoff),cutoff),t,.13);
       param(v.o.frequency,(p.base+speed*p.rpm)*doppler,t,.10);
       if(v.panner.pan)param(v.panner.pan,clamp(a.pan,-1,1)*.91,t,.09);
       if(v.src)param(v.src.playbackRate,clamp((.48+.040*speed)*doppler,.40,1.68),t,.11);
@@ -636,13 +654,20 @@ export function createAudio({context=null,destination=null}={}){
     const footEq=filter(c,'lowpass',5600);footEq.connect(room);footEq.connect(cabinSend);
     const local=makeGain(c,room,.85);local.connect(cabinSend);
     const stationAir=makeGain(c,room),carStationAir=makeGain(c,bedEQ);
-    const paH=filter(c,'highpass',188),paL=filter(c,'lowpass',4700),paPresence=filter(c,'peaking',2150,1.26);
-    const paLow=filter(c,'lowshelf',385),paComp=c.createDynamicsCompressor();
-    paPresence.gain.value=2.0;paLow.gain.value=-2.7;
+    const paH=filter(c,'highpass',205),paL=filter(c,'lowpass',4200),paPresence=filter(c,'peaking',1940,1.38);
+    const paLow=filter(c,'lowshelf',385),paComp=c.createDynamicsCompressor(),paPan=stereoPan(c,room,.085);
+    const paReflection=makeGain(c,cabinSend,.15),paOutput=makeGain(c,paPan,.875),paColor=c.createWaveShaper();
+    const a=1.09,g=1/Math.tanh(a);
+    paColor.curve=Float32Array.from({length:512},(_,i)=>g*Math.tanh(a*(2*i/511-1)));
+    paColor.oversample='2x';
+    paPresence.gain.value=1.5;paLow.gain.value=-2.7;
     paComp.threshold.value=-21;paComp.ratio.value=2.2;paComp.knee.value=9;paComp.attack.value=.006;paComp.release.value=.115;
-    const pa=makeGain(c,paH,1);paH.connect(paL).connect(paLow).connect(paPresence).connect(paComp).connect(room);paComp.connect(cabinSend);
-    const stagePAH=filter(c,'highpass',246),stagePAL=filter(c,'lowpass',3950),stagePA=makeGain(c,stagePAH,.83);
-    stagePAH.connect(stagePAL).connect(room);
+    const pa=makeGain(c,paH,1);paH.connect(paL).connect(paLow).connect(paPresence).connect(paColor).connect(paComp).connect(paOutput);
+    paComp.connect(paReflection);
+    const stagePAH=filter(c,'highpass',240),stagePAL=filter(c,'lowpass',4100),stagePA=makeGain(c,stagePAH,.83);
+    const stagePresence=filter(c,'peaking',1635,1.46);
+    stagePresence.gain.value=1.95;
+    stagePAH.connect(stagePAL).connect(stagePresence).connect(room);
     const noise=makeNoise(c,c.sampleRate*3,rand,1,.27),motorOsc=[],noiseLanes=[];
     function osc(type,dest){
       const o=c.createOscillator(),g=makeGain(c,dest);o.type=type;
@@ -688,7 +713,7 @@ export function createAudio({context=null,destination=null}={}){
     const drops=c.createBufferSource(),glass=filter(c,'bandpass',2700,.63),rainLevel=makeGain(c,movement);
     drops.buffer=stereoNoise;drops.loop=true;drops.connect(glass).connect(rainLevel);drops.start(0,2.19);
     const windshield={movement,pan,sweep,rubber,grain,drops,motor,motorLevel,rainLevel};
-    return{master,room,tunnelSend,track,vehicle,vehiclePan,pa,paH,paL,stagePA,noise,motorOsc,noiseLanes,tractionFilter,compressor,
+    return{master,room,tunnelSend,track,vehicle,vehiclePan,pa,paH,paL,paPresence,paPan,paReflection,stagePA,noise,motorOsc,noiseLanes,tractionFilter,compressor,
       bedEQ,bedPan,cabinSend,stationAir,carStationAir,stationSource:nv,footEq,local,pump,pumpOsc,pumpNoise,carbodyEQ,cabinEquipment,cabinParts,carriageBed,cabinetGains,windshield,murmurGain,murmurH,murmurL,murmurRoom,murmurCabin};
   }
   async function resume(){
@@ -739,27 +764,28 @@ export function createAudio({context=null,destination=null}={}){
     const time=Number.isFinite(st.time)?st.time:real,dt=clamp(time-(lastTime??time),0,.15);lastTime=time;
     const switched=lastRoute!==st.route||lastTrain!==st.trainId||(!old&&st);
     if(switched){
-      lastRoute=st.route;lastTrain=st.trainId;doorMotion=0;locator=t+.75;distance=0;latch=false;squelch=0;
+      lastRoute=st.route;lastTrain=st.trainId;doorMotion=0;locator=t+.62;distance=0;jointScale=1;squelch=0;latch=false;
       pressure=.805;compressorOn=false;compressorUntil=0;previousGear=st.gear;previousNotch=null;cancelVoice();stopHorn(t);
     }else if(old){
       const delta=s.open-clamp(old.door);
       const cmd=st.doorCommand;
       if(cmd==='open'&&old.doorCommand!=='open'||delta>.005&&doorMotion!==1){
-        doorMotion=1;if(!muted)arrivalChime(s,t);locator=t+.78;latch=false;pressure-=s.p.hiss*.063;
+        doorMotion=1;if(!muted)arrivalChime(s,t);locator=t+.73;latch=false;pressure-=s.p.hiss*.063;
       }else if(cmd==='close'&&old.doorCommand!=='close'||delta<-.005&&doorMotion!==-1){
-        doorMotion=-1;if(!muted)closingChime(s,t,cmd==='close');locator=t+3.2;latch=false;pressure-=s.p.hiss*.051;
+        doorMotion=-1;if(!muted)closingChime(s,t);locator=t+3.2;latch=false;pressure-=s.p.hiss*.051;
       }
       if(!muted&&s.open<.018&&doorMotion===-1&&!latch&&clamp(old.door)>.018){
         latch=true;
-        const pan=clamp((st.side ?? 0)*.33,-1,1);
+        const {pan}=doorPosition(st);
         if(st.route==='Red'&&s.p.door!=='crrc')playField('red-door-mech',t-.058,.49,pan);
         else if(st.route==='Blue')playField('blue-door-mech',t,.38,pan,{rate:1.09,release:.15});
         else tone(graph.vehicle,t,145,.092,.22,{shape:'triangle',fall:77,pan});
         hiss(t+.016,s.p.hiss*.069,.16,1360,pan);
       }
       if(!muted&&s.open>.20&&s.p.door==='crrc'&&doorMotion!==-1&&t>=locator){
-        locator=t+.518+rand()*.045;
-        const pan=clamp((st.side??0)*.33,-1,1), gain=s.ext?.30:s.cab?.18:.31;
+        locator+=.53;
+        if(locator<t+.32)locator=t+.53;
+        const at=doorPosition(st),pan=at.pan,gain=(s.ext?.30:s.cab?.18:.31)*at.gain;
         playField('crrc-locator',t,gain,pan,{release:.030}).then(ok=>{
           if(!ok&&usable())electricDoor(c.currentTime+.01,588,gain*.23,pan,.183)
         });
@@ -787,9 +813,15 @@ export function createAudio({context=null,destination=null}={}){
       param(graph.vehicle.gain,space.trackGain*duck,real,.13);
       if(graph.vehiclePan.pan)param(graph.vehiclePan.pan,space.trackPan,real,.13);
       param(graph.local.gain,space.cab?.94:space.passenger?.40:.22,real,.15);
-      param(graph.pa.gain,s.ext?(.23+.48*s.open)*Math.sqrt(space.trackGain):s.cab?.77:1.23,real,.16);
-      param(graph.paH.frequency,st.route==='Mattapan'?143:space.cab?223:s.ext?235:193,real,.1);
-      param(graph.paL.frequency,st.route==='Mattapan'?5200:space.cab?3600:s.ext?3240:4790,real,.1);
+      const speaker=speakerCharacter(st,s.p);
+      const onboard=s.ext?(.23+.48*s.open)*Math.sqrt(space.trackGain):s.cab?.77:1.23;
+      param(graph.pa.gain,onboard*speaker.gain,real,.16);
+      param(graph.paH.frequency,speaker.highpass,real,.10);
+      param(graph.paL.frequency,speaker.lowpass,real,.10);
+      param(graph.paPresence.frequency,speaker.center,real,.10);
+      param(graph.paPresence.gain,speaker.ring,real,.12);
+      param(graph.paReflection.gain,speaker.reflection,real,.12);
+      if(graph.paPan.pan)param(graph.paPan.pan,space.mounted?speaker.pan:space.trackPan*.74,real,.11);
       param(graph.stagePA.gain,(space.platform?1:space.passenger?.29:.24),real,.15);
       param(graph.tractionFilter.frequency,s.cab?1060:s.ext?3670:1930,real,.16);
       const w=Math.sin(real*.94)*1.45;
@@ -815,6 +847,9 @@ export function createAudio({context=null,destination=null}={}){
       updatePassing(s,t,st.nearby);
       updateRoomBed(space,aperture,real);
       updateMurmur(st,real);
+      const shaft=st.passage&&st.porter?.family==='porter'?st.porter:null;
+      if(shaft&&!muted&&!porterSound)porterSound=createPorterSound(c,graph.room);
+      porterSound?.update(shaft,{muted,duck:voiceDuckUntil>real});
     }
     if(!muted){
       const stepInfo=planStep(st,dt);
@@ -837,7 +872,10 @@ export function createAudio({context=null,destination=null}={}){
     param(graph.pump.gain,compressorOn&&!muted?(space.cab?.14:space.passenger?.085:.071):0,real,.27);
     param(graph.pumpOsc.frequency,57.2+2.85*step(.50,.97,pressure),real,.22);
     distance+=dt*s.v;
-    if(distance>s.impactSpacing&&s.v>2.3&&!muted){distance-=s.impactSpacing;impact(t,s)}
+    if(distance>s.impactSpacing*jointScale){
+      distance%=s.impactSpacing*jointScale;
+      if(s.v>2.3&&!muted)jointScale=impact(t,s);
+    }
     if((s.brake>.34&&s.v<5.1&&squelch===0)){
       squelch=1;
       if(/^Green-/i.test(st.route || '')&&!muted) sample('green-brake').then(b=>{
@@ -858,15 +896,11 @@ export function createAudio({context=null,destination=null}={}){
     const after=paContinuation(previousPA,event,c.currentTime);
     if(after)eventId++;else cancelVoice();
     const sequence=eventId;
-    const talkKeys=keys.slice();
-    if(talkKeys.length>1&&/^next:|^approach:/.test(talkKeys[0])&&/^(left|right|both)$/.test(talkKeys[1])){
-      const compound=talkKeys[0]+':'+talkKeys[1];
-      if(bank.cues[compound])talkKeys.splice(0,2,compound);
-    }
-    const parts=talkKeys.map(key=>bank.cues[key]).filter(Boolean);
-    const clips=await Promise.all(parts.map(async ([chunk,offset,dur])=>{
+    const talkKeys=authoredPA(keys,bank.cues);
+    const parts=talkKeys.map(key=>({key,clip:bank.cues[key]})).filter(x=>x.clip);
+    const clips=await Promise.all(parts.map(async ({key,clip:[chunk,offset,dur]})=>{
       const buf=await decode(`pa:${voice}:${chunk}`,bank.chunks[chunk]);
-      return{buf,offset,dur};
+      return{buf,offset,dur,key};
     }));
     if(sequence!==eventId||!usable()||muted)return false;
     const platformVoice=voice==='platform';
@@ -874,14 +908,24 @@ export function createAudio({context=null,destination=null}={}){
     if(!platformVoice&&parts.length&&event.route==='Orange'&&event.kind!=='close'){
       playField('orange-pa-tone',t,.39,.04,{bus:graph.pa});t+=.47;
     }
-    for(const {buf,offset,dur} of clips){
+    const profile=getProfile(event.route,lastState?.variant);
+    const paStyle=speakerCharacter(lastState,profile);
+    const manual=!platformVoice&&(paStyle.installed==='narrow'||paStyle.installed==='street');
+    if(manual&&clips.length){
+      const lead=.095+paRand()*.045;
+      hiss(t,.015,.104,1435,0,graph.pa);
+      t+=lead;
+    }
+    for(let i=0;i<clips.length;i++){
+      const {buf,offset,dur,key}=clips[i];
       if(!buf)continue;
       const rate=event.route==='Mattapan'?1.02:1;
       const hit=bufferShot(buf,platformVoice?graph.stagePA:graph.pa,t,{offset:Math.max(0,offset-.006),length:(dur+.011)/rate,rate,
-        amp:voice==='pcc'?.84:platformVoice?.98:1.20,attack:.007,release:.020,pan:platformVoice?.16:.104});
+        amp:voice==='pcc'?.86:platformVoice?.96:1.02,attack:.007,release:.020,pan:platformVoice?.16:0});
       if(hit){speakers.add(hit);count++}
-      t+=(dur+.011)/rate + .129;
+      t+=(dur+.011)/rate + phraseGap(key,i,clips.length);
     }
+    if(manual&&count)hiss(t+.016,.011,.096,1560,0,graph.pa);
     if(count){
       voiceDuckUntil=t+.13;
       previousPA={kind:event.kind,route:event.route,headsign:event.headsign,until:t+.055};
@@ -891,6 +935,7 @@ export function createAudio({context=null,destination=null}={}){
   function dispose(){
     if(disposed)return;
     disposed=true;cancelVoice();decoded.clear();effects.clear();
+    porterSound?.dispose();porterSound=null;
     for(const source of murmurs){try{source.stop()}catch{}}
     murmurs.clear();murmurBuffer=null;
     if(c&&c.state!=='closed')stopHorn(c.currentTime);

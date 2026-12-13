@@ -2,6 +2,9 @@ import {fetchFleet,fetchServiceAlerts,scheduledFleet,LIVE_MAX_AGE_SECONDS,LIVE_R
 import {clamp,smooth} from './geometry.js';
 
 const DEMO_DAY=Date.parse('2026-12-10T05:00:00Z')/1000;
+// The saved service day is Boston local midnight in EST. Scenic rides can
+// sample that day's demand without moving the dispatch timetable clock.
+export const scenicServiceTime=hour=>DEMO_DAY+Math.round((Number.isFinite(hour)?hour:16)*3600);
 const initTime=16*3600+27*60+54;
 const wall=()=>Date.now()/1000;
 // Extrapolation uses the *reported* timestamp, not the time of the HTTP response.

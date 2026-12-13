@@ -71,3 +71,66 @@ test('a near-coincident terminal track is not treated as an invented parallel ra
   const run={path:p,frame};
   assert.equal(opposingProjection(run,q,alignment,{d:q.stops[0].d},d,frame.point(d,3,2)),null);
 });
+
+// This is a rendered pose test with the real schedule and frame projection,
+// not merely a test of the route interpolation helper.
+test('a close scheduled train crosses Park, berths, slides both leaves, then accelerates on the same clock',async()=>{
+ const {default:table}=await import('../data/transit-schedule.json',{with:{type:'json'}});
+ const {scheduledFleet}=await import('../src/transit.js');
+ const {scenicServiceTime}=await import('../src/traffic.js');
+ const base=scenicServiceTime(16)+26*60;
+ const a=path('Red-3-0'),frame=createMetricFrame(a,null,alignment),d=frame.fromNative(station(a,'Park Street').d);
+ const h=harness(d,frame,a,alignment),eye=frame.point(d,1.34,1.63);
+ const sample=t=>scheduledFleet(net,table,t).vehicles.filter(v=>v.pathId==='Red-3-1'&&
+  Math.abs(v.d-station(path(v.pathId),'Park Street').d)<170);
+ let fleet,doorMoves=0,latest,openAtD;
+ for(let i=0;i<=24*37;i++){
+  const time=base+31+i/24;
+  if(i%24===0)fleet=sample(time);
+  assert.equal(fleet.length,1);
+  h.traffic.update(fleet,eye,0,'platform',camera,{eyeD:d,time:i/24,scheduleNow:time,source:'schedule',speed:0});
+  assert.equal(h.calls.length,i+1);
+  const current=h.calls.at(-1);
+  const {door,speed,side}=current.state;
+  assert.equal(side==null,false);
+  assert.ok(door>=0&&door<=1);
+  if(door>0){
+   assert.equal(speed,0);assert.equal(side,0);
+   openAtD??=current.d;
+   assert.ok(Math.abs(current.d-openAtD)<1e-6,'no drift while the doors are open');
+   if(door<1)doorMoves++;
+  }
+  if(latest){
+   assert.ok(current.d<=latest.d+.0001,'never reverses');
+   assert.ok(Math.abs((latest.d-current.d)*24-speed)<.23,'does not jump on the 1.15 second spatial update: '+i+' '+(latest.d-current.d)*24+' vs '+speed);
+   assert.ok(Math.abs(door-latest.state.door)<.031);
+  }
+  latest=current;
+ }
+ assert.ok(doorMoves>60);
+ assert.ok(latest.state.speed>1);
+ assert.equal(h.built.length,1);assert.equal(h.disposed.length,0);
+});
+
+test('late reports never drag a half-open consist down the platform or switch the closing side',()=>{
+ const h=harness();
+ const incoming=fixture({status:'IN_TRANSIT_TO',speed:1.6,d:transverseBerth-.25});
+ h.update([incoming]);
+ assert.equal(h.calls.at(-1).state.door,0);
+ for(let i=1;i<18;i++)h.update([fixture()],{time:i/10,wallNow:wall+i/10});
+ const opened=h.calls.at(-1);
+ assert.equal(opened.state.door,1);
+ const departure=fixture({status:'IN_TRANSIT_TO',speed:4.5,d:transverseBerth+1});
+ departure.stopId=opposite.stops.find(s=>s.side!==opened.state.side).id;
+ for(let i=18;i<44;i++){
+  h.update([departure],{time:i/10,wallNow:wall+i/10});
+  const last=h.calls.at(-1);
+  if(last.state.door>0){
+   assert.equal(last.state.side,opened.state.side);
+   assert.equal(last.d,opened.d);assert.equal(last.state.speed,0);
+  }
+ }
+ assert.equal(h.calls.at(-1).state.door,0);
+ assert.ok(h.calls.at(-1).state.speed>0&&h.calls.at(-1).state.speed<=1.2);
+ assert.ok(h.calls.at(-1).d<opened.d);
+});

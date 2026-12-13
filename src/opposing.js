@@ -2,7 +2,7 @@ import {Vector3} from 'three';
 import {createConsist,animateTrain} from './consists.js';
 import {railTrace,clamp} from './geometry.js';
 import {lineOf} from './service.js';
-import {LIVE_MAX_AGE_SECONDS} from './transit.js';
+import {LIVE_MAX_AGE_SECONDS,scheduledPose} from './transit.js';
 
 const trainLength=route=>({Red:130,Orange:120,Blue:90,Mattapan:15}[route]??47);
 const actual=v=>!v.manual&&!v.isScheduled;
@@ -13,7 +13,9 @@ export function opposingProjection(run,other,alignment,v,eyeD,eye){
   const frame=run.frame, pos=railTrace(other,alignment).at(v.d);
   if(Math.abs(pos.x-eye.x)+Math.abs(pos.z-eye.z)>920)return null;
   let closest=70,d=eyeD;
-  for(let probe=Math.max(-65,eyeD-410);probe<=Math.min(run.path.length+65,eyeD+600);probe+=7){
+  // Anchor the coarse search to the rails, not to the eye: moving the
+  // camera cannot shake the stopped train on the other platform.
+  for(let probe=Math.ceil(Math.max(-65,eyeD-410)/7)*7;probe<=Math.min(run.path.length+65,eyeD+600);probe+=7){
     const t=frame.point(probe),dist=Math.hypot(t.x-pos.x,t.z-pos.z);
     if(dist<closest){closest=dist;d=probe;}
   }
@@ -23,6 +25,14 @@ export function opposingProjection(run,other,alignment,v,eyeD,eye){
   const dx=pos.x-local.x,dz=pos.z-local.z;
   const side=dx*Math.cos(yaw)-dz*Math.sin(yaw);
   d+=-dx*Math.sin(yaw)-dz*Math.cos(yaw);
+  // Refine along the tangent so a 7 m probe change on a curve does not
+  // introduce a visible step.
+  for(let i=0;i<3;i++){
+    const c=frame.point(d),a=frame.yaw(d);
+    const delta=-(pos.x-c.x)*Math.sin(a)-(pos.z-c.z)*Math.cos(a);
+    if(Math.abs(delta)<.00002)break;
+    d+=clamp(delta,-3.5,3.5);
+  }
   // Do not put a reported train on a made-up parallel track at a single-track
   // terminus or loop. This check is useful only where both lanes are mapped.
   if(alignment?.profiles?.[other.id]&&alignment?.profiles?.[run.path.id]&&
@@ -44,7 +54,7 @@ export class Opposing{
   remove(id){const a=this.active.get(id);if(a){a.train.dispose();this.active.delete(id);}}
   update(fleet,eye,night,view,camera,{
     eyeD=this.run.d,time=this.run.clock,speed=this.run.speed,excludedIds=[],
-    source=this.run.live?'live':null,wallNow=Date.now()/1000
+    source=this.run.live?'live':null,scheduleNow,wallNow=Date.now()/1000
   }={}){
     const {run,scene,alignment}=this,p=run.path,frame=run.frame;
     if(this.frame!==frame||time<this.lastTime-1e-4){
@@ -60,6 +70,7 @@ export class Opposing{
     for(const [id,a] of this.active){
       const v=published.get(id);
       if(!v||v.pathId!==a.v.pathId||v.tripId&&a.v.tripId&&v.tripId!==a.v.tripId)this.remove(id);
+      else a.v=v; // Never let culling delay a door/stop observation.
     }
     if(time>=this.refreshAt||this.source!==source||Math.abs(eyeD-(this.eyeD??Infinity))>72){
       this.refreshAt=time+1.15;this.eyeD=eyeD;this.source=source;
@@ -91,14 +102,38 @@ export class Opposing{
     const nearby=[];
     this.right.set(1,0,0).applyQuaternion(camera.quaternion);
     for(const [id,item] of this.active){
-      let actualSpeed=clamp(item.v.speed??0,0,24);
-      if(item.v.status==='STOPPED_AT'||actual(item.v)&&wallNow-item.v.updated>14)actualSpeed=0;
-      item.d-=actualSpeed*dt;item.measured-=actualSpeed*dt;
-      item.d+=clamp(item.measured-item.d,-dt*4.4,dt*4.4);
-      const stop=item.other.stops.find(s=>s.id===item.v.stopId);
-      const door=Number(item.v.status==='STOPPED_AT'&&Boolean(stop)&&
-        (!actual(item.v)||wallNow-item.v.updated<=45));
-      this.animate(item.train,frame,-1,item.d,{speed:actualSpeed,door,side:stop?.side??1,time,night,view:'exterior'});
+      let actualSpeed;
+      if(item.v.isScheduled&&item.v.schedule&&Number.isFinite(scheduleNow)){
+        const pose=scheduledPose(item.other,item.v.schedule,scheduleNow);
+        const projection=opposingProjection(run,item.other,alignment,pose,eyeD,eye);
+        if(!projection){this.remove(id);continue}
+        item.d=projection.d;
+        actualSpeed=pose.speed;
+        item.door=pose.door;
+        item.side=pose.stop.side??1;
+      }else{
+        const report=item.v,age=actual(report)?wallNow-report.updated:0;
+        const stop=item.other.stops.find(s=>s.id===report.stopId);
+        const stopped=report.status==='STOPPED_AT',opening=stopped&&Boolean(stop)&&age<=45;
+        // A stop report is not a door sensor. Animate a plausible slide and
+        // retain the previous platform side until the last leaf seats.
+        if(opening||item.side==null)item.side=stop?.side??1;
+        const wasOpen=item.door>0;
+        item.door=item.door==null?Number(opening):clamp(item.door+dt*(opening?.70:-.56),0,1);
+        if(wasOpen&&!opening)item.releasing=true;
+        const estimated=stopped||age>14?0:clamp(report.speed??0,0,24);
+        item.measured-=estimated*dt;
+        const error=clamp(item.d-item.measured-estimated*dt,-dt*4.4,dt*4.4);
+        const requested=estimated+(dt>0?error/dt:0);
+        actualSpeed=0;
+        if(!stopped&&!wasOpen&&age<=14){
+          actualSpeed=item.releasing?clamp(requested,0,(item.speed||0)+dt*1.2):Math.max(0,requested);
+          if(actualSpeed>=requested)item.releasing=false;
+          item.d-=actualSpeed*dt;
+        }
+        item.speed=actualSpeed;
+      }
+      this.animate(item.train,frame,-1,item.d,{speed:actualSpeed,door:item.door,side:item.side,time,night,view:'exterior'});
       const v=frame.point(item.d,-frame.spacing(item.d),1.8).sub(eye);
       const distance=v.length(),pan=v.normalize().dot(this.right);
       nearby.push({id,route:item.v.route,variant:item.train.fleet,speed:actualSpeed,distance,pan,

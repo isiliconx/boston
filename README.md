@@ -1,12 +1,35 @@
 [![Headway · Boston rail simulator. A Red Line train crosses the Charles River on the Longfellow Bridge between Kendall/MIT and Charles/MGH.](media/cover.jpg)](https://isiliconx.github.io/boston/)
 
-**[Play Interchanges 6.1](https://isiliconx.github.io/boston/)** &nbsp; / &nbsp; [Download for offline play](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) &nbsp; / &nbsp; [Original trailer · 19 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4) &nbsp; / &nbsp; [Controls](GUIDE.md#controls) &nbsp; / &nbsp; [Print the atlas](media/atlas.pdf) &nbsp; / &nbsp; [Gallery](docs/gallery.md)
+**[Play Rush Hour 7.1](https://isiliconx.github.io/boston/)** &nbsp; / &nbsp; [Download for offline play](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) &nbsp; / &nbsp; [Original trailer · 19 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4) &nbsp; / &nbsp; [Controls](GUIDE.md#controls) &nbsp; / &nbsp; [Print the atlas](media/atlas.pdf) &nbsp; / &nbsp; [Gallery](docs/gallery.md)
 
 # Headway · Boston
 
+### Rush Hour 7.1 · in active development
+
+Search the map for **Park Street** and choose **Explore on foot**. Step onto the Red Line’s center island. You can go upstairs to the gates, catch the Green Line, or turn around for Alewife. Take too long and the train will leave without you.
+
+| [![Riding up at Porter between the tiled stairway and another passenger on the down escalator](media/porter-escalator.jpg)](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Porter-Square.mp4) | [![Approaching the fare gates on the paid side of Park Street](media/park-street-lobby.jpg)](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Park-Street-Arrival.mp4) |
+| :--- | :--- |
+| **[Porter · 18 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Porter-Square.mp4)** · Listen for the motor near the landing and the first footsteps on tile. | **[Park Street · 22 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Park-Street-Arrival.mp4)** · From the Red Line to the Boston Common gates. |
+
+Both clips use in-game frames and sound. They skip ahead between shots. In the simulator, the long escalator at Porter takes 90 seconds each way.
+
+| Where to go | What to try |
+| :--- | :--- |
+| **Porter** | Choose **Scenic rides → Ride Porter’s escalator**. Look up for a locomotive across the blue ceiling panels and down for a bronze glove. Ride back or walk the 117 stairs. [Inside Porter](docs/hall-horizon.md) · [Fare hall studies](docs/visit-halls.md#the-next-34-stations) |
+| **Park Street** | Press **T → Explore exits → Exit 1** from the Red center island. Walk the 26 steps toward Boston Common, listen for the train fading behind you and turn back at the gates. [348 walks in 80 stations](docs/visit-halls.md) |
+| **Kendall/MIT** | Compare a weekday evening peak train with a late train. Check the source beside the load bars. A live position need not mean a live crowd reading. [How demand changes the people on board](docs/crowding.md) |
+| **Riverside** | Watch a D train leave over Grove Street, then look back at the station lot. Out the window, wooded stretches in Newton now follow a [canopy map](docs/woodland.md). |
+| **Mission Park** | See a car wait outside a boarding path. Switch to trackside for the wheelsets following the curve. [Road traffic](docs/road-traffic.md) · [Wheel contact](docs/train-running.md) |
+| **Coolidge Corner** | Look for the clock tower and theater marquee as the C passes the shops. [Building study](docs/coolidge-corner.md) |
+
+The trains are still changing, too: a [smoother stop](docs/manual-physics.md), [sliding doors](docs/train-doors.md) that disappear behind their jambs, more detail in the [track bed](docs/rail-surfaces.md), and a different balance of [recorded train sounds and reconstructed speech](docs/audio.md) between your seat and the lobby. The simulation does not have official PA voices or an exact digital copy of every station.
+
+## Change at Park Street
+
 You have one stop to decide. At Park Street you can stay on Red, step across the center island for Alewife, or climb the stairs and try to catch a B to Boston College. The trains keep moving while you make up your mind.
 
-**[Watch the Park Street transfer · 11 s, sound on](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Park-Street-Transfer.mp4)** &nbsp; / &nbsp; [Station connections](docs/interchanges.md) · [Controls](GUIDE.md#controls) · [Run the source](#build-it-locally)
+**[Watch the Interchanges transfer · 11 s, sound on](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Park-Street-Transfer.mp4)** &nbsp; / &nbsp; [Station connections](docs/interchanges.md) · [Controls](GUIDE.md#controls) · [Run the source](#build-it-locally)
 
 The clip follows a rider from the Red Line to a Boston College train. It uses three in-game shots, with cuts during the walk and wait. The announcements are reconstructed.
 
@@ -58,7 +81,7 @@ Both views are rendered in the game. The cover, original trailer and [nine-frame
 | `1` Cab · `2` Passenger | `W` Power · `S` Brake | `V` Switch window |
 | `3` Exterior · `4` Trackside | `X` Coast · `Space` Emergency brake | `G` Walk · `Y` Sit or stand |
 | `R` Face train from platform | `Z` Look at controls · `B` Horn or bell | `E` Board or step off |
-| `I` Cross a supported island | `T` Traction or neutral | `T` Transfers on a platform |
+| `I` Cross a supported island | `T` Traction or neutral | `T` Transfers and exits on a platform |
 | Drag to look · Wheel or pinch to zoom | `D` Doors · `A` Change driver | `P` Pause · `M` Sound · `H` Hide HUD |
 
 ## Listen for Boylston
@@ -76,6 +99,8 @@ The chart shows the game audio from **11.50–15.50** in the original trailer. T
 [![The interactive Boston dispatch map in timetable mode, with a Red Line train selected at the Charles River and the Ride and Drive controls visible.](media/09-Boston-Map.jpg)](docs/gallery.md)
 
 **Live only** reads [MBTA vehicle reports](https://api-v3.mbta.com/docs/swagger/index.html). Select a marker and press the crosshair to follow that vehicle. The map smooths movement between reports and drops observations over two minutes old. At a platform, boarding closes when a stop report reaches 45 seconds old. If the feed goes quiet, **Signal lost** marks a stopped train’s last reported position until new evidence arrives or the two-minute display limit expires.
+
+The load panel separates **Live · MBTA**, **Partly live**, **Typical · MBTA** and **Modeled**. A missing carriage report is not an empty car. Current load inputs expire at 45 seconds. The simulation estimates boarding and alighting even with current sensor data. [Sources, coverage and limits](docs/crowding.md)
 
 **Automatic** switches to a clearly labeled weekday simulation when no recent reports match. **Timetable** lets you choose the time. Taking control of a live train puts you in a local simulation. It never changes the real train or sends commands to the T.
 
@@ -117,7 +142,7 @@ npm start
 <details>
 <summary><strong>Downloads and production notes</strong></summary>
 
-- [Public source tree](https://github.com/isiliconx/boston/archive/refs/heads/main.zip) · [Interchanges 6.1 source ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Source.zip) · [Ready-to-host ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Static.zip)
+- [Public source tree](https://github.com/isiliconx/boston/archive/refs/heads/main.zip) · [Rush Hour 7.1 source ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Source.zip) · [Ready-to-host ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Static.zip)
 - [Offline player ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) · [Full-resolution gallery](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Gallery.zip) · [Public SHA-256 checksums](https://github.com/isiliconx/boston/blob/main/release/SHA256SUMS.txt)
 - [Player and developer guide](GUIDE.md) · [Preview and artwork pipeline](docs/gallery.md#rebuild-the-media) · [Vehicle passengers](docs/people.md) · [Bridge traffic](docs/bridge-traffic.md)
 

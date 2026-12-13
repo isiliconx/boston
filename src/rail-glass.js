@@ -119,6 +119,19 @@ export function fitGlazing(m,p){
   `);
  };
 }
+// Reflection culls by the scene's real visibility as well as its camera.
+// Keep this shared with compile: lights inside any hidden station group
+// must not contribute program-key counts to the one-car reflection.
+function hideForInterior(scene,car,hidden){
+ const g=car.group;
+ for(const child of scene.children){
+  if(child===g||!child.visible||child.isLight)continue;
+  hidden.push(child);child.visible=false;
+ }
+ g.traverseVisible(o=>{if(o.isMesh&&(o.material===car.glass||o.isInstancedMesh&&o.material?.name==='glass')){hidden.push(o);o.visible=false}});
+}
+const incidence=quality=>quality==='low'?.68:.30;
+
 export class WindowReflection{
  constructor(renderer){
   this.renderer=renderer;
@@ -140,6 +153,26 @@ export class WindowReflection{
   }
   this.active=null;this.shown=[];
   if(clear)this.cached=null;
+ }
+ queueOpening(scene,camera,car,quality,queue){
+  const g=car?.group;
+  if(!g?.visible||!car.glass?.userData.reflection)return [];
+  // Only queue for an opening camera which will see its side-window image.
+  // The near-parallel clip-plane fallback in draw can only select less.
+  camera.updateMatrixWorld(true);
+  g.updateWorldMatrix(true,false);
+  const local=g.worldToLocal(camera.position.clone());
+  if(Math.abs(local.x)>car.profile.width*.5-.04)return [];
+  const half=car.sections[Number(local.z>0)]||g;
+  half.updateWorldMatrix(true,false);
+  const angle=V(1,0,0).transformDirection(half.matrixWorld).dot(camera.getWorldDirection(V()));
+  if(Math.abs(angle)<incidence(quality))return [];
+  this.allocate(quality);
+  const hidden=[];
+  try{
+   hideForInterior(scene,car,hidden);
+   return queue(this.rt);
+  }finally{for(const child of hidden)child.visible=true}
  }
  drawOutside(scene,camera,train,quality,ambient,time){
   if(quality!=='high'||!train?.cars?.length){this.reset();return}
@@ -166,7 +199,7 @@ export class WindowReflection{
   if(outer){
    if(Math.abs(local.x)<car.profile.width*.5+.038||angle*side>-.067)return;
   }else{
-   if(Math.abs(angle)<(quality==='low'?.68:.30))return;
+   if(Math.abs(angle)<incidence(quality))return;
    if(Math.abs(local.x)>car.profile.width*.5-.04)return;
   }
   this.allocate(quality);
@@ -225,11 +258,7 @@ export class WindowReflection{
    if(outer){
     for(const {group} of outer.train.cars)if(group.visible){hidden.push(group);group.visible=false}
    }else{
-    for(const child of scene.children){
-     if(child===g||!child.visible||child.isLight)continue;
-     hidden.push(child);child.visible=false;
-    }
-    g.traverseVisible(o=>{if(o.isMesh&&o.material===car.glass){hidden.push(o);o.visible=false}});
+    hideForInterior(scene,car,hidden);
     scene.background=null;renderer.setClearColor(0x020406,1);
    }
    renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=false;
@@ -239,7 +268,7 @@ export class WindowReflection{
    renderer.shadowMap.autoUpdate=shadowUpdate;renderer.shadowMap.needsUpdate=shadowOnce;
    scene.background=background;for(const child of hidden)child.visible=true;
   }
-  const fade=clamp((Math.abs(angle)-(quality==='low'?.68:.30))/.26,0,1);
+  const fade=clamp((Math.abs(angle)-incidence(quality))/.26,0,1);
   if(outer){
    this.cached={train:outer.train,side,time:outer.time,eye:camera.position.clone(),
     aim:camera.quaternion.clone(),fov:camera.fov,normal,width:rt.width,height:rt.height};

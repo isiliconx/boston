@@ -48,7 +48,7 @@ function makeSurface(name) {
     return {map:color,bumpMap:photographed};
   }
   if(photographed)return {map:photographed,bumpMap:photographed};
-  const laid=name==='kendallTile'||name==='harvardTile';
+  const laid=name==='kendallTile'||name==='harvardTile'||name==='broadwayPaver';
   const n=laid?512:1024, [c,ctx]=canvas(n,n), [b,bctx]=canvas(n,n);
   const diffuse=ctx.createImageData(n,n), bump=bctx.createImageData(n,n);
   const rng=random(hash(name)), cells=16;
@@ -76,6 +76,18 @@ function makeSurface(name) {
       // A broad cloudy variation remains visible beyond individual pixels.
       d=220+(chalk-.5)*62+(cluster-.5)*27+grit+flow-pit+(r>.985?16:0);
       v=135+(cluster-.5)*24+(r-.5)*27-pit*.73+flow*1.9;
+    }else if(name==='broadwayPaver'){
+      // True alternating perpendicular courses, at 45° to the deck.
+      // Eight courses repeat in both image axes without a join.
+      const u=(x+y)/n*8,vv=(y-x)/n*8,i=Math.floor(u),j=Math.floor(vv);
+      const pos=(z,m)=>((z%m)+m)%m;
+      const arm=pos(i-j,8),horizontal=arm<4;
+      const short=horizontal?vv-j:u-i,along=horizontal?arm+u-i:pos(j-i-1,8)+vv-j;
+      const edge=Math.min(short,1-short,along,4-along),mortar=1-T.MathUtils.smoothstep(edge,.025,.045);
+      const seamID=horizontal?i-arm:i+pos(j-i-1,8);
+      const tone=Math.sin(seamID*11.6+(horizontal?j:i)*6.91)*(horizontal?8.7:11.9);
+      d=205+tone+(coarse-.5)*34+(grain-.5)*12+(r-.5)*24-mortar*73;
+      v=143+(r-.5)*16+(grain-.5)*17-mortar*45;
     }else if(laid){
       const kendall=name==='kendallTile',nx=7,ny=kendall?7:13;
       const yy=y/n*ny,rw=Math.floor(yy),xx=x/n*nx+(kendall?0:(rw&1)*.5),cw=Math.floor(xx);
@@ -184,7 +196,8 @@ export function surface(name,color,light=0,opts={}) {
     paver:[.018,.74,.010], concrete:[.018,.86,.015], tar:[.018,.91,.013],
     steel:[.62,.32,.0037], tactile:[.025,.63,.008], iron:[.47,.69,.008],
     timber:[.018,.92,.012], perforated:[.55,.42,.004], plain:[.035,.67,0],
-    kendallTile:[.017,.55,.0044], harvardTile:[.016,.67,.0068], deckcast:[.016,.91,.012], tunnelboard:[.02,.88,.026], tunnelblock:[.026,.85,.037], tunnelcast:[.021,.79,.030]
+    kendallTile:[.017,.55,.0044], harvardTile:[.016,.67,.0068], broadwayPaver:[.021,.80,.0084],
+    deckcast:[.016,.91,.012], tunnelboard:[.02,.88,.026], tunnelblock:[.026,.85,.037], tunnelcast:[.021,.79,.030]
   })[name];
   const tex=name==='plain'?{}:makeSurface(name);
   const physical=!!opts.clearcoat||name==='glaze'||name==='steel'||name==='smalltile'||name==='perforated';

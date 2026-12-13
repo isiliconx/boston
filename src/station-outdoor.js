@@ -37,12 +37,13 @@ export function outdoorDeckMaterial(p,bright){
   // Lighter cast concrete before light transport; wall concrete and floor
   // retain separate maps so damp wall albedo cannot turn the deck charcoal.
   if(p.kind==='charles')return surface('deckcast','#c2bdae',.35,{...vertex,name:'Exposed platform cast surface'});
+  if(p.streetLayout?.paving==='asphalt')return surface('tar','#68665e',.035,{...vertex,name:'Commonwealth Avenue asphalt deck'});
   const color=p.outdoorPaving==='assembly'?'#c3c2b8':new T.Color(p.floor).lerp(new T.Color('#c4bfb4'),.72).getStyle();
   return surface('deckcast',color,Math.max(.043,bright*.72),{...vertex,name:'Exposed platform cast surface'});
 }
 export function finishOutdoorDeck(b,p,deck,begin,end,y,rows,floor,quality='high'){
   const L=end-begin;
-  const pitch=p.outdoorPaving==='assembly'?3.35:p.kind==='charles'?3.24:p.kind==='glx'?3.57:p.kind==='trolley'||p.kind==='tram'?2.66:3.70;
+  const pitch=p.streetLayout?.paving==='asphalt'?7.65:p.outdoorPaving==='assembly'?3.35:p.kind==='charles'?3.24:p.kind==='glx'?3.57:p.kind==='trolley'||p.kind==='tram'?2.66:3.70;
   const batchCount=Math.round(L/pitch);
   const from=(i)=>begin+i*L/batchCount;
   const endTactile=deck.inside?.51:.02;
@@ -62,7 +63,7 @@ export function finishOutdoorDeck(b,p,deck,begin,end,y,rows,floor,quality='high'
       shade:(x,y,d)=>p.kind==='charles'?
         charlesLux(d-(begin+end)*.5,Math.abs(x-deck.edge(d,b.frameAt(d).spacing??4.35)),shade(x,y,d)*gain):
         shade(x,y,d)*gain});
-    if(i===0)continue;
+    if(i===0||p.streetLayout?.paving==='asphalt')continue;
     const s=b.frameAt(d0).spacing??4.35,l=aa(d0,s),r=bb(d0,s),span=Math.abs(r-l);
     if(span<.35)continue;
     const major=i%5===0,center=(l+r)*.5,w=span-.017;
@@ -87,7 +88,7 @@ export function finishOutdoorDeck(b,p,deck,begin,end,y,rows,floor,quality='high'
     }
   }
   // A few smaller repairs integrate into larger pours, not high contrast tile.
-  if(quality!=='low')for(const off of [.142,.374,.618,.877]){
+  if(quality!=='low'&&p.streetLayout?.paving!=='asphalt')for(const off of [.142,.374,.618,.877]){
     const d=begin+off*L,[a,c,w]=dims(deck,b,d);
     if(w<1.8)continue;
     const rear=deck.inside?.50:.64,x=mix(a,c,rear+.095*noise(off*167));

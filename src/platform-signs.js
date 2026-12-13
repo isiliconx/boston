@@ -143,3 +143,5 @@ export function createPlatformSigns({scene,run,quality}={}){
   }
   return {update,dispose:leave};
 }
+
+export {paint as paintPlatformDisplay};

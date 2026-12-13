@@ -4,6 +4,7 @@ import {carSideX} from './trainSpec.js';
 import {passengerEnd} from './train-bulkhead.js';
 import {externalStyle,exteriorMaterials,frontOffset,faceBolt,faceStitch,bufferShroud,endSafetyRails,crrcSafetyFork,crrcDropStep,crrcCoupler} from './trainExterior.js';
 import {crrcFaceLayout,crrcLamps} from './train-lamps.js';
+import {couplingY,couplingZ} from './train-coupling.js';
 export {frontOffset} from './trainExterior.js';
 
 function skinOutline(p) {
@@ -81,7 +82,7 @@ function wiperAnchors(p,wins) {
   ]);
 }
 export function windshieldWipers(p) { return wiperAnchors(p,faceWindows(p)); }
-export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',detail='high'}) {
+export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',detail='high',linked=false}) {
   exteriorMaterials(m,p,detail);
   const lowDetail=detail==='low';
   const sign=front?-1:1, H=bodyHalf(p), hw=p.width*.5, mid=p.threshold;
@@ -325,7 +326,13 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
     }
   }
   if(!p.heritage) {
-    if(isCRRC&&!simplified){
+    if(linked){
+      const cy=couplingY(p),cz=couplingZ(p);
+      b.box(m.primer,0,cy,sign*(cz-.105),p.articulated?.316:.416,.136,.252);
+      b.round(m.wheel,0,cy,sign*(cz-.049),.286,.139,.132,.023);
+      for(const s of [-1,1])
+        b.rod(m.exteriorOxide,[s*.12,cy,sign*(cz-.027)],[s*.12,cy,sign*(cz+.027)],.016,7);
+    }else if(isCRRC&&!simplified){
       crrcCoupler(b,m,p,H,sign,lowDetail);
       for(const s of [-1,1])crrcDropStep(b,m,p,H,Z,sign,s,lowDetail);
     }else{

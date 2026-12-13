@@ -397,5 +397,33 @@
     "lowpass": 4800,
     "crossfade": 0,
     "duration": 1.02
+  },
+  "red18-running": {
+    "source": "https://commons.wikimedia.org/wiki/File:Southbound_Red_Line_train_leaving_Quincy_Center_station%2C_2019.webm",
+    "preview": "https://upload.wikimedia.org/wikipedia/commons/transcoded/9/9a/Southbound_Red_Line_train_leaving_Quincy_Center_station%2C_2019.webm/Southbound_Red_Line_train_leaving_Quincy_Center_station%2C_2019.webm.240p.vp9.webm",
+    "creator": "Byron A. Nash (Beantowndude316)",
+    "title": "Southbound Red Line train leaving Quincy Center station, 2019",
+    "license": "CC-BY-2.0",
+    "start": 16.85,
+    "end": 20.75,
+    "highpass": 105,
+    "lowpass": 1250,
+    "crossfade": 0.62,
+    "duration": 3.28,
+    "sha256": "588cebe09b31a337975ac521ec9a353107bb1a10767f8ea19064f262bf9039f3"
+  },
+  "type9-running": {
+    "source": "https://commons.wikimedia.org/wiki/File:Type_9_MBTA_Green_Line_Train.webm",
+    "preview": "https://upload.wikimedia.org/wikipedia/commons/transcoded/0/0d/Type_9_MBTA_Green_Line_Train.webm/Type_9_MBTA_Green_Line_Train.webm.240p.vp9.webm",
+    "creator": "Edward Orde",
+    "title": "Type 9 MBTA Green Line Train",
+    "license": "CC-BY-SA-4.0",
+    "start": 4.75,
+    "end": 8.1,
+    "highpass": 129,
+    "lowpass": 1580,
+    "crossfade": 0.57,
+    "duration": 2.78,
+    "sha256": "a9afc7e993de4d0097cc32b14515a14bbba593682e1ba840684fb3e7b35d1e46"
   }
 }

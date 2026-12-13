@@ -1,8 +1,9 @@
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,Number.isFinite(v)?v:a));
-const FLATTEN={concrete:'concrete',tile:'tile',rubber:'rubber',metal:'metal',gravel:'gravel'};
+const FLATTEN={concrete:'concrete',tile:'tile',rubber:'rubber',metal:'metal',gravel:'gravel',stair:'stair'};
 const SURFACE_PATTERNS={
   concrete:{asset:'steps-stone',brightness:3550,level:1,rate:1},
   tile:{asset:'steps-tile',brightness:6100,level:.90,rate:1.03},
+  stair:{asset:'steps-stone',brightness:4250,level:.93,rate:1.01},
   rubber:{asset:'steps-rubber',brightness:3340,level:.61,rate:.94},
   metal:{asset:'steps-stone',brightness:6700,level:.76,rate:1.045},
   gravel:{asset:'steps-stone',brightness:8300,level:.81,rate:1.14},
@@ -20,7 +21,7 @@ export function listenerSpace(state={}){
   const pan=exteriorScene?clamp(state.trainPan,-1,1):0;
   const radial=distance==null?0:clamp(state.trainRadialVelocity,-48,48);
   const wall=platform&&state.platformObstruction? .52:1;
-  const visibility=distance==null?1:1/(1+Math.pow(d/10.4,1.45));
+  const visibility=state.passage?0:distance==null?1:1/(1+Math.pow(d/10.4,1.45));
   const platformGain=platform?1:.94;
   const angular=mounted?1:outdoors>.60?Math.sqrt(1-.15*Math.abs(pan)):1;
   return {
@@ -79,11 +80,15 @@ export function acousticAperture(state={},space=listenerSpace(state)){
   // only passes a little wall-borne ambience, and the cab's bulkhead shields it.
   const leak=onboard ? (.008+opening*(space.cab?.078:.51))*through : 0;
   const level=onboard ? leak : space.ambience*(space.platform?.44:.26);
+  // Deep paid halls retain diffuse ventilation, not a second full-strength
+  // platform recording. Open street passages keep their exterior airflow.
+  const away=state.passage?clamp(state.passageDepth,0,1):0;
+  const bedScreen=1-away*(.18+.40*depth);
   return {
-    level,depth,surface,doorOpening:opening,
+    level:level*bedScreen,depth,surface,doorOpening:opening,
     pan:onboard&&opening>0?relative*opening*passengerDoor*.79:0,
     // A slit has very little high-band radiation; a fully open pair is not a wall.
-    cutoff:onboard?(520+opening*(2680+1840*surface))*(!space.cab?1:.69):3900+surface*3200,
+    cutoff:onboard?(520+opening*(2680+1840*surface))*(!space.cab?1:.69):(3900+surface*3200)*(1-away*.51*depth),
     diffuseGate:onboard?(space.cab?.26+.42*opening:.28+.56*opening):1,
     cabinSend:space.passenger?.50-.16*opening:space.cab?.39-.03*opening:0
   };

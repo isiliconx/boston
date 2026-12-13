@@ -1,3 +1,4 @@
+import {streetPlatformLayout} from './station-street-layout.js';
 import {CANOPY_HALF,CHARLES_HALF} from './charles-layout.js';
 // Station-specific visual references and known geometry caveats are linked in docs/stations.md.
 export const routeColor = {Red:'#c92b36',Orange:'#ea8334',Blue:'#1786bc',Mattapan:'#bb202d'};
@@ -12,17 +13,18 @@ export function gaugeEnvelope(route){
 const s=(wall,floor,column,kind,details={})=>({wall,floor,column,kind,...details});
 const known=new Map([
   ['harvard',s('#a75b47','#89807b','#9b513e','atrium',{wallTex:'brick',floorTex:'harvardTile',floorU:1.82,floorD:1.95,roof:7.6,stair:true,single:true,trim:'cream',harvard:'lower'})],
-  ['porter',s('#9c6943','#97928a','#98705e','atrium',{wallTex:'brick',floorTex:'paver',roof:7.4,stair:true,single:true,trim:'cream'})],
-  ['davis',s('#c38864','#9d7467','#9b6957','brick',{wallTex:'brick',floorTex:'paver',roof:5.4})],
-  ['central',s('#ccc1a8','#867f73','#5a594d','old',{wallTex:'glaze',floorTex:'paver'})],
+  ['porter',s('#a17554','#9c9487','#98705e','atrium',{wallTex:'brick',floorTex:'paver',roof:7.4,stair:true,single:true,trim:'cream',architecture:'porter'})],
+  ['davis',s('#c38864','#a08873','#9b6957','brick',{wallTex:'brick',floorTex:'paver',roof:5.4,architecture:'davis'})],
+  ['alewife',s('#aa8266','#a19480','#756c61','old',{wallTex:'brick',floorTex:'paver',stair:true,architecture:'alewife'})],
+  ['central',s('#d3c8af','#92877d','#9e3a37','old',{wallTex:'glaze',floorTex:'paver',architecture:'central'})],
   ['kendallmit',s('#d5cbb8','#b6a88b','#ab3a31','kendall',{wallTex:'glaze',floorTex:'kendallTile',feature:'band',roof:5.23,width:4.34,floorU:1.72,floorD:1.72})],
   ['charlesmgh',s('#c4ac87','#a6a397','#55595b','charles',{shelter:'cantilever',roof:4.26,canopy:CANOPY_HALF/CHARLES_HALF})],
   ['parkstreet-red',s('#c8c4b7','#918b82','#a53336','old',{wallTex:'smalltile',floorTex:'paver',roof:5.1,extra:true,stair:true,parkLevel:'red'})],
   ['parkstreet-green',s('#c7c5b8','#a99f92','#a1a7a2','park',{wallTex:'glaze',floorTex:'brick',floorU:1.72,floorD:1.16,roof:5.55,extra:true,stair:true,parkLevel:'green'})],
-  ['downtowncrossing-red',s('#c7bda8','#827971','#b96e62','old',{wallTex:'smalltile',floorTex:'paver',roof:5.5,extra:true,stair:true})],
-  ['downtowncrossing-orange',s('#d0c5b6','#87827b','#845d4a','old',{wallTex:'smalltile',floorTex:'paver',roof:5.1,extra:true,stair:true})],
+  ['downtowncrossing-red',s('#c7bda8','#827971','#a64340','old',{wallTex:'smalltile',floorTex:'paver',roof:5.5,extra:true,stair:true,architecture:'dtxRed'})],
+  ['downtowncrossing-orange',s('#d6cec1','#979084','#a2a899','old',{wallTex:'smalltile',floorTex:'paver',roof:5.1,extra:true,stair:true,architecture:'dtxOrange'})],
   ['southstation',s('#dad5c8','#ac9784','#8a8884','south',{wallTex:'glaze',floorTex:'paver',roof:5.5,extra:true,stair:true})],
-  ['broadway',s('#cdc7b6','#a18477','#474945','old',{wallTex:'smalltile',floorTex:'paver',roof:5.1})],
+  ['broadway',s('#d5c8aa','#9e8879','#a34542','old',{wallTex:'smalltile',floorTex:'broadwayPaver',floorU:1.67,floorD:1.67,roof:5.1,architecture:'broadway'})],
   ['jfkumas',s('#a5a59a','#877f73','#696d69','canopy',{shelter:'rib',canopy:.86})],
   ['jfk',s('#a5a59a','#877f73','#696d69','canopy',{shelter:'rib',canopy:.86})],
   ['ashmont-red',s('#c1b5a2','#918b84','#44545f','topside',{roof:5.6,shelter:'peak',canopy:.91})],
@@ -36,9 +38,9 @@ const known=new Map([
   ['cedargrove',s('#ada8a0','#999285','#666c64','trolley',{shelter:'small',canopy:.3})],
   ['aquarium',s('#dbd6cf','#ae8976','#345d75','aquarium',{roof:7.55,wallTex:'smalltile',floorTex:'paver',curve:true,stair:true,glass:true})],
   ['state-orange',s('#c1b299','#8d7c6e','#ce672f','state',{wallTex:'smalltile',floorTex:'paver',roof:5.5,stair:true,single:true})],
-  ['state-blue',s('#d7c9af','#82838b','#33488a','old',{wallTex:'smalltile',floorTex:'paver',roof:5.3,stair:true})],
-  ['bowdoin',s('#b4b0a4','#8d8a80','#547586','bowdoin',{floorTex:'paver',roof:5.4,extra:true})],
-  ['maverick',s('#d5d2c6','#908b82','#506776','modern',{roof:5.9,wallTex:'glaze',floorTex:'paver',stair:true})],
+  ['state-blue',s('#d6cdb8','#94958f','#527b87','old',{wallTex:'smalltile',floorTex:'paver',roof:5.3,stair:true,architecture:'stateBlue'})],
+  ['bowdoin',s('#c7ba9b','#88877c','#52747e','bowdoin',{floorTex:'paver',roof:5.4,extra:true,architecture:'bowdoin'})],
+  ['maverick',s('#d5d2c6','#a5aaa5','#8e9b9c','modern',{roof:5.9,wallTex:'glaze',floorTex:'paver',stair:true,architecture:'maverick'})],
   ['wonderland',s('#bec2bf','#969b9a','#626b6d','canopy',{shelter:'peak',canopy:.95,roof:5.43,stair:true})],
   ['airport',s('#bfc5c3','#afb4ad','#5b6870','canopy',{shelter:'peak',canopy:.94,roof:5.53})],
   ['orientheights',s('#c9c5bb','#a09e91','#3f4f5c','canopy',{shelter:'slant',canopy:.82})],
@@ -49,15 +51,24 @@ const known=new Map([
   ['ruggles',s('#b9b1a1','#8a8478','#5b574e','canopy',{shelter:'peak',canopy:.93,roof:6.3})],
   ['assembly',s('#d3d0bc','#ada89b','#d8d5c9','canopy',{outdoorPaving:'assembly',endFence:true,columnRound:true,shelter:'slant',roof:4.72,canopy:.75})],
   ['northstation',s('#d4d0c4','#c2bfb4','#9b9e9c','north',{wallTex:'glaze',floorTex:'paver',roof:6.02,stair:true,extra:true})],
-  ['haymarket-green',s('#c7c5b1','#7f7c73','#596a61','old',{wallTex:'glaze',floorTex:'paver',roof:5.5})],
-  ['haymarket-orange',s('#d9cdbb','#8f8375','#815c47','modern',{wallTex:'glaze',floorTex:'paver',roof:5.9})],
+  ['haymarket-green',s('#bfae99','#948c7e','#7c6553','old',{wallTex:'glaze',floorTex:'paver',roof:5.5,architecture:'hayGreen'})],
+  ['haymarket-orange',s('#d9cdbb','#8f8375','#815c47','modern',{wallTex:'glaze',floorTex:'paver',roof:5.9,architecture:'hayOrange'})],
   ['governmentcenter-green',s('#e2e1d6','#a9a69e','#777f7b','gov',{wallTex:'glaze',floorTex:'paver',roof:6.7,stair:true,glass:true})],
-  ['governmentcenter-blue',s('#dad3be','#8c8984','#586779','govblue',{wallTex:'smalltile',floorTex:'paver',roof:5.5,stair:true})],
-  ['copley',s('#d6d1bd','#949185','#356749','historic',{wallTex:'glaze',floorTex:'concrete',roof:5.27,feature:'mosaic',stair:true})],
-  ['arlington',s('#d3d0b9','#8a8173','#496f59','historic',{wallTex:'glaze',floorTex:'paver',roof:5.2,feature:'mosaic'})],
-  ['boylston',s('#9d9b85','#807367','#455f4f','historic',{wallTex:'smalltile',floorTex:'paver',roof:5.13,feature:'mosaic',vintage:true})],
-  ['hynesconventioncenter',s('#c5c5b8','#93897b','#3a6756','historic',{wallTex:'smalltile',floorTex:'paver',roof:5.07})],
-  ['kenmore',s('#d2ccc2','#938c82','#7b807c','modern',{wallTex:'glaze',floorTex:'paver',roof:5.55,extra:true,stair:true})],
+  ['governmentcenter-blue',s('#dad9ce','#a09d94','#80918e','govblue',{wallTex:'smalltile',floorTex:'paver',roof:5.5,stair:true,architecture:'govBlue'})],
+  ['copley',s('#d6d1bd','#949185','#356749','historic',{wallTex:'glaze',floorTex:'concrete',roof:5.27,feature:'mosaic',stair:true,architecture:'copley'})],
+  ['arlington',s('#b7c5a9','#939482','#477b65','historic',{wallTex:'glaze',floorTex:'paver',roof:5.2,feature:'mosaic',architecture:'arlington'})],
+  ['boylston',s('#afab95','#837970','#455f4f','historic',{wallTex:'smalltile',floorTex:'paver',roof:5.13,feature:'mosaic',vintage:true,architecture:'boylston'})],
+  ['hynesconventioncenter',s('#c5b7aa','#a08f82','#547461','historic',{wallTex:'smalltile',floorTex:'paver',roof:5.07,architecture:'hynes'})],
+  ['kenmore',s('#cbcfc0','#a4a398','#708e7d','modern',{wallTex:'glaze',floorTex:'paver',roof:5.55,extra:true,stair:true,architecture:'kenmore'})],
+  ['chinatown',s('#a37767','#8d8275','#875647','old',{wallTex:'brick',floorTex:'paver',stair:true,architecture:'chinatown'})],
+  ['backbay',s('#bcb2a2','#988d80','#926b54','old',{wallTex:'glaze',floorTex:'paver',stair:true,architecture:'backBay'})],
+  ['andrew',s('#cec3ae','#938677','#8e3e39','old',{wallTex:'smalltile',floorTex:'brick',stair:true,architecture:'andrew'})],
+  ['shawmut',s('#ded1b4','#a9a194','#9d785e','old',{wallTex:'smalltile',floorTex:'paver',stair:true,architecture:'shawmut'})],
+  ['tuftsmedicalcenter',s('#b8a08a','#9b8271','#876854','old',{wallTex:'glaze',floorTex:'paver',stair:true,architecture:'tuftsMed'})],
+  ['jacksonsquare',s('#b6aa91','#a39c88','#7f7866','old',{wallTex:'glaze',floorTex:'paver',stair:true,architecture:'jackson'})],
+  ['stonybrook',s('#adae9c','#929a84','#707c6e','old',{wallTex:'glaze',floorTex:'paver',stair:true,architecture:'stony'})],
+  ['prudential',s('#ddddd1','#a7a497','#657068','old',{wallTex:'glaze',floorTex:'paver',stair:true,architecture:'prudential'})],
+  ['symphony',s('#d6cfbb','#9a9080','#607451','old',{wallTex:'glaze',floorTex:'paver',stair:true,architecture:'symphony'})],
   ['scienceparkwestend',s('#b9bdb5','#969890','#5c6c68','topside',{shelter:'slant',canopy:.6})],
   ['lechmere',s('#c7caca','#a5a5a1','#525d64','glx',{shelter:'slant',canopy:.83,roof:4.95,stair:true})],
   ['unionsquare',s('#c6cbca','#a7aaa6','#586365','glx',{shelter:'slant',canopy:.67,roof:4.8})],
@@ -77,11 +88,17 @@ const known=new Map([
 const sourceKey=stop=>stop.name.toLowerCase().replace(/[^a-z]/g,'');
 export function profile(route,stop,type,direction,headsign='') {
   const key=sourceKey(stop);
-  if(route==='Green-E'&&type==='street'&&(key==='fenwoodroad'||key==='riverway')){
+  if(route==='Green-E'&&type==='street'&&
+      (key==='fenwoodroad'||key==='missionpark'||key==='riverway'||key==='backofthehill')){
     const inbound=direction===1;
+    // Approximate actual sidewalks outside the modeled car lane. Heath
+    // Street's dedicated terminal loop is not a through-street curb stop.
+    const curbEdge={fenwoodroad:inbound?4.80:4.25,missionpark:inbound?5.58:5.40,
+      riverway:inbound?5.65:8.25,backofthehill:inbound?5.27:5.28}[key];
     return s('#b2b0a7','#a8a59d','#454e50','curbside',{
-      single:true,street:true,width:2.7,height:.092,streetEdge:key==='fenwoodroad'?(inbound?4.80:4.25):(inbound?5.65:8.25),
-      shelter:key==='fenwoodroad'&&inbound?'small':'none',canopy:0,curbNoParking:key==='fenwoodroad'
+      single:true,street:true,width:2.7,height:(key==='missionpark'||key==='backofthehill')?.104:.092,
+      streetEdge:curbEdge,curbApron:key==='missionpark'?1.23:0,bareCurb:key==='backofthehill',canopy:0,curbNoParking:key==='fenwoodroad',
+      shelter:(key==='fenwoodroad'&&inbound||key==='missionpark'&&!inbound)?'small':'none'
     });
   }
   if(key==='harvard'&&(direction===1||/alewife/i.test(headsign)))return s('#d6c6a4','#92918c','#8c7760','atrium',{wallTex:'glaze',floorTex:'harvardTile',floorU:1.82,floorD:1.95,roof:6.04,stair:true,single:true,trim:'cream',harvard:'upper'});
@@ -89,7 +106,10 @@ export function profile(route,stop,type,direction,headsign='') {
   if(model) return model;
   if(type==='tunnel') return s('#c3bca9','#92877b','#69736b','old',{wallTex:'smalltile',floorTex:'paver',roof:lightRail(route)?5.45:5.24,stair:true});
   if(route==='Mattapan')return s('#bbbcb1','#918a7c','#667064','trolley',{shelter:'small',canopy:.4});
-  if(lightRail(route))return s('#c2c7bb','#a7a49a','#506b62','tram',{shelter:'small',canopy:.35});
+  if(lightRail(route)){
+    const streetLayout=type==='street'?streetPlatformLayout(route,stop):null;
+    return s('#c2c7bb','#a7a49a','#506b62','tram',{shelter:'small',canopy:.35,streetLayout});
+  }
   return s('#b6b8aa','#9b998d','#596769','canopy',{shelter:'rib',canopy:.65});
 }
 export function platformHalfLength(route,stop) {

@@ -1,3 +1,4 @@
+import {CROWDING_MAX_AGE,crowdingForRun,exchangeTargets} from './crowding.js';
 import {platformHat} from './rider-headwear.js';
 import {naturalLook} from './people-stance.js';
 import {carryChoice} from './people-bags.js';
@@ -178,8 +179,11 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
  function init(state,anchor,actual,trainD,playerDoor){
   const {nav,people,rand}=state,s=nav.preferredSide, L=nav.length;
   const berth=(d,side,depth,limit)=>nearestAvailable(nav,d,side,depth,people,limit,state.approach);
-  const long=L>100, cap=q===2?long?15:10:q===1?long?11:7:long?7:5;
-  const moves=Math.max(2,Math.floor(cap*.45));
+  const long=L>100, budget=q===2?long?20:14:q===1?long?15:10:long?9:7;
+  const crowd=state.crowding,flow=state.flowPlan;
+  const waiting=flow?.board??1;
+  const cap=Math.min(budget,Math.max(long?5:4,Math.round(budget*(.36+(crowd?.fraction??.24)*.61))+waiting));
+  const moves=Math.max(2,Math.floor(cap*.42));
   const route=normalizeRoute(run.path.route),profile=FLEET[route==='green'?'type8':route];
   const stock=actual?.cars??train?.cars??Array.from({length:profile?.cars??0},()=>({profile,length:profile.length}));
   const T0=actual??train;
@@ -217,7 +221,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   queue.sort((a,b)=>Number(isPrimary(a))-Number(isPrimary(b))||Math.abs(a.d-anchor)-Math.abs(b.d-anchor));
   const reserved=[];
   for(const f of queue){
-   if(reserved.length>=(q===2?4:q===1?3:2))break;
+   if(reserved.length>=Math.min(q===2?5:q===1?4:3,waiting))break;
    if(reserved.some(d=>Math.abs(d-f.d)<3.7))continue;
    const a=spawn(state,berth(f.d+(rand()-.5)*.42,s,.97+rand()*.23,.54),{role:'waiting'});
    if(a)reserved.push(a.d);
@@ -338,7 +342,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
     lighting:state.lighting,quality:range<(q===2?17:q===1?12:0)?'near':'far',shortStep:!!step});
   if(root.visible)a.actor.fadeNear?.(eye);
  }
- function update({time=0,door=0,station,view,night=0,weather='clear',reduced=false,eye,navigation,consist,trainD,trainState,playerDoor,approach}={}){
+ function update({time=0,door=0,station,view,night=0,weather='clear',reduced=false,eye,navigation,consist,trainD,trainState,trainCrowd,crowdTime,crowdLive,playerDoor,approach}={}){
   if(disposed||!Number.isFinite(time))return;
   group.visible=activeView(view);
   const key=station&&navigation?(station.id??station.name)+'@'+Number(station.d).toFixed(2):null;
@@ -375,10 +379,21 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
     }
    }
    const active=key?consist??(consist===undefined?train:null):null;
-   if(!state.initialized)init(state,currAnchor.d,active,trainD,playerDoor);
    const d=Number.isFinite(trainD)?trainD:active===train?run.d:null;
    const ts=trainState??(active===train?run:null);
-   exchange.update({state,consist:active,trainD:d,time,door,stateOfTrain:ts,dt,reduced,eye,view,playerDoor,anchor:currAnchor.d});
+   const source=ts??run,path=source.path??run.path,stop=state.station;
+   const live=ts?.live??crowdLive??run.live??false;
+   const now=Date.now()/1000,serviceTime=source.serviceTime??crowdTime??run.serviceTime;
+   const latest=source.observation?.crowding??source.vehicle?.crowding;
+   const crowdKey=[path.id,stop.id,source.vehicle?.id,source.observation?.updated??latest?.updated,
+    live&&latest&&now-latest.updated<CROWDING_MAX_AGE,Math.floor((live?now:serviceTime??0)/3600)].join('/');
+   if(state.crowdKey!==crowdKey){
+    state.crowdKey=crowdKey;state.crowding=crowdingForRun(source,{path,stop,live,now,serviceTime,vehicle:source.vehicle??run.vehicle});
+    state.flowPlan=exchangeTargets(state.crowding,quality);
+   }
+   if(!state.initialized)init(state,currAnchor.d,active,trainD,playerDoor);
+   exchange.update({state,consist:active,trainD:d,time,door,stateOfTrain:ts,trainCrowd,flowPlan:state.flowPlan,
+    dt,reduced,eye,view,playerDoor,anchor:currAnchor.d});
    for(const a of state.people)move(a,state,dt,reduced,eye);
   }
   for(const [k,S]of all){
@@ -396,8 +411,8 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   for(const state of all.values())for(const a of state.people)a.actor.dispose();
   all.clear();group.removeFromParent();
  }
- return {update,dispose,takeOnboard:exchange.takeOnboard,statistics:()=>({
+ return {update,dispose,takeOnboard:exchange.takeOnboard,releaseConsist:exchange.releaseConsist,statistics:()=>({
   people:savedState?.people.length??0,moving:savedState?.people.filter(p=>p.velocity>.12).length??0,
-  stations:all.size,...exchange.statistics(),
+  stations:all.size,crowding:savedState?.crowding,flow:savedState?.flowPlan,...exchange.statistics(),
  }),get passengers(){return savedState?.people??[];}};
 }

@@ -88,7 +88,8 @@ class PlatformWait{
       direction:call?.direction??this.path.direction,d:Math.max(this.berth-this.approach-10,d),speed,door,
       side:this.stop.side??1,canBoard,next:v?{id:v.id,pathId:q.id,label:vehicleTag(v),
         headsign:v.headsign||q.headsign,eta,etaSource,stopIndex:call.index,direction:call.direction}:null,
-      remainingDwell,eta,etaSource,waitSeconds:Math.max(0,this.wall-this.started),mode:this.mode,canWait:this.matches.length>0};
+      remainingDwell,eta,etaSource,waitSeconds:Math.max(0,this.wall-this.started),mode:this.mode,canWait:this.matches.length>0,
+      crowdTime:this.mode==='live'?this.wall:this.scheduleTime};
   }
   update({fleet=[],dt=0,now=this.wall,scheduleNow=this.scheduleTime,occupied=false}={}){
     this.wall=Math.max(this.wall,safeNum(now,this.wall));

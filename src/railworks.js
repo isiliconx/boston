@@ -1,4 +1,5 @@
 import {gravelPockets,pitch as tiePitch} from './gravel.js';
+import {groveDeck,yardSpan} from './riverside-bridge.js';
 import {bridgeTower} from './bridge-tower.js';
 import {photoLayer} from './materials.js';
 import * as T from 'three';
@@ -6,6 +7,8 @@ import {stationScan} from './station-materials.js';
 import {sectionAt,lightRail,nearestStop,clamp,tau} from './geometry.js';
 import {createTunnel,createStation,stationHalfLength,platformHalfLength} from './station.js';
 import {tunnelFamily} from './station-tunnel.js';
+import {bridgeCurbWear,railheadWear,streetSlabWear,thirdRailGuardWear} from './rail-surface-material.js';
+import {embeddedMaterialMix,embeddedStreetSection,individualRailJoints,RAIL_LOCAL_U,RAIL_TOP_REPEAT} from './rail-surface-profile.js';
 import {contactInsulator,drainCover,portalBlend,railHardwareFamilies,runningRailGaugeCenter,sleeperAppearance,sleeperForms} from './rail-detail.js';
 import {BRIDGE_DECK_Y,BRIDGE_MEDIAN_EDGE,BRIDGE_BIKE_EDGE,BRIDGE_CURB,BRIDGE_HALF_WIDTH,longfellowPiers,LONGFELLOW_INBOUND_TAPER} from './bridge-profile.js';
 
@@ -116,6 +119,7 @@ function palette(){
     stoneChip:surface('trackbed angular aggregate',0x575149,.96,.025),
     subdrain:surface('tunnel drainage concrete',0x38332e,.9,.028,'concrete',.035),
     tunnelSlab:surface('poured track slab',0x797266,.84,.017,'concrete',.045),
+    plinth:surface('formed support blocks',0x8e8476,.887,.014,'concrete',.013),
     oilConcrete:surface('damp railbed',0x322c28,.33,.028,'concrete'),
     drain:surface('drain dark iron',0x242b29,.68,.48,'station_iron'),
     joint:surface('rail join',0x584d44,.73,.48,'station_iron'),
@@ -160,20 +164,21 @@ class Batch{
   }
   ribbon(m,start,end,cross,repeat=3,step=2,railU=null){
     let bag=this.strips.get(m);
-    if(!bag)this.strips.set(m,bag={points:[],tri:[],uv:[]});
+    if(!bag)this.strips.set(m,bag={points:[],tri:[],uv:[],mix:railU==='street'?[]:null});
     const {points,tri,uv}=bag;
     let n=Math.max(1,Math.ceil((end-start)/step)),previous=0;
     for(let i=0;i<=n;i++){
       const d=start+(end-start)*i/n;
       const spacing=this.f.spacing(d),section=cross(d,spacing),index=points.length/3;
-      const localRail=railU?.(d,spacing);
+      const localRail=typeof railU==='function'?railU(d,spacing):undefined;
       const a=this.f(d),cos=Math.cos(a.yaw),sin=Math.sin(a.yaw);
       let u=0;
       for(let j=0;j<section.length;j++){
         let [x,y]=section[j];
         if(j)u+=Math.hypot(x-section[j-1][0],y-section[j-1][1]);
         points.push(a.position.x+cos*x,a.position.y+y,a.position.z-sin*x);
-        uv.push((localRail===undefined?u:x-localRail+2.65)/repeat,d/repeat);
+        if(bag.mix)bag.mix.push(embeddedMaterialMix(spacing,x,d));
+        uv.push((railU==='street'?x+spacing*.5:localRail===undefined?u:x-localRail+RAIL_LOCAL_U)/repeat,d/repeat);
         if(i&&j){const k=previous+j,b=index+j;tri.push(k-1,k,b,b,b-1,k-1)}
       }
       previous=index;
@@ -192,7 +197,9 @@ class Batch{
     for(const [mat,bag]of this.strips){
       const g=new T.BufferGeometry();
       g.setAttribute('position',new T.Float32BufferAttribute(bag.points,3));
-      g.setAttribute('uv',new T.Float32BufferAttribute(bag.uv,2));g.setIndex(bag.tri);g.computeVertexNormals();
+      g.setAttribute('uv',new T.Float32BufferAttribute(bag.uv,2));
+      if(bag.mix)g.setAttribute('streetBlend',new T.Float32BufferAttribute(bag.mix,1));
+      g.setIndex(bag.tri);g.computeVertexNormals();
       const mesh=new T.Mesh(g,mat);mesh.receiveShadow=true;mesh.castShadow=mat!==cache.get('mesh');
       this.group.add(mesh);
     }
@@ -259,11 +266,17 @@ function trackBedWear(mat,poured){
       float runoff=.54*sin(td*.119+tx*2.23)+.23*sin(td*.612-tx*3.71)+.19*sin(td*1.592+tx*9.1);
       float puddle=smoothstep(.24,.70,runoff)*exp(-pow((tx+.19)*1.9,2.));
       float pigment=exp(-pow((abs(tx)-.75)*4.31,2.))*smoothstep(-.95,.88,.81+runoff);
-      float seam=1.-smoothstep(.013,.023+fwidth(td),abs(fract(td/9.63+.5)-.5)*9.63);
-      float crust=smoothstep(.54,.84,runoff+.22*sin(td*4.8+tx*3.7))*(.14+.86*smoothstep(.73,1.58,abs(tx)));
-      diffuseColor.rgb*=mix(vec3(1.02,.994,.943),vec3(.76,.49,.36),pigment*.60);
-      diffuseColor.rgb*=1.-puddle*(.34+.23*trackWet)-seam*${poured?'.19':'.028'};
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.26,.227,.17),crust*${poured?'.17':'.09'});
+      float phase=td+.018*sin(tx*74.+sin(td*3.02));
+      float gap=abs(fract(phase/9.63+.5)-.5)*9.63;
+      float aa=min(.043,fwidth(td));
+      float seam=(1.-smoothstep(.014,.035+aa,gap))*(1.-smoothstep(.09,.31,aa));
+      float limeRim=exp(-abs(gap-.084)*15.2)*smoothstep(.13,.74,sin(td*.27-tx*11.7)*.43+.5);
+      float crust=smoothstep(.32,.83,runoff+.22*sin(td*4.8+tx*3.7))*(.28+.72*smoothstep(.62,1.52,abs(tx)));
+      float dampShoulder=smoothstep(.22,.73,runoff+.16*sin(td*.47))*smoothstep(.57,1.47,abs(tx));
+      diffuseColor.rgb*=mix(vec3(1.02,.994,.943),vec3(.76,.49,.36),pigment*.64);
+      diffuseColor.rgb*=1.-puddle*(.47+.19*trackWet)-seam*${poured?'.41':'.028'}-dampShoulder*${poured?'.22':'.09'};
+      diffuseColor.rgb*=1.+limeRim*${poured?'.22':'.025'};
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.26,.227,.17),crust*${poured?'.18':'.09'});
      `)
      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
       roughnessFactor=clamp(roughnessFactor-puddle*(.29+.24*trackWet),.29,1.);
@@ -328,7 +341,18 @@ function buildTrack(path,f,start,end,quality){
   const daylightStart=ss.start>1?ss.start:-Infinity,daylightEnd=ss.end<path.length-1?ss.end:Infinity;
   const wired=overhead(path,(start+end)*.5);
   if(tunnel)b.ribbon(m.subdrain,start,end,(d,s)=>[[-s-2.58,-.51],[-s-1.16,-.485],[-s*.5,-.419],[1.16,-.485],[2.58,-.51]],2.55,1.13);
-  else if(paved)b.ribbon(m.asphalt,start,end,(d,s)=>[[-s-2.52,-.09],[-s-1.46,-.048],[1.46,-.048],[2.52,-.09]],4.1);
+  else if(paved){
+    const base=surface('embedded street rail slab',0x787875,.90,.018,'concrete');
+    const slabMaterial=streetSlabWear(base,trackWet);
+    b.ribbon(slabMaterial,start,end,(d,s)=>embeddedStreetSection(s,d),1,low?2.20:1.46,'street');
+  }
+  if(longfellow){
+    // Bridge construction and in-service photographs both show ballast
+    // between the direction pairs, not a bright paved centre strip.
+    b.ribbon(aggregateMaterial(true),start,end,(d,s)=>{
+      const x=-s*.5;return [[x-.64,-.434],[x-.33,-.429],[x,-.429+.006*Math.sin(d*.71)],[x+.34,-.430],[x+.64,-.434]];
+    },1.86,1.58,(d,s)=>-s*.5);
+  }
   for(const other of [false,true]){
     const track=d=>other?-f.spacing(d):0;
     if(tunnel){
@@ -396,7 +420,7 @@ function buildTrack(path,f,start,end,quality){
         }
         for(const sign of [-1,1]){
           const u=x+runningRailGaugeCenter*sign;
-          if(slab)b.box(m.tunnelSlab,u,-.231,d,downtown?.32:.415,.152,downtown?.286:.33,0,low?baseBox:sleeperForms.concrete,tint);
+          if(slab)b.box(m.plinth,u,-.231,d,downtown?.32:.415,.152,downtown?.286:.33,0,low?baseBox:sleeperForms.concrete,tint);
           if(low)continue;
           const shade=.76+.34*a, hardware=new T.Color(shade*(.99+.07*day),shade,shade*(.94+.08*day));
           const set=railHardwareFamilies[visual.kind];
@@ -407,23 +431,30 @@ function buildTrack(path,f,start,end,quality){
     }
     for(const sign of [-1,1]){
       const rail=(d,s)=>(other?-s:0)+sign*runningRailGaugeCenter;
-      const strip=(mat,cross)=>b.ribbon(mat,start,end,(d,s)=>{const x=rail(d,s);return cross.map(([a,y])=>[a+x,y])},1.6,1.47);
+      const strip=(mat,cross,centerUV=false)=>b.ribbon(mat,start,end,(d,s)=>{const x=rail(d,s);return cross.map(([a,y])=>[a+x,y])},RAIL_TOP_REPEAT,1.47,centerUV?rail:null);
       if(!paved)strip(m.rust,[[-.073,-.153],[-.072,-.143],[-.021,-.125],[-.009,-.103],[-.008,-.044],[.008,-.044],[.009,-.103],[.021,-.125],[.072,-.143],[.073,-.153]]);
       strip(m.steel,[[-.029,-.049],[-.036,-.039],[-.037,-.017],[-.031,-.006],[-.025,-.002]]);
       strip(m.steel,[[.025,-.002],[.031,-.006],[.037,-.017],[.036,-.039],[.029,-.049]]);
-      strip(m.crown,[[-.025,-.002],[-.018,0],[.018,0],[.025,-.002]]);
-      if(!low&&!paved)stepped(start,end,38.6,d=>{
+      strip(railheadWear(m.crown,trackWet),[[-.025,-.002],[-.018,0],[.018,0],[.025,-.002]],true);
+      if(!low&&!paved)individualRailJoints(start,end,ss.start,{track:+other,side:sign,welded:path.route!=='Mattapan'},({d,bolted})=>{
         const x=rail(d,f.spacing(d));
         for(const i of [-1,1]){
-          b.box(m.joint,x+i*.015,-.082,d,.026,.052,.51);
-          for(const t of [-.14,.14])b.box(m.rust,x+i*.032,-.085,d+t,.022,.026,.024);
+          if(bolted){
+            b.box(m.joint,x+i*.015,-.082,d,.026,.052,.51);
+            for(const t of [-.14,.14])b.box(m.rust,x+i*.032,-.085,d+t,.022,.026,.024);
+          }else {
+            // The crown stays flush: weathered weld collar at the web and
+            // foot, not a speed-bump/gap on top of a continuous line.
+            b.box(m.joint,x+i*.018,-.089,d,.016,.096,.081);
+            b.box(m.joint,x+i*.038,-.126,d,.052,.025,.071);
+          }
         }
       });
     }
     if(!light&&!wired){
       const contact=(d,s)=>other?-s+1.123:-1.123;
       b.ribbon(m.plate,start,end,(d,s)=>{const x=contact(d,s);return [[x-.044,.057],[x-.045,.15],[x+.045,.15],[x+.046,.057]]},1.5);
-      b.ribbon(tunnel?m.guardDark:longfellow?longfellowGuard():m.guard,start,end,(d,s)=>{const x=contact(d,s);return [[x-.113,.157],[x-.113,.224],[x+.107,.225],[x+.107,.163]]},1.5);
+      b.ribbon(thirdRailGuardWear(tunnel?m.guardDark:longfellow?longfellowGuard():m.guard,trackWet),start,end,(d,s)=>{const x=contact(d,s);return [[x-.113,.157],[x-.113,.224],[x+.107,.225],[x+.107,.163]]},1.5);
       stepped(start,end,2.62,(d,k)=>{
         const x=contact(d,f.spacing(d));
         if(low)b.box(m.iron,x,-.04,d,.158,.253,.109);
@@ -477,6 +508,8 @@ function buildTrack(path,f,start,end,quality){
     }
   });
   if(!tunnel&&!onDeck&&ss.type!=='street'){
+    const grove=yardSpan(path,f);
+    if(grove)groveDeck(b,m,f,grove,start,end);
     for(const dir of [-1,1]){
       const offset=(s,w)=>dir===1?w:-s-w;
       if(ss.grade===6){
@@ -485,7 +518,7 @@ function buildTrack(path,f,start,end,quality){
       }else{
         for(let a=start;a<end;a+=12){
           const z=Math.min(end,a+12);
-          if(platformNear(path,(a+z)/2,10))continue;
+          if(platformNear(path,(a+z)/2,10)||grove&&z>grove.start&&a<grove.end)continue;
           b.ribbon(m.mesh,a,z,(d,s)=>[[offset(s,3.75),-.78],[offset(s,3.75),1.26]],1.25);
           stepped(a,z,3,d=>b.box(m.bridge,offset(f.spacing(d),3.75),.27,d,.063,2.15,.064));
         }
@@ -630,7 +663,7 @@ function fracturedGranite(){
 let sharedAggregate;
 function aggregateMaterial(bridge){
   const mat=surface(bridge?'Longfellow crushed granite':'track ballast',0x76685f,.96,0,'ballast');
-  mat.color.setHex(bridge?0x81776b:0x867f76);mat.bumpScale=.055;
+  mat.color.setHex(bridge?0x92908a:0x867f76);mat.bumpScale=.055;
   // The licensed aggregate scan is reused as albedo and relief. Broad
   // rust/soot dispersion is layered over its individual stone fragments.
   if(!mat.userData.bridgeMaterial){
@@ -755,9 +788,9 @@ function buildDeck(p,f,start,end){
       for(const y of [0,.73])rail(15.87,y);
       stepped(start,end,2.8,d=>b.box(m.bridge,x(d,dir,15.84),-.22,d,1,1,1,0,longfellowPanel));
       const walkway=surface('Longfellow pavement precast',0xc6c1b7,.94,0,'concrete');
-      const curb=surface('Longfellow curb concrete',0xa5a19a,.92,.013,'concrete');
+      const curb=bridgeCurbWear(surface('Longfellow curb concrete',0xa5a19a,.92,.013,'concrete'),trackWet);
       const galvan=surface('Longfellow galvanized steel',0x777c78,.52,.48);
-      const barrier=surface('Longfellow railway fence',0x404642,.72,.19);
+      const barrier=surface('Longfellow railway fence',0x262925,.72,.19);
       const poly=surface('Longfellow cycling delineators',0xdcd9ce,.85,.002);
       const median=BRIDGE_MEDIAN_EDGE;
       b.ribbon(walkway,start,end,(d,s)=>[[-s*.5+(BRIDGE_CURB-.03)*dir,-.437],[-s*.5+BRIDGE_CURB*dir,-.251],[-s*.5+16*dir,-.254]],3.32);
@@ -973,7 +1006,7 @@ export class RailScene{
     const ribs=cache.get('Longfellow painted ribs');
     if(ribs)ribs.emissiveIntensity=night*.24;
     const rail=cache.get('running rail crown');
-    if(rail)rail.roughness=.224-.088*wet-(tunnel?.018:0);
+    if(rail)rail.roughness=.260-.073*wet-(tunnel?.018:0);
     const tunnelOil=cache.get('damp railbed');
     if(tunnelOil)tunnelOil.roughness=.40-.17*wet;
     const web=cache.get('rail web');

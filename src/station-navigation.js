@@ -1,3 +1,4 @@
+import {shelterForDeck,sparePlatform} from './station-street-layout.js';
 import {charlesWidth,charlesLayout} from './charles-layout.js';
 import {gaugeEnvelope,lightRail,platformHalfLength,profile} from './station-profiles.js';
 const limit=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -47,13 +48,13 @@ export function stairPosition(deck,d,spacing){
   const a=deck.edge(d,spacing),b=deck.back(d,spacing),w=Math.abs(a-b);
   return w<2.9?null:{x:(a+b)*.5+deck.side*Math.min(.55,w*.123),width:w>=4.7?1.66:1.42};
 }
-function deckFixtures(frame,deck,p,stop,type,begin,end,y){
+function deckFixtures(frame,deck,p,stop,type,begin,end,y,direction){
   const L=end-begin, mid=stop.d, inside=type==='tunnel', {side}=deck;
   const dims=d=>{
     const s=spacingAt(frame,d),a=deck.edge(d,s),z=deck.back(d,s);
     return [a,z,Math.abs(a-z),(a+z)*.5];
   };
-  const obstacles=[];
+  const obstacles=[],shelterStyle=shelterForDeck(p,deck,direction),spare=sparePlatform(p,deck,direction);
   const put=(kind,d,x,w,l,h=2.1)=>{
     if(!(w>0&&l>0))return;
     obstacles.push({id:kind+'-'+obstacles.length,kind,side,opposite:!!deck.opposite,
@@ -74,18 +75,18 @@ function deckFixtures(frame,deck,p,stop,type,begin,end,y){
         const x=deck.inside?c:a+side*.85;
         put('column',d,x,p.kind==='park'?.62:p.kind==='north'?.58:.48,.54,4);
       }
-  }else if(p.shelter&&p.shelter!=='none'){
+  }else if(shelterStyle&&shelterStyle!=='none'){
     const [a,z,w,c]=dims(mid);
-    if(p.shelter==='small'&&w>1.43){
+    if(shelterStyle==='small'&&w>1.43){
       const shelter=(d,x,w,l)=>{
         // Glass rear and sides only; leave the track-facing door opening accessible.
         put('shelter back',d,x+side*w*.465,.14,l,2.59);
         for(const k of [-1,1])put('shelter end',d+k*(l*.5-.055),x,w,.15,2.59);
-        put('shelter bench',d,x+side*w*.17,.59,2.24,.92);
+        if(p.streetLayout?.shelterBench!==false)put('shelter bench',d,x+side*w*.17,.59,2.24,.92);
       };
       shelter(mid,c+side*.18,Math.min(1.43,w*.72),Math.min(5.05,L*.32));
       if(p.kind==='trolley'&&L>28)shelter(mid+L*.28,c,Math.min(1.43,w*.66),4.1);
-    }else if(p.shelter!=='small'&&w>1){
+    }else if(shelterStyle!=='small'&&w>1){
       const canBeg=mid-L*(p.canopy??.63)*.5, canEnd=2*mid-canBeg;
       for(let d=canBeg+1.7;d<canEnd-1.1;d+=(p.kind==='glx'?7.6:8.8)){
         const [a,z,w,c]=dims(d),inset=deck.inside?.07:.21;
@@ -102,13 +103,13 @@ function deckFixtures(frame,deck,p,stop,type,begin,end,y){
   }
   for(let d=begin+L*.1;d<end-2.5;d+=Math.min(L*.33,28)){
     const [a,z,w]=dims(d);
-    if(w>=1.68&&!deck.opposite&&(p.kind!=='atrium'||p.harvard)&&(p.kind!=='kendall'||d>begin+L*.27&&d<begin+L*.79)){
+    if(!spare&&w>=1.68&&!deck.opposite&&(p.kind!=='atrium'||p.harvard)&&(p.kind!=='kendall'||d>begin+L*.27&&d<begin+L*.79)){
       const x=z-side*.44;
       if(!deck.inside||w>3.18)put('bench',d+2.5,x+side*.078,.64,2.28,1.1);
       put('bin',d+4.3,x,.47,.47,.98);
     }
     if(!inside){
-      const x=z-side*.12,g=Math.min(3.24,L*.32);
+      const x=z-side*.12,g=spare?1.61:Math.min(3.24,L*.32);
       for(const k of [-.33,.33])put('sign pole',d+g*k,x,.09,.11,2.64);
     }
   }
@@ -143,7 +144,7 @@ export function platformNavigation({route,stop,type,frame,direction=frame?.path?
   const half=platformHalfLength(route,stop),start=stop.d-half,end=stop.d+half;
   const {platforms}=platformSpecs(frame,stop.d,edge,stop.side??1,p,route);
   const preferredSide=stop.side<0?-1:1, sides=platforms.filter(x=>!x.opposite).map(x=>x.side);
-  const obstacles=platforms.flatMap(deck=>deckFixtures(frame,deck,p,stop,type,start,end,y));
+  const obstacles=platforms.flatMap(deck=>deckFixtures(frame,deck,p,stop,type,start,end,y,direction));
   const deckFor=side=>side==='opposite'?platforms.find(deck=>deck.opposite):platforms.find(deck=>!deck.opposite&&deck.side===(side||preferredSide));
   const mini=p.miniHigh?miniHighRange(start,end,stop):null;
   function sample(d,side=preferredSide,x){

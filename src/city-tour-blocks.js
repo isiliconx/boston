@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {addBox,building,polygon,groundPolygon,boundsOf,unpack,lamp} from './city-geometry.js';
 import {hash} from './city-materials.js';
+import {addCoolidgeStreetscape} from './city-streetfront.js';
 
 // Building IDs are the actual MassGIS survey outlines, not invented rectangular lots.
 export const TOUR_BUILDING_IDS=new Set([6094,4600193,18902973,18901507,97284,97285,99811]);
@@ -229,12 +230,16 @@ function bushRows(bat,trees,cx,cz,count,radius,terrain,seed=7,clip=()=>true){
 }
 export function addTourContext(bat,path,frame,terrain){
  const slot=[],trees=[];
- const name=path.route==='Mattapan'?'Milton':path.route==='Green-B'?'Boston University Central':null;
+ const name=path.route==='Mattapan'?'Milton':path.route==='Green-B'?'Boston University Central':path.route==='Green-C'?'Coolidge Corner':null;
  const stop=name&&path.stops.find(s=>s.name===name);
  if(!stop)return {slot,trees,name};
  const center=d=>frame.point(d,-frame.spacing(d)*.5);
  const rail=(d,x)=>frame.point(d,x-frame.spacing(d)*.5);
  const {d}=stop;
+ if(path.route==='Green-C'){
+  addCoolidgeStreetscape(bat,trees,terrain);
+  return {slot,trees,name,point:center(d)};
+ }
  if(path.route==='Green-B'){
   const plaza=[[-3866,626.7],[-3798,637.7],[-3799.1,651.3],[-3868.2,640],[-3866,626.7]];
   plane(bat,plaza,terrain,0x998175);

@@ -10,6 +10,17 @@ export const mix = (a,b,f) => a+(b-a)*f;
 export class Batch {
   constructor() { this.buckets=new Map(); }
   add(g,m,uv=null) {
+    if(this.upperLimit){
+      const p=g.getAttribute('position');
+      let a=Infinity,b=-Infinity;
+      for(let i=0;i<p.count;i++){const z=p.getZ(i);a=Math.min(a,z);b=Math.max(b,z)}
+      const y=this.upperLimit(a,b);
+      for(let i=0;i<p.count;i++)if(p.getY(i)>y)p.setY(i,y);
+    }
+    if(this.pocketLimit!==undefined){
+      g.setAttribute('pocketLimit',new T.Float32BufferAttribute(
+        new Float32Array(g.getAttribute('position').count).fill(this.pocketLimit),1));
+    }
     if (uv) {
       const p=g.getAttribute('position'), tex=g.getAttribute('uv');
       for(let j=0;j<p.count;j++){const lookup=uv(p.getX(j),p.getY(j),p.getZ(j));tex.setXY(j,...lookup);}
@@ -89,7 +100,7 @@ export class Batch {
     }
     g.computeVertexNormals();this.add(g,m);
   }
-  finish(target=new T.Group()) {
+  finish(target=new T.Group(),wrap=null) {
     for(const [mat,gs] of this.buckets) {
       for(const g of gs)if(!g.index){
         const count=g.attributes.position.count;
@@ -104,7 +115,7 @@ export class Batch {
       const mesh=new T.Mesh(geo,mat);
       mesh.name='train:'+mat.name;
       if(mat.name==='glass')mesh.renderOrder=6;
-      target.add(mesh);
+      target.add(wrap?wrap(mesh):mesh);
       for(const g of gs)g.dispose();
     }
     this.buckets.clear();

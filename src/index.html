@@ -77,6 +77,7 @@
      </div>
      <strong id="nextName"></strong><div id="stopLine"><i></i></div>
      <div class="row detail"><span id="roadway"></span><span id="simTime"></span></div>
+     <button type="button" id="rideLoad" class="loadReading" data-do="load" hidden></button>
      <div id="nextTrain" hidden><span id="serviceStatus"></span>
         <button id="skipWait" data-do="skipWait" hidden><i data-icon="advance"></i>Skip to approach</button>
         <button id="islandTrack" data-do="crossIsland" title="Walk to the other side of the same platform (I)" hidden></button>
@@ -146,7 +147,17 @@
  <div id="pauseSign" class="dark" hidden>Paused</div>
 </main>
 <div id="loading" hidden>
- <div class="loaderFrame"><div id="loadingMark"></div><h1 id="loadingText"></h1><p id="loadingDetail"></p><div class="progress"><i></i></div><button data-do="map">Back to map</button></div>
+ <div class="loaderFrame">
+  <div id="loadingArt" aria-hidden="true" hidden><img id="loadingPicture" width="730" height="391" alt=""><span>3D preview</span></div>
+  <div id="loadingIntro">
+   <div id="loadingMark"></div>
+   <div id="loadingInfo"><span id="loadingLine"></span><h1 id="loadingText"></h1><span id="loadingStation"></span></div>
+  </div>
+  <div class="progress" aria-hidden="true"><i></i></div>
+  <p id="loadingDetail" role="status"></p>
+  <p id="loadingTip"></p>
+  <button data-do="map">Back to map</button>
+ </div>
 </div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="modal" aria-labelledby="modalTitle"><div id="dialogHeader"><h2 id="modalTitle"></h2><button class="icon" data-icon="close" data-do="dismiss" aria-label="Close"></button></div><div id="dialogBody"></div></dialog>

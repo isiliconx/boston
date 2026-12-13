@@ -1,3 +1,4 @@
+import {readOccupancy} from './crowding.js';
 const R = 6_371_008.8;
 const RAD = Math.PI / 180;
 const X = R * RAD * Math.cos(42.36 * RAD);
@@ -136,7 +137,7 @@ export function decodeFleet(network, payload, {now = Date.now() / 1000, previous
       route:rel(entity,'route'), direction:a.direction_id, bearing:a.bearing ?? null, raw:[a.longitude,a.latitude],
       stopId:match.stopId, stationId:match.stationId, snapError:match.distance, tripId:rel(entity,'trip'),
       stopSequence:Number.isFinite(a.current_stop_sequence)?a.current_stop_sequence:null,
-      headsign:trip?.attributes?.headsign ?? null, carriages:(Array.isArray(a.carriages)?a.carriages:[]).map(c=>c?.label).filter(Boolean)
+      headsign:trip?.attributes?.headsign ?? null, crowding:readOccupancy(a,updated), carriages:(Array.isArray(a.carriages)?a.carriages:[]).map(c=>c?.label).filter(Boolean)
     });
   }
   return {vehicles,source:SOURCE,fetchedAt:now,counts};
@@ -203,6 +204,24 @@ export function scheduledStopWindow(schedule,path,index){
   return {arrival,departure,publishedArrival:a,publishedDeparture,closeAt:departure-1/.56};
 }
 
+// Shared by the dispatch snapshots and the two close-up tracks in the
+// renderer. Evaluate those few visible trains every frame, without rebuilding
+// the full fleet or smoothing a stale position through a station.
+export function scheduledPose(path,schedule,unix){
+  let index=0;
+  while(index+1<path.stops.length&&unix>=scheduledStopWindow(schedule,path,index+1).arrival)index++;
+  const a=path.stops[index],b=path.stops[index+1];
+  const {arrival,departure,closeAt}=scheduledStopWindow(schedule,path,index);
+  if(!b||unix<=departure){
+    const door=Math.max(0,Math.min(1,(unix-arrival)*.70,1-(unix-closeAt)*.56));
+    return {stop:a,d:a.d,speed:0,status:'STOPPED_AT',door};
+  }
+  const delta=scheduledStopWindow(schedule,path,index+1).arrival-departure;
+  const x=Math.min(1,Math.max(0,(unix-departure)/Math.max(1,delta)));
+  return {stop:b,d:a.d+(b.d-a.d)*x*x*(3-2*x),speed:(b.d-a.d)*6*x*(1-x)/Math.max(1,delta),
+    status:'IN_TRANSIT_TO',door:0};
+}
+
 // Schedule snapshots are deliberately non-live. Hours >=24 belong to the
 // preceding service day. The archive cannot imply service beyond its dates.
 export function scheduledFleet(network,timetable,unix=Date.now()/1000){
@@ -219,19 +238,8 @@ export function scheduledFleet(network,timetable,unix=Date.now()/1000){
         const start=g.departures[i],t=clock-start;
         if(t<tt[0]-35||t>tt[tt.length-2]+35)continue;
         const schedule={day,group:gi,index:i,origin:midnight+start,times:tt};
-        let p=0;
-        while(p+1<path.stops.length&&unix>=scheduledStopWindow(schedule,path,p+1).arrival)p++;
-        const a=path.stops[p],b=path.stops[p+1];
-        const depart=scheduledStopWindow(schedule,path,p).departure;
-        const stop=!b||unix<=depart;
-        let d=a.d,speed=0;
-        if(!stop){
-          const delta=scheduledStopWindow(schedule,path,p+1).arrival-depart;
-          const x=Math.min(1,Math.max(0,(unix-depart)/Math.max(1,delta)));
-          d+=(b.d-a.d)*x*x*(3-2*x);
-          speed=(b.d-a.d)*6*x*(1-x)/Math.max(1,delta);
-        }
-        vehicles.push(scheduleEntry(path,schedule,stop?a:b,d,speed,stop?'STOPPED_AT':'IN_TRANSIT_TO',unix));
+        const pose=scheduledPose(path,schedule,unix);
+        vehicles.push(scheduleEntry(path,schedule,pose.stop,pose.d,pose.speed,pose.status,unix));
       }
     }
   }

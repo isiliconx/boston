@@ -75,6 +75,26 @@ dialog{background:white;margin:auto;padding:0;max-width:min(92vw,480px);width:10
  #bottomHUD.compactRide #control svg{display:none}
  #bottomHUD.compactRide .monitor .detail{font-size:9px}
 }
+/* Route-specific first ride. Support narrow and short screens without
+   changing the position of the Back button while shader counts update. */
+#loading{background:radial-gradient(ellipse at 50% 23%,#223342,#0e1720 74%);overflow:auto;padding:max(18px,env(safe-area-inset-top)) 0 max(18px,env(safe-area-inset-bottom))}
+.loaderFrame{width:min(490px,86vw)}
+#loadingArt{height:clamp(148px,30vh,256px);position:relative;border-radius:12px;overflow:hidden;background:#162433;box-shadow:0 9px 24px #07101745;margin-bottom:28px}
+#loadingArt img{width:100%;height:100%;object-fit:cover}
+#loadingArt:after{content:"";inset:0;position:absolute;box-shadow:inset 0 0 0 1px #ffffff1a;border-radius:12px}
+#loadingArt span{position:absolute;left:12px;bottom:11px;color:#f2f5f8;background:#101922bb;font-size:10px;font-weight:570;padding:4px 7px;border-radius:4px}
+#loadingIntro{display:flex;align-items:center;gap:17px}
+#loadingMark{flex:none}
+#loadingLine{font:600 11px/1.3 var(--mono);letter-spacing:1.2px;color:#adbed0;text-transform:uppercase}
+#loadingInfo{min-width:0}#loadingStation{color:#c1cedb;font-size:14px}
+.loaderFrame h1{font-size:clamp(23px,4.8vw,31px);margin:3px 0 5px;overflow-wrap:anywhere}
+.loaderFrame .progress{height:3px;margin-top:26px}
+#loadingDetail{margin:13px 0 0;color:#ecf3fa;font-size:13px;font-weight:560;font-variant-numeric:tabular-nums}
+#loadingTip{max-width:420px;margin:3px 0 0;color:#9fb2c5;font-size:13px}
+.loaderFrame button{margin-top:18px;border:1px solid #a9bcd036;left:0;padding:9px 13px;font-weight:580}
+@media(max-height:555px){#loadingArt{display:none}.loaderFrame .progress{margin-top:16px}.loaderFrame button{margin-top:10px}}
+@media(max-width:421px){#loadingIntro{gap:12px}#loadingLine{font-size:10px}.loaderFrame .badge{width:45px;height:45px;font-size:25px}}
+@media(prefers-reduced-motion:reduce){.loaderFrame .progress i{animation:none;width:100%;background:linear-gradient(90deg,var(--route),#d4e1ef,#344756)}}
 /* Walk controls share the same edge rhythm as the ride HUD. */
 #walk i,#quickOff i,#endWalk i,#skipWait i,#lineEnd i{display:flex}
 #quickOff,#useDoor.available{color:#0b312a;background:#9ce7cb}
@@ -395,6 +415,84 @@ dialog{background:white;margin:auto;padding:0;max-width:min(92vw,480px);width:10
 }
 .transferGuideHeading{display:flex;align-items:center;gap:4px}
 .transferGuideBearing{flex:none;color:#a3e7cb}
+
+/* A reversible walk and a train connection have different destinations.
+   Keep them one tap apart without burying either in a long platform list. */
+#modal[data-topic=transfers] .stationLists{
+ display:flex;gap:5px;margin:11px 17px;padding:4px;border-radius:11px;background:#0c161f;
+}
+.stationLists button{
+ display:inline-flex;flex:1;gap:7px;align-items:center;justify-content:center;
+ font-size:13px;font-weight:630;color:#d7e4ee;min-height:40px;border-radius:8px;white-space:nowrap;
+}
+.stationLists button:hover{background:#ffffff12}
+.stationLists [aria-pressed=true]{background:#334959;color:#f4fff9;box-shadow:inset 0 0 0 1px #b4e1d33b}
+.stationLists [aria-pressed=true] svg{color:#a2e1c6}
+.transferGroup .visitRow{align-items:center;padding-block:13px}
+.visitIcon{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;color:#bff2db;background:#9cebc81e}
+.visitRow .transferLine{color:#bdd6cf;font-weight:560}
+#dialogBody p.visitGuide{margin:0 4px 13px;line-height:1.45;color:var(--transfer-muted);font-size:13px}
+#transferGuide [hidden],#modal[data-topic=transfers] [hidden]{display:none!important}
+@media(max-width:380px){
+ .stationLists button{font-size:12px;gap:4px;padding-inline:3px}
+ #modal[data-topic=transfers] .stationLists{margin:8px}
+ .transferGroup .visitRow{column-gap:7px;padding-left:7px}
+}
+@media(max-height:520px){
+ #modal[data-topic=transfers] .stationLists{margin:6px 14px}
+ .stationLists button{min-height:32px}
+ .transferSign{padding-block:10px}
+ #dialogBody p.visitGuide{margin-bottom:7px;font-size:12px}
+}
+
+@media(min-width:650px){
+ #ride #transferTrigger.withExits span::after{content:" & exits"}
+}
+
+.walkStation{display:flex;align-items:center;gap:13px;width:100%;padding:13px 14px;margin:1px 0 14px;
+ background:#e9f6ef;border-radius:13px;color:#163d32;text-align:left}
+.walkStation:hover{background:#def1e7}.walkStation:focus-visible{outline:2px solid #117359}
+.walkStation i{display:grid;place-items:center;width:37px;height:37px;background:#195949;border-radius:11px;color:#effcf6}
+.walkStation span{display:grid;gap:3px;flex:1}.walkStation b{font-size:15px;font-weight:660;letter-spacing:-.02em}
+.walkStation small{font-size:12px;color:#45685d}
+dialog[data-topic=stationPlatforms] .quiet{font-size:13px;color:#235944;font-weight:560;margin-top:11px;padding-block:9px}
+.loadReading{width:100%;display:flex;align-items:center;text-align:left;gap:7px;min-height:27px;font-size:11px;letter-spacing:-.01em;border-radius:6px;color:inherit;background:none;white-space:nowrap}
+.loadReading[hidden]{display:none!important}
+.loadReading>span:nth-last-child(2){margin-left:auto;font-size:10px;color:#536472}
+.loadReading b{font-weight:600}
+.loadReading svg{flex-shrink:0;opacity:.65}
+.loadReading:hover{background:#62747f12}
+.loadReading:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+#mapLoad{margin:-5px 0 7px}
+#rideLoad{margin:5px 0 -4px;gap:5px}
+#rideLoad>span:nth-last-child(2){color:#c7d4df}
+.loadMeter{display:inline-flex;align-items:end;height:12px;gap:2px;flex-shrink:0}
+.loadMeter i{display:block;height:100%;width:4px;background:currentColor;opacity:.16;border-radius:2px}
+.loadMeter i:first-child{height:50%}.loadMeter i:nth-child(2){height:62%}.loadMeter i:nth-child(3){height:75%}.loadMeter i:nth-child(4){height:87%}
+.l0,.l1{--load-ink:#00846c}.l2{--load-ink:#137fad}.l3{--load-ink:#bd6605}.l4{--load-ink:#c63234}
+.dark .l0,.dark .l1{--load-ink:#79e0b8}.dark .l2{--load-ink:#92d7ef}.dark .l3{--load-ink:#ffbd69}.dark .l4{--load-ink:#ff8c7f}
+.loadMeter .on{opacity:1;background:var(--load-ink)}
+.loadTitle{color:#506174;font-size:13px}.loadTitle span{font-weight:650;color:#1e2a38}
+.loadHero{display:flex;align-items:center;gap:11px;margin:14px 0 6px}
+.loadHero b{font-size:24px;letter-spacing:-.04em}
+.loadHero .loadMeter{height:22px;gap:3px}.loadHero .loadMeter i{width:6px}
+.loadCars{border-block:1px solid var(--stroke);padding:9px 0;margin:14px 0}
+.loadCars>div{display:grid;grid-template-columns:minmax(65px,1fr) minmax(54px,2fr) minmax(80px,auto);align-items:center;gap:12px;font-size:12px;line-height:1.5;min-height:29px}
+.loadCars>div>span:first-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--mono)}
+.loadCars b{text-align:right;font-weight:600}
+.carGauge{display:block;height:8px;border-radius:3px;background:#e8edf0;overflow:hidden}
+.carGauge i{display:block;height:100%;background:var(--load-ink);border-radius:3px}
+#dialogBody .loadNote{font-size:12px;color:#586675}
+@media(max-width:760px),(max-height:650px){
+ #mapLoad{margin:0 0 4px}
+ #rideLoad{margin:3px 0 -4px;font-size:10px;gap:3px;min-height:23px}
+ #rideLoad>span:nth-last-child(2){font-size:9px}
+ #rideLoad .loadMeter{gap:1px}#rideLoad .loadMeter i{width:3px}
+}
+@media(max-height:570px) and (orientation:landscape){
+ #mapLoad{min-height:22px}#rideLoad .loadMeter{display:none}
+ #ride.atDesk #rideLoad,#ride.onPlatform:has(#islandTrack:not([hidden])) #rideLoad{display:none}
+}
 </style>
 </head>
 <body>
@@ -465,6 +563,7 @@ dialog{background:white;margin:auto;padding:0;max-width:min(92vw,480px);width:10
      </div>
      <strong id="nextName"></strong><div id="stopLine"><i></i></div>
      <div class="row detail"><span id="roadway"></span><span id="simTime"></span></div>
+     <button type="button" id="rideLoad" class="loadReading" data-do="load" hidden></button>
      <div id="nextTrain" hidden><span id="serviceStatus"></span>
         <button id="skipWait" data-do="skipWait" hidden><i data-icon="advance"></i>Skip to approach</button>
         <button id="islandTrack" data-do="crossIsland" title="Walk to the other side of the same platform (I)" hidden></button>
@@ -534,7 +633,17 @@ dialog{background:white;margin:auto;padding:0;max-width:min(92vw,480px);width:10
  <div id="pauseSign" class="dark" hidden>Paused</div>
 </main>
 <div id="loading" hidden>
- <div class="loaderFrame"><div id="loadingMark"></div><h1 id="loadingText"></h1><p id="loadingDetail"></p><div class="progress"><i></i></div><button data-do="map">Back to map</button></div>
+ <div class="loaderFrame">
+  <div id="loadingArt" aria-hidden="true" hidden><img id="loadingPicture" width="730" height="391" alt=""><span>3D preview</span></div>
+  <div id="loadingIntro">
+   <div id="loadingMark"></div>
+   <div id="loadingInfo"><span id="loadingLine"></span><h1 id="loadingText"></h1><span id="loadingStation"></span></div>
+  </div>
+  <div class="progress" aria-hidden="true"><i></i></div>
+  <p id="loadingDetail" role="status"></p>
+  <p id="loadingTip"></p>
+  <button data-do="map">Back to map</button>
+ </div>
 </div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="modal" aria-labelledby="modalTitle"><div id="dialogHeader"><h2 id="modalTitle"></h2><button class="icon" data-icon="close" data-do="dismiss" aria-label="Close"></button></div><div id="dialogBody"></div></dialog>

@@ -1,3 +1,4 @@
+import {crowdingForRun,exchangeTargets,visibleRiderTarget} from './crowding.js';
 import {carryChoice} from './people-bags.js';
 import * as T from 'three';
 import { Batch, clamp, mix } from './trainGeo.js';
@@ -498,7 +499,7 @@ function pickSeats(anchors,n,p,eye,rand,stand){
   return selected;
 }
 let usage=0;
-function proceduralCommuters({train,run,quality='medium',boarding=false}={}) {
+function proceduralCommuters({train,run,quality='medium',boarding=false,crowding}={}) {
   const people=[];
   if(!train?.cars?.length)return {update(){},dispose(){},people};
   usage++;
@@ -507,7 +508,7 @@ function proceduralCommuters({train,run,quality='medium',boarding=false}={}) {
   const slight=quality==='low', crowded=quality==='high';
   for(const [i,car] of train.cars.slice(0,crowded?2:1).entries()){
     const lead=i===0,p=car.profile, eye=lead?train.passenger.z:3.1;
-    const count=lead?(p.heritage?2:p.articulated?(slight?2:3):slight?3:crowded?6:5):1;
+    const count=crowding?visibleRiderTarget(crowding,car,{index:i,quality}):lead?(p.heritage?2:p.articulated?(slight?2:3):slight?3:crowded?6:5):1;
     const anchors=seatAnchors(car,lead);
     const chairs=pickSeats(anchors,count,p,eye,r,lead&&!p.heritage&&!slight);
     for(const [j,seat] of chairs.entries()){
@@ -579,6 +580,7 @@ export function clearOfWindow(slot,windowEye){
 }
 export function cabinSlots(car,{lead=false,eye=0,count=6,standing=null,windowEye=null,rand=Math.random}={}){
  const p=car.profile,all=seatAnchors(car,lead);
+ const standees=Array.isArray(standing)?standing:standing?[standing]:[];
  const selected=[],avail=all.seated.map(x=>({...x,rank:rand()}));
  const preferences=lead?[
    [-2.94,-1],[-4.25,1],[-6.78,1],[-7.65,-1],[-9.55,-1],[-11.80,1],
@@ -591,7 +593,7 @@ export function cabinSlots(car,{lead=false,eye=0,count=6,standing=null,windowEye
    if(!clearOfWindow(slot,windowEye))continue;
    const z=slot.z;
    if(selected.some(a=>a.s===slot.s&&Math.abs(a.z-z)<(p.heritage?.88:.88)))continue;
-   if(standing&&standing.s===slot.s&&Math.abs(standing.z-z)<.86)continue;
+   if(standees.some(o=>o.s===slot.s&&Math.abs(o.z-z)<.86))continue;
    if(p.id==='red'||p.id==='orange'){
     const rail=sideDoors(p,slot.s).some(d=>[-1,1].some(k=>Math.abs(z-d-k*(p.doorW*.5+.161))<.209));
     if(rail)continue;
@@ -616,6 +618,10 @@ function carSeatPoint(seat){
 export function createCommuters(options={}){
  const {train,quality='medium',existing=[],openingCam,arriving=false}=options;
  let run=options.run;
+ const crowding=options.crowding??crowdingForRun(run,{serviceTime:options.crowdTime??run?.serviceTime});
+ const targets=exchangeTargets(crowding,quality);
+ // The pose-only Node harness has no ride clock or stop. A measured test
+ // can provide a crowding model explicitly without changing legacy fixtures.
  if(typeof document==='undefined')return proceduralCommuters(options);
  const people=[];
  if(!train?.cars?.length)return {people,update(){},dispose(){},pickExit(){return null;},adopt(){return false;}};
@@ -680,19 +686,33 @@ export function createCommuters(options={}){
   const reader=!activity&&short&&lap&&['sam','maya'].includes(actor.style.id)&&phase%4.6<2.2;
   return {...actor,actor,pose,seat,index,car,phase,lap,reader,activity,claimed:false,isNew:false};
  }
+ let standingRemaining=targets.alight;
  for(const [index,car] of train.cars.entries()){
   const p=car.profile,eye=index===0?train.passenger.z:Math.min(3.1,.20*car.length);
-  const n=p.heritage?(q===2?6:4):p.articulated?q===2?7:q===1?5:3:index===0?(q===2?9:q===1?7:4):(q===2?5:q===1?3:2);
+  const n=visibleRiderTarget(crowding,car,{index,quality,arriving});
   const inherited=existing.filter(r=>r.car===car);
   const s=run?.stop?.side<0?-1:1;
-  const z=sideDoors(p,s).slice().sort((a,b)=>Math.abs(a-(index===0?eye-4.1:0))-Math.abs(b-(index===0?eye-4.1:0)))[0];
+  const doors=sideDoors(p,s).slice().sort((a,b)=>Math.abs(a-(index===0?eye-4.1:0))-Math.abs(b-(index===0?eye-4.1:0)));
   const windowEye=(openingCam?.carIndex??0)===index&&Math.abs(openingCam?.side??0)>.45?
    {x:openingCam.side,z:train.passenger.z+(openingCam.walk??0)}:null;
-  let stand=!arriving&&!inherited.length&&Number.isFinite(z)&&(q>=1||index===0)&&(p.width>2.58||p.heritage)?cabinStandingAnchor(car,s,z,rand()):null;
-  if(!clearOfWindow(stand,windowEye))stand=null;
-  const count=Math.max(2,n-(stand||arriving?1:0)-Math.min(2,inherited.length));
+  const stand=[];
+  // Put a bounded sample of already-standing riders in safe door-side
+  // pockets before the car is visible. Never spawn an exit at an open sill.
+  if(!inherited.length&&standingRemaining>0&&(q>=1||index===0||arriving)){
+   const wanted=Math.min(n,standingRemaining,index===0&&targets.alight>=3?2:1);
+   for(const z of doors){
+    if(stand.length>=wanted)break;
+    const slot=cabinStandingAnchor(car,s,z,rand());
+    if(!clearOfWindow(slot,windowEye)||stand.some(x=>Math.abs(x.z-slot.z)<1.35))continue;
+    const [nearLo,nearHi]=p.articulated?[-p.length*.42,p.length*.42]:[-p.length*.45,p.length*.45];
+    if(slot.z<nearLo||slot.z>nearHi)continue;
+    stand.push(slot);
+   }
+   standingRemaining-=stand.length;
+  }
+  const count=Math.max(0,n-stand.length-inherited.length);
   const slots=cabinSlots(car,{lead:index===0,eye,count,standing:stand,windowEye,rand});
-  if(stand)slots.push(stand);
+  slots.push(...stand);
   for(const rider of inherited)addFromThreshold(rider,car,index,s);
   for(const [k,x]of slots.entries())people.push(make(car,index,x,k,rand()*8.2));
  }
@@ -756,5 +776,5 @@ export function createCommuters(options={}){
  }
  function returnRider(p){if(p&&people.includes(p))p.claimed=false;}
  function dispose(){if(frozen)return;frozen=true;for(const p of people)p.dispose();people.length=0;}
- return {people,update,dispose,pickExit,release,forget,adopt,returnRider,berthSeats,continueAboard};
+ return {people,update,dispose,pickExit,release,forget,adopt,returnRider,berthSeats,continueAboard,crowding};
 }

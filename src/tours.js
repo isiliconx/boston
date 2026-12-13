@@ -2,6 +2,7 @@
 export const tours=[
  {poster:'Red',id:'Red-3-0',d:8462,view:'exterior',speed:14.8,cam:{orbitYaw:-.68,orbitPitch:.12,orbitRadius:17},name:'Across the Charles',desc:'Longfellow Bridge · Charles/MGH',hour:15.3,weather:'clear'},
  {poster:'Park',id:'Red-3-0',at:'Park Street',view:'passenger',cam:{carIndex:2,walk:-1.2,walkGoal:-1.2,side:-.19,pan:1.23,tilt:-.04,zoom:.92},name:'Change at Park Street',desc:'Step off · T for Green or I to cross for Alewife',hour:16.3,weather:'clear',fleet:'red'},
+ {poster:'Porter',id:'Red-3-0',at:'Porter',view:'passenger',stationStart:true,guidedExit:'escalator',name:'Ride Porter’s escalator',desc:'Step off the Red Line · 90 seconds up to the gates',hour:16.47,weather:'clear',fleet:'red'},
  {poster:'LastLight',id:'Red-3-0',d:8402,speed:13.65,view:'exterior',fleet:'red',weather:'clear',hour:16.18,sunHeight:-.6365,cam:{orbitYaw:-.52,orbitPitch:.09,orbitRadius:11.53},name:'Last light on the Charles',desc:'Red Line · Crossing at sunset',},
  {poster:'NightWindow',id:'Red-3-1',d:20212,speed:13.35,view:'passenger',fleet:'red',weather:'clear',hour:21.05,cam:{carIndex:1,windowDrop:.246,walk:.19,walkGoal:.19,side:-.985,pan:1.66,tilt:.135,zoom:.462},name:'Back Bay through the glass',desc:'Red Line · Alewife train after dark'},
  {poster:'Kendall',id:'Red-3-0',at:'Kendall/MIT',view:'passenger',cam:{zoom:.89,tilt:.004},name:'Step off at Kendall/MIT',desc:'Red Line · Walk, find a seat or change trains',hour:15.1,weather:'clear',fleet:'red'},

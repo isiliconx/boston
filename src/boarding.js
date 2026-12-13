@@ -467,18 +467,22 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
  let stateKey=null, doorTrain=null, closure=null, previousDoor=0, since=null, choseAt=-99;
  const crossing=[], incoming=new Map(), used=new Set();
  const counts={boarded:0,alighted:0,aborted:0};
- let sentOut=0,takenIn=0, nextIndex=0;
+ let sentOut=0,takenIn=0,nextIndex=0,quota={board:1,alight:1};
  function clearIncoming(keep){
   for(const [c,X]of incoming){
    if(c===keep||crossing.some(a=>a.consist===c))continue;
-   for(const p of X.people)p.actor.dispose();
+   if(!X.borrowed)for(const p of X.people)p.actor.dispose();
    incoming.delete(c);
   }
  }
- function keepArriving(consist,platformSide){
+ function keepArriving(consist,platformSide,trainCrowd,flowPlan){
   if(consist===train)return commuters;
   if(!consist?.cars?.length)return null;
   if(incoming.has(consist))return incoming.get(consist);
+  if(trainCrowd?.pickExit){
+   const borrowed={...trainCrowd,borrowed:true};
+   incoming.set(consist,borrowed);return borrowed;
+  }
   const donors=[],X={
    people:donors,berthSeats:commuters?.berthSeats,
    pickExit({car,z,side}){return donors.find(p=>p.car===car&&!p.claimed&&!p.circulation&&p.actor.ready&&Math.abs(p.actor.root.position.z-z)<.63&&p.actor.root.position.x*side>.30);},
@@ -495,9 +499,11 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
    const s=platformSide??run.side??run.stop?.side??1;
    const front=consist.cars.slice(0,initial.articulated?2:1);
    for(const [index,car] of front.entries()){
+    if(donors.length>=(flowPlan?.alight??1))break;
     const p=car.profile,doors=sideDoors(p,s).filter(z=>z>-p.length*.45&&(!p.articulated||Math.abs(z)<10));
     if(p.id==='type8')doors.sort((a,b)=>Number(!!trainStair(p,b,s))-Number(!!trainStair(p,a,s)));
     for(const z of doors.slice(0,p.heritage||p.articulated?1:3)){
+     if(donors.length>=(flowPlan?.alight??1))break;
      const g=car.sections?.[Number(p.articulated&&z>0)]??car.group;
      const actor=group.userData.createPassenger(nextIndex++);g.add(actor.root);
      const stair=trainStair(p,z,s);
@@ -607,6 +613,11 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
    if(!platform)return false;
    person={actor,source:X,member};
   }else{
+   const profile=g.car.profile;
+   const cap=profile.heritage?7:profile.articulated?10:13;
+   const inCar=X.people.filter(p=>p.car===g.car&&!p.claimed).length;
+   const onWay=crossing.filter(a=>a.consist===consist&&a.kind==='enter'&&a.path.gate.car===g.car).length;
+   if(inCar+onWay>=cap)return false;
    const opts=state.people.filter(p=>p.actor.ready&&p.side===g.side&&!p.locked&&!p.stepAside&&p.phaseType==='waiting'&&
     Math.abs(p.d-g.d)<=1.20&&(p.x-g.wx)*g.side<1.9)
     .sort((a,b)=>Math.abs(a.d-g.d)-Math.abs(b.d-g.d));
@@ -671,15 +682,15 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
    const {person,gate,to}=choose;person.stepAside=to;person.approachDoor=gate.key;
   }
  }
- function update({state,consist,trainD,stateOfTrain,door=0,time,dt,reduced,eye,anchor,view,playerDoor}){
+ function update({state,consist,trainD,stateOfTrain,trainCrowd,flowPlan,door=0,time,dt,reduced,eye,anchor,view,playerDoor}){
   const t=stateOfTrain;state.trainTiming=t;
   const near=consist?.cars?.length&&Math.abs(trainD-state.station.d)<3.22;
   const motion=t?.speed??0, docked=near&&motion<.10;
-  const X=consist&&Math.abs(trainD-state.station.d)<99?keepArriving(consist,state.nav.preferredSide):null;
+  const X=consist&&Math.abs(trainD-state.station.d)<99?keepArriving(consist,state.nav.preferredSide,trainCrowd,flowPlan):null;
   const opening=t?.commandOpen??(door>=.991&&previousDoor<=door+.0001);
   const definitelyOpen=docked&&opening&&door>=.976;
   if(doorTrain!==consist||stateKey!==state.key||door===0){
-   since=null;used.clear();sentOut=0;takenIn=0;
+   since=null;used.clear();sentOut=0;takenIn=0;quota=flowPlan??{board:1,alight:1};
    doorTrain=consist;stateKey=state.key;closure=null;
   }
   if(!opening&&door<previousDoor-.00001)closure=time;
@@ -692,7 +703,7 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
    if(stepEntry(a,time,dt,same?door:0,same&&definitelyOpen&&!gateTaken,!same||motion>.15,eye))crossing.splice(i,1);
   }
   for(const p of X?.people??[]){
-   if(X===commuters||p.claimed)continue;
+   if(X===commuters||X?.borrowed||p.claimed)continue;
    p.actor.root.visible=p.actor.ready;
    const lighting=riderLight(run.path,state.station.d,{cabin:true});
    if(p.circulation)walkRiderBerth(p,dt,{eye,animate:p.actor.ready,lighting,quality:'far',reduced});
@@ -700,7 +711,7 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
   }
   clearIncoming(consist);
   if(!definitelyOpen||!X||reduced||closure||(t?.automatic&&!t?.live&&!t?.terminal&&t?.dwell<2.65))return;
-  since??=time;
+  if(since===null){since=time;quota=flowPlan??{board:1,alight:1};}
   if(time-choseAt<.19||time-since<.14||crossing.length>=2)return;
   choseAt=time;
   const gates=berthDoors({train:consist,trainD,run,station:state.station,nav:state.nav,platformPosition,anchor,maxDistance:35});
@@ -711,15 +722,15 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
   // With alternatives, never fall back to the player's nearest gate just
   // because its berth happened to be the easiest for the crowd.
   const eligible=alternatives.length||protectedDoor?.active?alternatives:gates;
-  if(sentOut<1)for(const g of eligible){
+  if(sentOut<quota.alight)for(const g of eligible){
    if(tryStart({kind:'leave',state,consist,g,X,now:time,eye,view})){sentOut++;break;}
   }
-  if(takenIn<1&&time-since>.74){
+  if(takenIn<quota.board&&time-since>.74){
    for(const g of eligible)if(tryStart({kind:'enter',state,consist,g,X,now:time,eye,view})){takenIn++;break;}
-   if(takenIn===0)approachAlternate(eligible,state,X,eye);
+   if(!crossing.some(a=>a.kind==='enter'&&a.consist===consist))approachAlternate(eligible,state,X,eye);
   }
  }
- function takeOnboard(consist){
+ function releaseConsist(consist){
   const X=incoming.get(consist);
   if(!X)return [];
   for(let i=crossing.length-1;i>=0;i--){
@@ -729,7 +740,7 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
    crossing.splice(i,1);
   }
   incoming.delete(consist);
-  return X.people.filter(p=>!p.claimed);
+  return X.borrowed?[]:X.people.filter(p=>!p.claimed);
  }
  function dispose(){
   for(const a of crossing){
@@ -741,6 +752,7 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
   }
   crossing.length=0;clearIncoming(null);
  }
- return {update,dispose,takeOnboard,statistics:()=>({...counts,crossing:crossing.length,
+ return {update,dispose,takeOnboard:releaseConsist,releaseConsist(consist){for(const p of releaseConsist(consist))p.actor.dispose();},
+  statistics:()=>({...counts,target:{...quota},started:{board:takenIn,alight:sentOut},crossing:crossing.length,
   transfer:crossing.map(a=>({kind:a.kind,progress:a.at/a.path.length,door:a.path.gate.key,interrupt:a.interrupt?.choice??null}))})};
 }
