@@ -8,9 +8,12 @@ import {berthDoors,handoffPath} from '../../src/boarding.js';
 import {FLEET,sideDoors} from '../../src/trainSpec.js';
 import {trainStair,stairSurfaceY} from '../../src/train-stairs.js';
 import {stairOpenHalfWidth} from '../../src/npc-stairs.js';
+import {scheduledPlatformCalls} from '../../src/transit.js';
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const data=n=>JSON.parse(read('data/'+n+'.json'));
 const network=data('network'),terrain=data('city-terrain'),rail=data('transit-rail');
+const throughArrival=Date.parse('2027-01-25T10:46:48Z')/1000; // Published Monday 5:46 a.m. call
+const throughService='Green-B-816-1';
 function makeConsist(key,scene){
  const base=FLEET[key];
  const cars=Array.from({length:base.cars},(_,index)=>{
@@ -39,17 +42,28 @@ const geometry=[];
 const specs=[
  ['type7','Green-C-','Coolidge Corner'],['type7','Green-B-','Kenmore'],
  ['type7','Green-D-','Riverside'],['type8','Green-E-','Medford/Tufts'],['type8','Green-B-','Government Center'],
+ // The short-turn Green B starts/ends at Government Center; it cannot both
+ // board and alight. The Medford branch variant genuinely calls through it.
+ ['type8','Green-B-','Government Center',throughService],
  ['pcc','Mattapan-','Ashmont'],['pcc','Mattapan-','Milton'],['pcc','Mattapan-','Valley Road'],
  ['pcc','Mattapan-','Capen Street'],['pcc','Mattapan-','Mattapan'],
 ];
 let frames=0,adjust=0,profiles={};
-for(const [key,prefix,name] of specs){
- const candidates=network.paths.filter(p=>p.id.startsWith(prefix)&&p.stops.some(s=>s.name===name));
+for(const [key,prefix,name,pathId] of specs){
+ const candidates=network.paths.filter(p=>p.id.startsWith(prefix)&&(!pathId||p.id===pathId)&&p.stops.some(s=>s.name===name));
  for(const native of candidates.filter((p,i,a)=>i===a.findIndex(q=>p.direction===q.direction))){
   const scene=new T.Scene(),frame=createMetricFrame(native,terrain,rail),path=frame.path;
   const s=path.stops.find(q=>q.name===name),type=sectionAt(path,s.d).type;
+  if(native.id===throughService){
+   const at=native.stops.findIndex(stop=>stop.id===s.id);
+   assert.ok(at>0&&at<native.stops.length-1,'the demand fixture is a through-stop');
+   const calls=scheduledPlatformCalls(data('transit-schedule'),[{path:native,stop:native.stops[at],index:at}],
+     throughArrival,{lookAhead:0,limit:2});
+   assert.ok(calls.some(call=>call.arrival===throughArrival),'matching MBTA schedule call exists');
+  }
   const nav=platformNavigation({route:path.route,stop:s,type,frame});
-  const train=makeConsist(key,scene),run={side:s.side,d:s.d,path,frame,stop:s,speed:0,automatic:false};
+  const train=makeConsist(key,scene),run={side:s.side,d:s.d,path,frame,stop:s,speed:0,automatic:false,
+   ...(native.id===throughService?{serviceTime:throughArrival}:{})};
   park(train,frame,s.d);
   function options(){return berthDoors({train,trainD:run.d,run,station:s,nav,platformPosition:passengerLocation});}
   const gates=options().filter(g=>g.stair&&g.profile.id===key);if(!gates.length)continue;
@@ -139,12 +153,18 @@ function crowdRun(f,cut=Infinity,skip=false){
  assert.equal(last.crossing,0);
  return {...last,safe};
 }
-for(const f of geometry.filter((f,i,a)=>i===a.findIndex(v=>v.name===f.name&&v.key===f.key))){
+for(const f of geometry.filter((f,i,a)=>i===a.findIndex(v=>v.name===f.name&&v.key===f.key&&
+ (v.native===throughService)===(f.native===throughService)))){
  const q=crowdRun(f);
  console.log('Real dwell',f.native,f.key,f.name,q.boarded,q.alighted,q.safe);
+ if(f.native===throughService){
+  assert.equal(q.crowding?.source,'history');
+  assert.ok(q.flow?.board>0&&q.flow?.alight>0,'scheduled weekday through-stop has historically measured demand in both directions');
+ }
  if(q.boarded&&q.alighted&&q.safe>10)successful.push(f);
 }
 assert.ok(successful.map(v=>v.key).includes('pcc')&&successful.map(v=>v.key).includes('type7')&&successful.map(v=>v.key).includes('type8'),'stairs must work in both directions during normal dwell for all staircase fleets');
+assert.ok(successful.some(f=>f.native===throughService),'scheduled Green B through-service must physically complete both exchanges');
 let closes=0;
 for(const f of successful.filter((f,i,a)=>i===a.findIndex(v=>v.key===f.key))){
  for(let x=1.66;x<5.7;x+=.095)for(const jump of [false,true]){crowdRun(f,x,jump);closes++;}

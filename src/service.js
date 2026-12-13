@@ -1,10 +1,10 @@
 import {clamp,mix,nearestStop,sectionAt,stopAfter,lightRail} from './geometry.js';
 import {scheduledStopWindow,LIVE_BOARDING_MAX_AGE} from './transit.js';
 import {FLEET,chooseFleet} from './trainSpec.js';
+import {manualMotion,rollingDrag,approachRelease} from './physics.js';
 
 export const MPH=2.236936292;
 const gravity=9.80665;
-const rollingDrag=speed=>speed>.015?.022+.00028*speed**2:0;
 export const LINES=['Red','Orange','Blue','Green','Mattapan'];
 export const colors={Red:'#d72c3f',Orange:'#ec7913',Blue:'#126cbd',Green:'#008458',Mattapan:'#ac2540'};
 export const ink={Red:'#b82332',Orange:'#9b4402',Blue:'#075da8',Green:'#006949',Mattapan:'#982037'};
@@ -102,7 +102,7 @@ export class Run{
     this.live=mode==='ride'&&!vehicle.manual&&!vehicle.isScheduled;
     this.schedule=mode==='ride'&&vehicle.isScheduled&&vehicle.schedule&&Number.isFinite(vehicle.sampledAt)?vehicle.schedule:null;
     this.serviceTime=this.schedule?vehicle.sampledAt:null;
-    this.dwell=0;this.terminal=false;this.ended=false;this.lostBerth=null;this.a=0;this.tripStart=this.d;
+    this.dwell=0;this.terminal=false;this.ended=false;this.lostBerth=null;this.a=0;this.manualEffort=0;this.tripStart=this.d;
     const reportedIndex=path.stops.findIndex(s=>s.id===vehicle.stopId);
     const index=vehicle.status==='STOPPED_AT'&&reportedIndex>=0?reportedIndex:nearestStop(path,this.d),s=path.stops[index];
     const stopped=vehicle.status==='STOPPED_AT'&&Math.abs(this.d-s.d)<=45;
@@ -111,7 +111,7 @@ export class Run{
     if(this.live)this.observe(this.vehicle);
     if(stopped){this.d=s.d;if(!this.live||this.confirmedLiveBerth)this.open(true)}
     this.limit=this.plan(this.d).limit;
-    this.braking=false;this.wet=0;this.status='';
+    this.braking=false;this.wet=0;this.status='';this.release=null;
   }
   get stop(){return this.path.stops[this.next]}
   get remaining(){return this.stop.d-this.d}
@@ -164,7 +164,7 @@ export class Run{
   open(initial=false){
     if(!this.docked||this.commandOpen||this.ended)return false;
     const reacquired=this.live&&this.lostBerth===this.stop.id;
-    this.speed=0;this.a=0;this.lever=0;this.commandOpen=true;this.lostBerth=null;
+    this.release=null;this.speed=0;this.a=0;this.lever=0;this.commandOpen=true;this.lostBerth=null;
     this.side=this.stop.side;
     this.dwell=initial?(this.light?5:8):(this.light?11:18);
     this.terminal=this.next>=this.path.stops.length-1;
@@ -185,8 +185,8 @@ export class Run{
     if(this.automatic)this.takeControl();
     return this.commandOpen?this.close():this.open();
   }
-  takeControl(){this.mode='drive';this.live=false;this.schedule=null;this.lever=0}
-  handBack(){this.mode='ride';this.live=false;this.schedule=null;this.lever=0}
+  takeControl(){this.release=null;if(this.automatic)this.manualEffort=0;this.mode='drive';this.live=false;this.schedule=null;this.lever=0}
+  handBack(){this.mode='ride';this.live=false;this.schedule=null;this.lever=0;this.manualEffort=0}
   setLever(n){
     if(this.ended)return;
     this.takeControl();
@@ -198,7 +198,7 @@ export class Run{
     if(this.observation&&v.updated<=this.observation.updated)return;
     const age=Number.isFinite(v.updated)?Math.max(0,Date.now()/1000-v.updated):Infinity;
     const raw=v.reportedD??v.d;
-    this.observation={d:this.frame.fromNative?this.frame.fromNative(raw):raw,speed:v.speed,clock:this.clock-age,status:v.status,updated:v.updated,stopId:v.stopId,stationId:v.stationId};
+    this.observation={d:this.frame.fromNative?this.frame.fromNative(raw):raw,speed:v.speed,clock:this.clock-age,status:v.status,updated:v.updated,stopId:v.stopId,stationId:v.stationId,crowding:v.crowding??null};
   }
   skip(){
     if(this.next>=this.path.stops.length-1){this.ended=true;this.speed=0;return}
@@ -215,7 +215,7 @@ export class Run{
     const plan=this.plan(this.d);
     this.limit=plan.limit;
     if(this.interlock){
-      this.speed=0;this.a=0;
+      this.speed=0;this.a=0;this.manualEffort=0;
       if(this.automatic&&this.commandOpen&&!this.terminal){
         if(this.schedule){
           this.dwell=Math.max(0,this.serviceWindow.closeAt-this.serviceTime);
@@ -259,9 +259,9 @@ export class Run{
     if(this.ended)return;
     const remaining=this.remaining;
     if(remaining<this.speed*12+65&&remaining<270&&remaining>5&&this.lastCall!==this.next){this.lastCall=this.next;this.call('approach')}
-    const grade=this.gradeLoad(),drag=rollingDrag(this.speed),traction=this.tractionAt();
-    let requested;
+    const grade=this.gradeLoad(),traction=this.tractionAt(),cap=(this.pcc?32:this.light?45:55)/MPH;
     if(this.automatic){
+      const drag=rollingDrag(this.speed);
       const approach=Math.sqrt(2*.77*Math.max(0,remaining));
       let target=Math.min(plan.target,approach);
       if(this.live){
@@ -275,28 +275,48 @@ export class Run{
         const eta=this.serviceWindow.arrival-this.serviceTime;
         if(eta>5)target=Math.min(target,Math.max(.9,remaining/eta*1.18));
       }
-      if((remaining<.5&&this.speed<1.7||remaining<=0)&&(!this.live||this.confirmedLiveBerth)){
-        this.d=this.stop.d;this.speed=0;this.open();return;
+      const allow=!this.live||this.confirmedLiveBerth;
+      const jerk=this.light?1.25:1.07;
+      if(!allow||this.release?.stop!==this.stop.id)this.release=null;
+      if(allow&&remaining<=2.65){
+        // Treat a train already at rest inside the live capture allowance
+        // as seated in the berth. No jump just because a fresh fix arrived.
+        if(!this.speed&&remaining<=(this.live?.86:.002)){
+          if(Math.abs(remaining)<1e-6)this.d=this.stop.d;
+          this.open();return;
+        }
+        if(!this.release){
+          const curve=approachRelease(this.speed,this.a,remaining,jerk,this.brakeFull+grade);
+          if(curve)this.release={stop:this.stop.id,d:this.d,elapsed:0,curve};
+        }
+        if(this.release){
+          const leg=this.release,q=leg.curve.value(leg.elapsed+=dt);
+          this.d=q.done?this.stop.d:leg.d+q.travel;
+          this.speed=q.speed;this.a=q.a;this.braking=q.a<-.12;
+          this.lever=clamp(Math.round((q.a+grade+drag)*4/this.brakeFull),-4,0);
+          if(q.done)this.open();
+          return;
+        }
       }
       if(this.live&&!this.confirmedLiveBerth)target=Math.min(target,Math.sqrt(2*.77*Math.max(0,remaining-.82)));
-      let net=(target-this.speed)*1.85;
+      let net=remaining<=0&&this.speed>0?-this.brakeFull:(target-this.speed)*1.85;
       if(this.speed>0&&remaining>0&&remaining<=this.speed**2/1.48+.3)net=Math.min(net,-(this.speed**2)/(2*remaining));
       const effort=clamp(net+drag+grade,-this.brakeFull,traction);
-      requested=effort-drag-grade;
+      const requested=effort-drag-grade;
       this.lever=clamp(Math.round(effort/(effort<0?this.brakeFull:traction)*4),-4,4);
+      this.a+=clamp(requested-this.a,-jerk*dt,jerk*dt);
+      this.braking=this.a<-.12;
+      const prev=this.speed;
+      this.speed=clamp(this.speed+this.a*dt,0,cap);
+      if(this.speed<.005&&requested<=0){this.speed=0;this.a=0}
+      this.d+=.5*(prev+this.speed)*dt;
     }else{
-      const force=this.lever<0?(this.lever===-5?-2.05:this.lever*this.brakeFull/4):this.lever*traction/4;
-      requested=force-drag-grade;
-      if(this.speed<=.01&&this.lever<=0)requested=Math.min(0,requested);
       if(this.speed>this.limit+.5)this.secondsFast+=dt;
+      const step=manualMotion({speed:this.speed,effort:this.manualEffort,notch:this.lever,
+        traction,brake:this.brakeFull,grade,cap,dt,jerk:this.lever===-5?6:this.light?1.25:1.07});
+      this.manualEffort=step.effort;this.a=step.acceleration;
+      this.braking=this.a<-.12;this.speed=step.speed;this.d+=step.distance;
     }
-    const jerk=this.lever===-5?6:this.light?1.25:1.07;
-    this.a+=clamp(requested-this.a,-jerk*dt,jerk*dt);
-    this.braking=this.a<-.12;
-    const prev=this.speed;
-    this.speed=clamp(this.speed+this.a*dt,0,(this.pcc?32:this.light?45:55)/MPH);
-    if(this.speed<.005&&requested<=0){this.speed=0;this.a=0}
-    this.d+=.5*(prev+this.speed)*dt;
     if(this.d>this.path.stops.at(-1).d+this.tolerance){
       this.d=this.path.stops.at(-1).d+this.tolerance;this.speed=0;this.a=0;
       if(!this.automatic){this.missed++;this.ended=true}

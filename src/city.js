@@ -1,14 +1,19 @@
 import * as T from 'three';
-import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {clamp,hash,rng,materials,facadeCount} from './city-materials.js';
+import {clamp,hash,materials,facadeCount} from './city-materials.js';
 import {Y,MeshBatch,polygon,groundPolygon,terrainGrid,unpack,building,road,boundsOf,roadDist2,pointIn,parkTrees,lamp,addBox} from './city-geometry.js';
 import {landmarks} from './city-landmarks.js';
 import {createMfa,museumRoofs} from './city-mfa.js';
 import {createReflection} from './city-reflection.js';
 import {getTerrain} from './city-terrain.js';
+import {stationRoadside,parkRoadside} from './city-parking.js';
+import {shapeGroveLand,groveWings,roadCrossing,groveLight} from './riverside-approach.js';
+import {groveWorldDrop,groveCenter} from './riverside-bridge.js';
 import {createGround} from './city-ground.js';
+import {createWoodlands,groundWoodlands} from './city-woodland.js';
 import {createTrees} from './city-trees.js';
-import {createStreetTraffic} from './city-road-traffic.js';
+import {addParkedRoadCars,createStreetTraffic,genericRoadTraffic,isStreetRailCurb} from './city-road-traffic.js';
+import {createRoadVehicleAssets} from './road-vehicle-visuals.js';
+import {railTrafficGuard} from './road-traffic-clearance.js';
 import {crosswalks,findIntersections,startStreetDatum} from './city-streets.js';
 import {farragutFence,streetFurniture,surfaceGrate,luminaire,surveyedLights} from './city-furniture.js';
 import {createPedestrians,streetWalk} from './city-pedestrians.js';
@@ -17,7 +22,8 @@ import {addKendallTowers} from './city-kendall.js';
 import {buildRiverTowers,RIVER_TOWER_IDS} from './city-river-towers.js';
 import {createRiverfront,RIVERFRONT_IDS} from './city-riverfront.js';
 import {addAssemblyCorridor,assemblyRoofs,ASSEMBLY_ROOFS} from './city-assembly.js';
-import {addTourArchitecture,addTourContext,addTourCars,TOUR_BUILDING_IDS} from './city-tour-blocks.js';
+import {addTourArchitecture,addTourContext,TOUR_BUILDING_IDS} from './city-tour-blocks.js';
+import {renderStreetfrontTile,STREETFRONT_IDS} from './city-streetfront.js';
 export {getTerrain} from './city-terrain.js';
 const C=n=>new T.Color(n);
 const CUSTOM_SURVEYED=new Set([34619,31014,...missionChurchIds,...ASSEMBLY_ROOFS,...TOUR_BUILDING_IDS,...RIVER_TOWER_IDS,...RIVERFRONT_IDS]);
@@ -41,63 +47,6 @@ function finish(g,batches,mat,shadow=false,cast=false){
 function free(g){
  g.traverse(o=>{if(o.isMesh&&!o.userData.sharedGeometry)o.geometry.dispose();if(o.isInstancedMesh)o.dispose()});
  g.removeFromParent();g.clear();
-}
-function roadTraffic(g,rows,shared,mat,seed,size){
- const cars=[],colors=[0x787e87,0x354752,0x712928,0xd1d0c2,0x685e58,0x213241,0xc4a054,0x45484f];
- let r=rng(seed);
- for(const row of rows){
-  const {pts,width,cls,heights,len}=row;
-  if(r()<.37 || len<31 || cls>1 && r()<.52)continue;
-  const segments=[];let miles=0;
-  for(let i=1;i<pts.length;i++){
-   const [x,z]=pts[i-1],[u,v]=pts[i],l=Math.hypot(u-x,v-z);
-   if(l<.35)continue;segments.push({x,z,dx:(u-x)/l,dz:(v-z)/l,a:heights[i-1],b:heights[i],at:miles,l});miles+=l;
-  }
-  if(!segments.length||miles<31)continue;
-  const count=cls===0?Math.min(5,1+Math.floor(miles/65)):Math.min(3,1+Math.floor(miles/80));
-  const path={miles,segments,side:Math.min(3.3,Math.max(1.46,width*.23))};
-  for(let i=0;i<count;i++){
-   cars.push({path,speed:cls===0?15+r()*6:5.8+r()*6,phase:r()*miles,sign:r()>.44?1:-1,color:C(colors[Math.floor(r()*colors.length)]),w:1.68+r()*.37,len:3.7+r()*.98,hi:.96+r()*.26,van:r()>.89});
-   if(cars.length>=16)break;
-  }
-  if(cars.length>=16)break;
- }
- if(!cars.length)return null;
- const body=new T.InstancedMesh(shared.roundCar,shared.carBody,cars.length);
- const top=new T.InstancedMesh(shared.roundCar,shared.carGlass,cars.length);
- const rubber=new T.InstancedMesh(shared.carWheel,shared.rubber,cars.length*4);
- const lamps=new T.InstancedMesh(shared.carBox,shared.autoLamp,cars.length*4);
- const shadow=new T.InstancedMesh(shared.carBox,shared.contact,cars.length);
- const all=[body,top,rubber,lamps,shadow];
- for(const m of all){m.userData.sharedGeometry=true;m.instanceMatrix.setUsage(T.DynamicDrawUsage);m.boundingSphere=new T.Sphere(new T.Vector3(size*.5,20,size*.5),size*.78+54);g.add(m)}
- cars.forEach((p,i)=>{
-  body.setColorAt(i,p.color);top.setColorAt(i,C(p.van?0x68737a:0x344451));
-  for(let n=0;n<4;n++)lamps.setColorAt(i*4+n,C(n<2?0xfff3e4:0xe33e22));
- });
- const O=new T.Object3D();
- return {update(time){
-  for(let i=0;i<cars.length;i++){
-   const p=cars[i],m=p.path.miles;
-   const off=((p.phase+p.speed*time*p.sign)%m+m)%m;
-   const s=p.path.segments.find(v=>v.at+v.l>=off)??p.path.segments.at(-1),delta=off-s.at;
-   const x=s.x+s.dx*delta-s.dz*p.sign*p.path.side,z=s.z+s.dz*delta+s.dx*p.sign*p.path.side;
-   const y=T.MathUtils.lerp(s.a,s.b,clamp(delta/s.l,0,1)),heading=Math.atan2(s.dx*p.sign,s.dz*p.sign),co=Math.cos(heading),si=Math.sin(heading);
-   const taper=clamp(Math.min(off,m-off)*.53,.002,1);
-   const t=(mesh,j,u,v,h,w,hi,l,roll=0)=>{
-    O.position.set(x+u*co+v*si,y+h,z-u*si+v*co);O.rotation.set(0,heading,roll,'YXZ');
-    O.scale.set(w*taper,hi*taper,l*taper);O.updateMatrix();mesh.setMatrixAt(j,O.matrix);
-   };
-   t(body,i,0,0,.56,p.w,.67,p.len);
-   t(top,i,0,-.12,p.hi,p.w*.86,p.van?.94:.53,p.len*(p.van?.70:.48));
-   t(shadow,i,0,0,.013,p.w*1.04,.014,p.len*.97);
-   for(let k=0;k<4;k++){
-    const si=k%2?1:-1,fr=k<2?1:-1;
-    t(rubber,i*4+k,si*p.w*.475,fr*p.len*.32,.30,.59,.24,.59,Math.PI/2);
-    t(lamps,i*4+k,si*p.w*.341,fr*(p.len*.489),.56,.28,.132,.085);
-   }
-  }
-  for(const m of all)m.instanceMatrix.needsUpdate=true;
- }};
 }
 function clearance(path,frame,tileSize){
  const map=new Map();
@@ -195,11 +144,14 @@ export function createCity({scene,data,terrain=data?.terrain,project,unproject,p
  }
  const terrainAt=(x,z)=>getTerrain(terrain,x,z);
  const flatten=railDatum(path,frame),streetDatum=startStreetDatum(path,frame);
- const worldTerrain=(x,z)=>flatten(x,z,terrainAt(x,z));
+ const riverside=path?.route==='Green-D'&&path.stops.some(s=>s.parentId==='place-river');
+ const crossingSite=riverside?roadCrossing(path,frame):null;
+ const worldTerrain=(x,z)=>flatten(x,z,terrainAt(x,z))-(riverside?groveWorldDrop(x,z):0);
  const world=new T.Group();world.name='Boston · MassGIS surface';scene.add(world);
- const sharedStreet=createStreetTraffic(path,frame,world);
  const pedestrians=createPedestrians(world);
- const resources=materials(),{mat}=resources,ground=createGround(data.ground,reuseGround),forest=createTrees();
+ const resources=materials(),{mat}=resources,ground=createGround(data.ground,reuseGround),forest=createTrees(),woodland=createWoodlands();
+ const cars=createRoadVehicleAssets(),railGuard=railTrafficGuard(path,frame);
+ const sharedStreet=createStreetTraffic(path,frame,world,{assets:cars,guard:railGuard,material:mat.road});
  const far=new T.Group();far.name='Boston skyline';
  const riverfront=createRiverfront(data,worldTerrain,forest,mat);world.add(riverfront.group);
  const allWater=new T.Group();allWater.name='Boston water horizons';world.add(allWater);
@@ -224,15 +176,9 @@ export function createCity({scene,data,terrain=data?.terrain,project,unproject,p
  scene.onBeforeRender=beginCityReflection;
  const roots=new Map, queue=[];
  const coverage=clearance(path,frame,size);
- const curbPositions=path.route==='Green-E'?path.stops.filter(stop=>['Fenwood Road','Riverway'].includes(stop.name)).map(s=>frame(s.d).position):[];
+ const curbPositions=path.route==='Green-E'?path.stops.filter(stop=>isStreetRailCurb(stop.name)).map(s=>frame(s.d).position):[];
  const shared={
-  carBox:new T.BoxGeometry(),roundCar:new RoundedBoxGeometry(1,1,1,1,.16),carWheel:new T.CylinderGeometry(.49,.49,1,8,1),
-  carBody:new T.MeshStandardMaterial({color:0xffffff,metalness:.30,roughness:.41}),
-  carGlass:new T.MeshStandardMaterial({color:0xffffff,metalness:.3,roughness:.27}),
-  rubber:new T.MeshStandardMaterial({color:0x151513,roughness:1}),
-  autoLamp:new T.MeshStandardMaterial({color:0xffffff,emissive:0xffdb98,emissiveIntensity:.07}),
   lampPool:new T.MeshBasicMaterial({color:0xffffff,vertexColors:true,transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,toneMapped:false}),
-  contact:new T.MeshBasicMaterial({color:0x10181b,transparent:true,opacity:.36,depthWrite:false}),
  };
 const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800};
  const horizonMaterial=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.94,side:T.DoubleSide});
@@ -277,16 +223,24 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   addAssemblyCorridor(works,project,(x,z)=>worldTerrain(x,z));
   finish(assemblyDetail,works,mat,true,false);world.add(assemblyDetail);
  }
- const tourDetail=new T.Group();tourDetail.name='Surveyed Boston University and Lower Mills viewpoints';world.add(tourDetail);
- let tourContext=null;
- if(path?.route==='Green-B'||path?.route==='Mattapan'){
+ const tourDetail=new T.Group();tourDetail.name='Reconstructed corridor viewpoints';world.add(tourDetail);
+ let tourContext=null,parkedCars=null;
+ const roadside=stationRoadside(path,data,worldTerrain,railGuard);
+ if(path?.route==='Green-B'||path?.route==='Mattapan'||path?.route==='Green-C'){
   const pocket=createBatches();
   tourContext=addTourContext(pocket,path,frame,worldTerrain);
   if(tourContext.point){
    finish(tourDetail,pocket,mat,true,false);
-   addTourCars(tourDetail,tourContext.slot,shared,worldTerrain);
+   parkedCars=addParkedRoadCars(tourDetail,tourContext.slot,cars,worldTerrain,railGuard);
    if(tourContext.trees.length)forest.add(tourDetail,tourContext.trees,'near',true);
   }
+ }
+ if(riverside||roadside){
+  const pocket=createBatches();
+  if(riverside)groveWings(pocket,worldTerrain,crossingSite);
+  if(roadside)parkedCars=parkRoadside(tourDetail,pocket,cars,roadside);
+  tourContext={point:roadside?.entrance??{x:groveCenter[0],z:groveCenter[1]},trees:[],lot:true};
+  finish(tourDetail,pocket,mat,true,false);
  }
  const horizonMeshes=[];
  for(const block of backgroundBlocks.values())if(block.size){const mesh=new T.Mesh(block.geometry(),horizonMaterial);far.add(mesh);horizonMeshes.push(mesh);}
@@ -299,7 +253,13 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   g.position.set(ix*size,0,iz*size);
   const bat=createBatches(),green=C(0xd8d4b7),concrete=C(0xe0dfd2);
   const rawGround=(x,z)=>worldTerrain(ix*size+x,iz*size+z),grid=level==='near'?30:level==='mid'?52:75;
-  const segments=16,step=size/segments,heights=new Float32Array((segments+1)*(segments+1));heights.fill(NaN);
+  const xG=groveCenter[0]-ix*size,zG=groveCenter[1]-iz*size;
+  const lot=roadside?.entrance;
+  const lx=lot?.x-ix*size,lz=lot?.z-iz*size;
+  const cut=riverside&&xG>-55&&xG<size+55&&zG>-74&&zG<size+74;
+  const patch=lot&&lx>-126&&lx<size+126&&lz>-126&&lz<size+126?{x:lx,z:lz,w:126,h:127,grid:3.12}:
+   cut?{x:xG,z:zG,w:42,h:66,grid:2.59}:null;
+  const segments=patch&&!raw?.l?96:16,step=size/segments,heights=new Float32Array((segments+1)*(segments+1));heights.fill(NaN);
   const heightNode=(i,j)=>{
    if(i<0||i>segments||j<0||j>segments)return rawGround(i*step,j*step);
    const k=j*(segments+1)+i;
@@ -307,6 +267,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    return heights[k];
   };
   const groundAt=(x,z)=>{
+   if(patch&&Math.abs(x-patch.x)<patch.w&&Math.abs(z-patch.z)<patch.h)return rawGround(x,z);
    const i=Math.floor(x/step),j=Math.floor(z/step),u=x/step-i,v=z/step-j;
    const a=heightNode(i,j),b=heightNode(i+1,j),c=heightNode(i,j+1);
    return u+v<=1?a+(b-a)*u+(c-a)*v:heightNode(i+1,j+1)*(u+v-1)+b*(1-v)+c*(1-u);
@@ -342,8 +303,9 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   }
   const water=(raw?.w??[]).map(r=>unpack(r,S));
   const land=raw?.l?raw.l.map(r=>unpack(r,S)):[square(size)];
-  if(raw?.l){for(const p of land)groundPolygon(bat.ground,p,groundAt,concrete,grid);}
+  if(raw?.l){for(const p of land)groundPolygon(bat.ground,p,groundAt,concrete,grid,.125,patch);}
   else terrainGrid(bat.ground,size,groundAt,concrete,segments);
+  if(cut)shapeGroveLand(bat.ground,ix*size,iz*size,groundAt);
   if(water.length){
    for(const p of water)for(let j=0;j<p[0].length;j++){
     const a=p[0][j],b=p[0][(j+1)%p[0].length],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
@@ -365,12 +327,14 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   let trees=[];
   for(const pp of raw?.p??[]){
    const p=unpack(pp,S);
-   groundPolygon(bat.grass,p,(x,z)=>groundAt(x,z)+.055,green,grid);
+   groundPolygon(bat.grass,p,(x,z)=>groundAt(x,z)+.055,green,grid,.125,patch);
    if(!surveyed&&detailed)trees.push(...parkTrees(p,Math.floor(variants*20e6)));
    if(p[0])parkBoxes.push({p,b:boundsOf(p[0])});
   }
   const backedByTrees=(x,z)=>parkBoxes.some(({p,b})=>x>=b[0]&&x<=b[2]&&z>=b[1]&&z<=b[3]&&pointIn(x,z,p[0]));
   const roomAt=(x,z,margin=2)=>{
+   if(roadside?.occupied(x+ix*size,z+iz*size,margin))return false;
+   if(cut&&groveWorldDrop(x+ix*size,z+iz*size)>.075)return false;
    for(const {r,b} of footprints){
     if(x<b[0]-margin||x>b[2]+margin||z<b[1]-margin||z>b[3]+margin)continue;
     if(pointIn(x,z,r[0]))return false;
@@ -378,7 +342,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    }
    return !skip.some(([u,v,r])=>((x-u)**2+(z-v)**2)<(r+margin)**2)&&!wet(x,z);
   };
-  const shopCorridor=detailed&&(tourContext?.point&&Math.hypot((ix+.5)*size-tourContext.point.x,(iz+.5)*size-tourContext.point.z)<490||ix*size>-5000&&ix*size<1000&&iz*size>1350&&iz*size<3100||ix*size>-1825&&ix*size<800&&iz*size>-1300&&iz*size<1000);
+  const shopCorridor=detailed&&(!tourContext?.lot&&tourContext?.point&&Math.hypot((ix+.5)*size-tourContext.point.x,(iz+.5)*size-tourContext.point.z)<490||ix*size>-5000&&ix*size<1000&&iz*size>1350&&iz*size<3100||ix*size>-1825&&ix*size<800&&iz*size>-1300&&iz*size<1000);
   const commercial=shopCorridor?(raw?.r??[]).filter(r=>r[0]===1||r[0]===2&&r[1]/S>=9.15).filter(r=>!r[2]).flatMap(([,w,,f])=>{
    const p=roadPoints(f,S);
    return p.slice(1).map((b,i)=>[p[i],b,w*.5/S+11.8]);
@@ -400,6 +364,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
     const bb=boundsOf(poly[0]);
     const sample=poly[0].filter((_,i)=>i%Math.max(1,Math.floor(poly[0].length/9))===0).map(v=>groundAt(...v));
     const base=Math.min(groundAt((bb[0]+bb[2])/2,(bb[1]+bb[3])/2),...sample)-.16;
+    if(detailed&&STREETFRONT_IDS.includes(id)&&(yield* renderStreetfrontTile(bat,id,poly,ix*size,iz*size,base,groundAt)))continue;
     const neighborhood=Math.hypot(ix*size+(bb[0]+bb[2])*.5-ox,iz*size+(bb[1]+bb[3])*.5-oz);
     const ornament=detailed&&neighborhood<(lod==='high'?280:lod==='low'?92:188);
     building(bat,poly,h/S,style,id,level,base,rise/S,ornament,museumRoofs.has(id),ornament?front:null);
@@ -415,7 +380,8 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    const pts=[];
    for(let i=0;i<line.length-1;i++){
     const a=line[i],b=line[i+1];pts.push(a);
-    const n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/16);
+    const crossing=cut&&roadDist2(xG,zG,a,b)<65*65;
+    const n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/(crossing?3.5:16));
     for(let j=1;j<n;j++)pts.push([a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n]);
    }
    pts.push(line.at(-1));
@@ -478,7 +444,8 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    for(const row of rows){
     const blocked=interruptions.get(row);
     const continuous=blocked?(x,z)=>!blocked.some(([a,b,r])=>(x-a)**2+(z-b)**2<r):null;
-    road(bat,row.pts,row.cls,row.width,row.heights,true,drape,continuous);
+    const grove=cut&&row.cls===1&&row.width===8&&row.original.some((a,k)=>k&&roadDist2(xG,zG,a,row.original[k-1])<1);
+    road(bat,row.pts,row.cls,row.width,row.heights,true,drape,continuous,grove);
    }
    crosswalks(bat,junctions,roadGround,railNear,roomAt,size,Math.floor(variants*2e4));
    if(key==='-10,6'){
@@ -591,6 +558,16 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    const howFar=Math.hypot((ix+.5)*size-ox,(iz+.5)*size-oz);
    trees=trees.slice(0,howFar<430?155:115).map(row=>[...row,groundAt(row[0],row[1])]);
   }
+  if(!surveyed&&raw){
+   const budget=level==='terrain'?92:detailed?(lod==='low'?255:lod==='medium'?409:548):216;
+   const rows=groundWoodlands({key,raw,scale:S,roomAt,groundAt,detail:detailed,budget});
+   if(rows.length){
+    woodland.add(g,rows);
+    // Prefer the canopy mask when it coincides with an older procedural
+    // park tree; avoid doubled trunks.
+    trees=trees.filter(([x,z])=>!rows.some(c=>(c.x-x)**2+(c.z-z)**2<16));
+   }
+  }
   if(trees.length){
    const howFar=Math.hypot((ix+.5)*size-ox,(iz+.5)*size-oz);
    forest.add(g,trees,detailed&&howFar<(lod==='high'?390:270)?'near':level==='terrain'?'far':'mid',detailed&&lod!=='low'&&howFar<220);
@@ -617,12 +594,11 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('color',new T.Float32BufferAttribute(colors,4));geo.setIndex(idx);geo.computeBoundingSphere();
    const pool=new T.Mesh(geo,shared.lampPool);pool.renderOrder=2;g.add(pool);
   }
-  const localRoads=path.route==='Green-E'?rows.filter(row=>{
-   if(row.pts.some(([a,b])=>curbPositions.some(p=>Math.hypot(ix*size+a-p.x,iz*size+b-p.z)<38)))return false;
-   const [a,b]=row.pts[Math.floor(row.pts.length*.5)];
-   const p=streetDatum(ix*size+a,iz*size+b);return !p?.shared||p.dist>9.8;
-  }):rows;
-  const traffic=detailed?roadTraffic(g,localRoads,shared,mat,Math.floor(variants*1000007),size):null;
+  if(cut)for(const batch of [bat.road,bat.paving,bat.paint,bat.trim])groveLight(batch,ix*size,iz*size,crossingSite);
+  const traffic=detailed?genericRoadTraffic(g,rows,cars,{
+   ox:ix*size,oz:iz*size,seed:Math.floor(variants*1000007),guard:railGuard,streetDatum,
+   quality:lod,roadGround,parked:parkedCars?.footprints,excluded:p=>wet(p.x-ix*size,p.z-iz*size)&&p.y<1
+  }):null;
   finish(g,bat,mat,detailed,detailed&&lod==='high');
   return {g,level,traffic,walkers,actualLights,ix,iz};
  }
@@ -642,7 +618,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    if(roots.get(key)?.level!==level)queue.push({ix,iz,level,a,key});
   }
   queue.sort((a,b)=>a.a-b.a);
-  for(const [key,o] of roots)if(!wanted.has(key)){o.releaseGround?.();free(o.g);roots.delete(key);edition++}
+  for(const [key,o] of roots)if(!wanted.has(key)){o.releaseGround?.();o.traffic?.dispose();free(o.g);roots.delete(key);edition++}
  }
  // A borrowed ortho texture should be visible on this very frame, even
  // when the facade/road/vegetation workers have not completed their tile.
@@ -684,10 +660,9 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   mat.bulbs.emissiveIntensity=.05+night*.84;mat.towerlight.emissiveIntensity=night*.95;mat.retail.emissiveIntensity=night*.34;
   mat.road.roughness=.91-.54*wet;
   mat.road.bumpScale=.077-.034*wet;
-  shared.autoLamp.emissiveIntensity=.03+night*.43;
   shared.lampPool.opacity=night*(.39+wet*.19);
   riverfront.update(position);riverTowers.update(night);custom.update(time,night,wet,position);museum.update(night,position);missionChurch.update(night,position);
-  forest.update(ordinal);sharedStreet.update(time,night,wet,trainD,d,roadHold);
+  forest.update(ordinal);woodland.update(ordinal,night,wet);cars.atmosphere(night,wet);sharedStreet.update(time,night,wet,trainD,d,roadHold,position,quality);
   if(dist(x,z,ox,oz)>118||lod!==quality){
    target(x,z,quality);ox=x;oz=z;lod=quality;
   }
@@ -702,7 +677,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
     next.worker??=buildTile(next.ix,next.iz,next.level);
     const step=next.worker.next();
     if(step.done){
-     if(o){o.releaseGround?.();free(o.g);}
+     if(o){o.releaseGround?.();o.traffic?.dispose();free(o.g);}
      const tile=step.value;
      tile.releaseGround=ground.bind(tile.g,tile.ix,tile.iz);
      roots.set(next.key,tile);world.add(tile.g);edition++;complete++;
@@ -712,15 +687,15 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    if(waking)handoffDetailed=complete;
   }
   ground.update(performance.now());
-  for(const o of roots.values())if(o.traffic&&Math.hypot((o.ix+.5)*size-x,(o.iz+.5)*size-z)<675)o.traffic.update(time);
+  for(const o of roots.values())if(o.traffic&&Math.hypot((o.ix+.5)*size-x,(o.iz+.5)*size-z)<675)o.traffic.update(time,position);
   pedestrians.update(position,time,roots.values(),night,wet,quality,edition);
  }
  return {update,takeGround(position){return ground.takeGround(position??{x:ox,z:oz})},prepass(renderer,camera){
   if(world.visible){camera.updateMatrixWorld(true);reflection.before(renderer,scene,camera)}
  },stats(){return {tiles:roots.size,wanted:queue.length,remaining:Math.max(0,queue.length-wi),heightMatchedSkyline:heights,authoredSkyline,riverTowerCount:riverTowers.count,riverfrontTriangles:riverfront.group.visible?riverfront.triangles:0,assemblyBlocks,tourBuildings,tourScenery:tourDetail.visible,handoffDetailed,visible:world.visible,streetWalkers:pedestrians.stats(),surveyLights:[...roots.values()].reduce((n,v)=>n+v.actualLights,0),...reflection.stats(),...ground.stats()}},
  dispose(){
-  for(const o of roots.values()){o.releaseGround?.();free(o.g)}
-  ground.dispose();forest.dispose();sharedStreet.dispose();pedestrians.dispose();
+  for(const o of roots.values()){o.releaseGround?.();o.traffic?.dispose();free(o.g)}
+  ground.dispose();forest.dispose();woodland.dispose();sharedStreet.dispose();parkedCars?.dispose();cars.dispose();pedestrians.dispose();
   free(far);free(assemblyDetail);free(tourDetail);free(allWater);horizonMaterial.dispose();custom.dispose();museum.dispose();missionChurch.dispose();backdrop.geometry.dispose();backdrop.material.dispose();
   world.removeFromParent();world.clear();
   for(const v of Object.values(shared))v.dispose();

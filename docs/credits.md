@@ -26,3 +26,9 @@ Optional observations: [National Weather Service / KBOS](https://api.weather.gov
 ## Browser software
 
 [Three.js](https://threejs.org/) and the [meshoptimizer decoder](meshoptimizer-MIT.txt) are distributed under MIT. [Inter](https://rsms.me/inter/) and [IBM Plex Mono](https://github.com/IBM/plex) use the SIL Open Font License. See [the bundled notices](third-party.txt), which are also available in the application's Sources panel. The app embeds Latin font subsets from Fontsource. No font service or mapping SDK is loaded at runtime. Node, npm, esbuild, Playwright, Python geoprocessing utilities, FFmpeg and speech-generation tools are development tools, not required by the delivered browser file. Original simulation code and authored artwork are not a grant of rights in any third-party asset, mark or recording.
+## Rush Hour preview
+
+- [Historical ridership and coach occupancy](crowding.md): Massachusetts Bay Transportation Authority (MBTA) Fall 2025 rail demand, the December 2025 Mattapan program presentation, and optional live V3 coach reports. Trends are not individual rider records.
+- [Exit walks](station-visits.md), [hall studies and visual references](visit-halls.md), [street views](fare-outlook.md) and [Coolidge Corner](coolidge-corner.md). The reference photographs are linked for study, not embedded as texture sheets or distributed footage.
+- [Tree cover and offline mask](woodland.md): NOAA Office for Coastal Management, Coastal Change Analysis Program, 2021, via the Massachusetts Executive Office of Energy and Environmental Affairs. Silhouettes are original procedural artwork.
+- [Street vehicles and clearance](road-traffic.md), [wheelsets](train-running.md), [thresholds](train-doors.md), [track surface](rail-surfaces.md) and [driving](manual-physics.md).

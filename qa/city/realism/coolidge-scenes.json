@@ -1,0 +1,67 @@
+[
+  {
+    "id": "Green-C-832-0",
+    "name": "Coolidge Corner",
+    "d": 5775.923,
+    "view": "exterior",
+    "hour": 15,
+    "tag": "coolidge-beacon-looking-northeast",
+    "cameraGeo": [
+      -71.121186,
+      42.342036,
+      2.7,
+      -1.61,
+      25,
+      47
+    ],
+    "warm": 54
+  },
+  {
+    "name": "Coolidge Corner",
+    "d": 5775.923,
+    "view": "exterior",
+    "hour": 15,
+    "tag": "coolidge-beacon-median",
+    "cameraGeo": [
+      -71.1217,
+      42.34197,
+      5.5,
+      -0.64,
+      5,
+      53
+    ],
+    "warm": 19
+  },
+  {
+    "name": "Coolidge Corner",
+    "d": 5775.923,
+    "view": "exterior",
+    "hour": 16.5,
+    "tag": "coolidge-harvard-cinema-dusk",
+    "cameraGeo": [
+      -71.121898,
+      42.342661,
+      1.71,
+      -2.92,
+      21,
+      48
+    ],
+    "warm": 15
+  },
+  {
+    "name": "Coolidge Corner",
+    "d": 5731.923,
+    "view": "cab",
+    "hour": 15,
+    "tag": "coolidge-cab-approach",
+    "warm": 17
+  },
+  {
+    "name": "Coolidge Corner",
+    "d": 5780.923,
+    "view": "passenger",
+    "hour": 15,
+    "tag": "coolidge-passenger",
+    "warm": 17
+  }
+]

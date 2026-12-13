@@ -29,3 +29,26 @@ export function doorwayField(car,side,camera,target={}){
  if(total>0){target.doorDistance=Math.sqrt(minimum);target.doorPan=x/total}
  return target;
 }
+
+// The paired ceiling speaker positions are modeled from cabin dimensions,
+// not an assertion about a particular production car's wiring harness.
+export function speakerField(car,camera,target={}){
+ if(!car?.profile||!camera)return target;
+ const p=car.profile;
+ right.set(1,0,0).applyQuaternion(camera.quaternion);
+ car.group.updateWorldMatrix(true,false);
+ for(const section of car.sections??[])section.updateWorldMatrix(false,false);
+ const rails=p.heritage?[0]:[-1,1], at=p.length*.5;
+ let weighted=0,sum=0,rmin=Infinity;
+ for(const u of [-.66,-.28,.28,.66]){
+  const z=at*u,panel=car.sections?.[Number(z>0)]||car.group;
+  for(const rail of rails){
+   const y=p.shoulder-.27-Math.abs(rail)*.06;
+   v.set(rail*p.width*.234,y,z).applyMatrix4(panel.matrixWorld).sub(camera.position);
+   const d2=v.lengthSq(),gain=1/((d2+1.9)*(d2+1.9));
+   rmin=Math.min(rmin,d2);sum+=gain;weighted+=gain*v.dot(right)/Math.sqrt(d2+.16);
+  }
+ }
+ if(sum>0){target.paPan=weighted/sum;target.paDistance=Math.sqrt(rmin)}
+ return target;
+}

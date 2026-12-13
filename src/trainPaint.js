@@ -35,6 +35,19 @@ function getPatterns() {
         c.beginPath();c.moveTo(x,y);c.lineTo(x+15+r()*240,y+(r()-.5)*.8);c.stroke();
       }
     }),
+    doorSteel:canvas(384,384,(c,w,h)=>{
+      // Very light mill brush. The scene highlights and the door's
+      // kick-plate carry long-range variation; no repeated bands of grime.
+      const r=random(31081),p=c.createImageData(w,h);
+      for(let y=0;y<h;y++){
+        const stroke=(r()-.5)*8;
+        for(let x=0;x<w;x++){
+          const i=(y*w+x)*4,g=219+stroke+(r()-.5)*5;
+          p.data[i]=g;p.data[i+1]=g+1;p.data[i+2]=g+2;p.data[i+3]=255;
+        }
+      }
+      c.putImageData(p,0,0);
+    }),
     deck:canvas(1024,1024,(c,w,h)=>{
       // Flecked transit rubber, granular filler, dull shoe marks and small
       // hairlines. No dark tile grid: the seams are in the actual deck.
@@ -102,11 +115,11 @@ export function trainMaterials(p) {
     glass:phys('glass',new T.Color(p.glass).multiplyScalar(.48),.16,.10,{envMapIntensity:1.28,transparent:true,opacity:.25,depthWrite:false,forceSinglePass:true,clearcoat:1,clearcoatRoughness:.17}),
     deck:st('anti-slip floor',p.deck,.63,.05,{map:t.deck,bumpMap:t.deck,bumpScale:.00063,emissive:0x474543,emissiveIntensity:.056}),
     ceiling:st('enamel ceiling',p.id==='red'||p.id==='orange'?0xcdbfac:p.wall,.33,.185,{map:t.grunge}),
-    leaf:st('etched inner door leaf',0xbdc0bc,.39,.28,{map:t.steel,bumpMap:t.grunge,bumpScale:.0009}),
+    leaf:st('etched inner door leaf',p.id==='blue'?0xaeb6bc:0xbdc0bc,p.id==='blue'?.30:.385,.30,{map:t.doorSteel,bumpMap:t.doorSteel,bumpScale:.0007}),
     ivory:st('interior wall liners',p.wall,.48,.02,{emissive:p.wall,emissiveIntensity:.115}),
     vent:st('satin brushed steel fascia',0x9fa29d,.386,.39,{map:t.steel,envMapIntensity:1.06}),
     endCap:st('powder-coated yellow end wall',0xe7aa29,.415,.046,{emissive:0xb76b1b,emissiveIntensity:.13}),
-    threshold:st('abrasive door threshold',p.id==='red'||p.id==='orange'?0x246291:0xf2bb3d,.66,.01,{map:t.grunge}),
+    threshold:st('abrasive door threshold',p.id==='red'||p.id==='orange'?0x405b70:0xf2bb3d,.66,.01,{map:t.grunge}),
     grip:st('silicone hand loops',p.id==='red'||p.id==='orange'?0xc9c3b7:0x313032,.49,.068,{emissive:p.id==='red'||p.id==='orange'?0xa5a09b:0x000000,emissiveIntensity:.14}),
     polymer:st('interior fixtures',p.polymer??0x667474,.6,.02,{emissive:p.polymer??0x667474,emissiveIntensity:.10}),
     seat:phys('seat inserts',p.seats,.40,.03,{clearcoat:.14,clearcoatRoughness:.4,emissive:p.seats,emissiveIntensity:.14}),
@@ -178,6 +191,7 @@ function crrcDestinationMaterial(tex){
 }
 export function trainAtlas(p,serial,headsign,branch='',scale=1,path) {
   const rects={},crrc=p.id==='red'||p.id==='orange';
+  const jambTags=['A1','A2','B1','B2','C1','C2','D1','D2'];
   let tex=null;
   if(typeof document!=='undefined'){
     const canvas=document.createElement('canvas');
@@ -242,10 +256,34 @@ export function trainAtlas(p,serial,headsign,branch='',scale=1,path) {
       fit(c,'See something? Say something.',w/2,202,w-36,24,'750 sans-serif','#16394b');
     });
     tile('verticalCaution',1903,124,57,482,(w,h)=>{
-      c.fillStyle='#e8e6de';c.fillRect(0,0,w,h);c.fillStyle='#f0bc28';c.fillRect(0,0,w,h*.62);
-      for(const [j,t] of Array.from('CAUTION').entries())fit(c,t,w*.5,27+j*40,w-6,36,'900 sans-serif','#211f19');
-      for(const [j,t]of Array.from('STEP').entries())fit(c,t,w*.5,323+j*43,w-6,28,'700 sans-serif','#181815');
+      c.fillStyle='#e8e6de';c.fillRect(0,0,w,h);
+      c.fillStyle='#f0bc28';c.fillRect(0,25,w,h*.575);
+      c.strokeStyle='#282818';c.lineWidth=2.4;
+      c.beginPath();c.moveTo(w*.5,40);c.lineTo(w*.79,65);c.lineTo(w*.21,65);c.closePath();c.stroke();
+      fit(c,'!',w*.5,55,w-7,16,'900 sans-serif','#272415');
+      for(const [j,t] of Array.from('CAUTION').entries())fit(c,t,w*.5,84+j*31,w-6,31,'900 sans-serif','#211f19');
+      if(crrc)
+        for(const [j,t]of ['WATCH','YOUR','STEP'].entries())fit(c,t,w*.5,342+j*48,w-6,15,'800 sans-serif','#181815');
+      else for(const [j,t]of Array.from('STEP').entries())fit(c,t,w*.5,323+j*43,w-6,28,'750 sans-serif','#181815');
     });
+    if(crrc){
+      for(const [k,id] of jambTags.entries())
+        tile('jamb'+id,658+k*52,737,49,34,(w,h)=>{
+          c.fillStyle='#e9e5d7';c.fillRect(1,1,w-2,h-2);
+          fit(c,id,w*.5,h*.50,w-4,23,'900 sans-serif','#232323');
+        });
+      tile('doorGlass',1135,125,182,72,(w,h)=>{
+        c.fillStyle='#ddd8c9';c.fillRect(0,0,w,h);
+        c.fillStyle='#a32d2b';c.fillRect(0,2,w,7);
+        fit(c,'KEEP CLEAR',w*.5,h*.50,w-11,23,'800 sans-serif','#252323');
+        fit(c,'MOVING DOORS',w*.5,h*.78,w-12,15,'700 sans-serif','#4a3434');
+      });
+      tile('helpPoint',1322,126,159,72,(w,h)=>{
+        c.fillStyle='#353b39';c.fillRect(0,0,w,h);
+        fit(c,'PASSENGER',w*.5,h*.29,w-8,20,'700 sans-serif','#eee8d9');
+        fit(c,'INTERCOM',w*.5,h*.71,w-9,21,'800 sans-serif','#eee8d9');
+      });
+    }
     tile('endNotice',1323,255,292,341,(w,h)=>{
       c.fillStyle='#d4e7da';c.fillRect(0,0,w,h);c.fillStyle='#426355';c.fillRect(0,0,w,60);
       fit(c,'EMERGENCY',w*.5,20,w-22,22,'800 sans-serif','#fafafa');
@@ -263,6 +301,7 @@ export function trainAtlas(p,serial,headsign,branch='',scale=1,path) {
     tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;
   } else {
     for(const k of ['destination','serial','sideSerial','accessible','exit','warning','door','priority','map','placard','music','harbor','notice','verticalCaution','endNotice','saloonBoard'])rects[k]=[0,0,1,1];
+    if(crrc)for(const k of ['doorGlass','helpPoint',...jambTags.map(id=>'jamb'+id)])rects[k]=[0,0,1,1];
   }
   const material=new T.MeshBasicMaterial({name:'vehicle lettering',map:tex,color:tex?0xffffff:0x656768,side:T.DoubleSide,transparent:false,alphaTest:tex?.56:0,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   return {rects,material,destination:crrc?crrcDestinationMaterial(tex):null,texture:tex,signs:[],dynamic:!!path&&!!tex};

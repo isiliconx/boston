@@ -13,7 +13,7 @@ export function prepareLayers(){
    try{await image.decode()}finally{if(url)URL.revokeObjectURL(url)}
    const tex=new T.Texture(image);
    tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=8;
-   tex.name='Poly Haven '+id;tex.needsUpdate=true;
+   tex.name=id==='woodland'?'Headway · procedural woodland':'Surface · '+id;tex.needsUpdate=true;
    textures.set(id,tex);
  }));
  return preparing;

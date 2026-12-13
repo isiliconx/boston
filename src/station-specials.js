@@ -421,7 +421,7 @@ export function stationSpecials(b,route,p,stop,begin,end,lo,hi,roof,y,decks,wall
   if(p.harvard){
     harvardStation(b,begin,end,roof,y,decks[0],p,quality,walls);
     floorInlay(b,begin,end,decks,y,p);
-  }else if(p.kind==='atrium')harvard(b,begin,end,roof,decks[0],y,p);
+  }else if(p.kind==='atrium'&&!p.architecture)harvard(b,begin,end,roof,decks[0],y,p);
   if(['historic','state','south','north','park'].includes(p.kind))historicCeiling(b,begin,end,roof,y,p,decks);
   if(p.kind==='south'||p.kind==='north')floorInlay(b,begin,end,decks,y,p);
 }

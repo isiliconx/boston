@@ -2,6 +2,7 @@ import {Batch,clamp,frame,rrect,silk,mix} from './trainGeo.js';
 import {carSideX,insideFloor,sideDoors} from './trainSpec.js';
 import {externalStyle,exteriorMaterials,frontOffset,sideServiceHatch,isCrrcStock,crrcSkirtHatch} from './trainExterior.js';
 import {trainStair} from './train-stairs.js';
+import {doorPortal,doorSill,pocketDoor} from './train-door.js';
 import {saloonWindow,addSaloonReveal,doorWindowOpening,addDoorReveal} from './window-reveal.js';
 
 const HALF_GAUGE=.7175;
@@ -214,7 +215,7 @@ function stairWell(b,m,p,t,lowDetail) {
     b.rod(m.exteriorDark,c,d,.009,5);
   }
 }
-function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail) {
+function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail,doorOrdinal,detail) {
   const W=p.doorW,a=z-W/2,b=z+W/2;
   const floor=insideFloor(p,z), stair=trainStair(p,z,s);
   const low=stair?.low??floor;
@@ -222,7 +223,7 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail) {
   const xb=y=>s*(carSideX(p,y)+.024);
   const xg=y=>s*(carSideX(p,y)-.014);
   const ip=y=>s*(carSideX(p,y)-.105);
-  const signR=[0,0,-s];
+  const signR=[0,0,-s],crrc=pocketDoor(p),close=crrc&&!lowDetail;
   skinLivery(batch,p,m,s,p.sill,low,a,b);
   skinLivery(batch,p,m,s,top,p.shoulder,a,b);
   skin(batch,p,m.ivory,s,top,p.shoulder,a,b,-.1);
@@ -235,7 +236,8 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail) {
       batch.box(m.exteriorGrey,s*(carSideX(p,low+.29)+.024),low+.29,z0,.024,.224,.032);
     }
   }
-  if(!stair) {
+  if(!stair&&!lowDetail)doorSill(batch,m,{s,z,w:W,y:low,x:carSideX(p,low),crrc,detail});
+  else if(!stair) {
     batch.box(m.silver,s*(carSideX(p,low)-.058),low-.010,z,.233,.051,W-.018);
     for(let i=0;i<(lowDetail?2:5);i++)batch.box(m.rubber,s*(carSideX(p,low)-.142+i*.037),low+.017,z,.006,.002,W-.019);
     batch.box(m.rail,s*(carSideX(p,low)-.004),low+.019,z,.018,.006,W-.019);
@@ -247,17 +249,9 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail) {
       if(!lowDetail)for(const d of [-1,1])batch.box(m.wheel,s*(X+.034),low-.032,z+d*(W*.5-.050),.061,.038,.088);
     }
   }
-  if(isCrrcStock(p)&&!lowDetail)for(const e of [a,b]){
-    // Project the close door trim down the same molded flank.
-    const ys=[low+.014,low+.153,p.windowBottom,top-.112].filter(y=>y<top);
-    for(let i=1;i<ys.length;i++){
-      const u=ys[i-1],v=ys[i];
-      const X=y=>s*(carSideX(p,y)+.012);
-      batch.quad(m.crrcZinc,[X(u),u,e-.013],[X(u),u,e+.013],[X(v),v,e+.013],[X(v),v,e-.013]);
-    }
-  }
-  batch.box(m.chrome,s*(carSideX(p,top)-.108),top,z,.229,.046,W+.05);
-  if(!p.heritage){
+  if(close)doorPortal(batch,m,at,{s,z,lo:low,hi:top,w:W,sideX:y=>carSideX(p,y),doorOrdinal,detail});
+  batch.box(close?m.leaf:m.chrome,s*(carSideX(p,top)-.108),top+(close?.029:0),z,.229,.046,W+.05);
+  if(!p.heritage&&!close){
     batch.box(m.rubber,s*(carSideX(p,top+.053)+.014),top+.051,z-.414,.023,.10,.163);
     batch.box(s<0?m.portDoor:m.starDoor,s*(carSideX(p,top+.053)+.027),top+.051,z-.414,.018,.071,.124);
   }
@@ -286,6 +280,14 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail) {
       const A=new Batch(),B=new Batch();
       slab(A,Math.min(edge,split)+.004,Math.max(edge,split)-.004);
       slab(B,Math.min(split,middle)+.004,Math.max(split,middle)-.004);
+      if(detail){
+        const h=hingeX-s*.035;
+        for(const y of [low+.215,winLo-.087,winHi+.027]){
+          A.box(m.exteriorGrey,h,y,split-dir*.018,.018,.053,.030);
+          A.rod(m.exteriorDark,[h,y-.033,split],[h,y+.033,split],.008,7);
+          B.box(m.vent,h,y,split+dir*.018,.018,.052,.030);
+        }
+      }
       const fold={x:hingeX,z:edge,pin:split};
       doors.push({batch:A,inner:B,s,dir,fold});
     }
@@ -294,16 +296,16 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail) {
   for(const dir of [-1,1]){
     const edge0=dir<0?a+.022:z+.009,edge1=dir<0?z-.009:b-.022;
     const c=(edge0+edge1)*.5;
-    const r=p.heritage?.034:.072;
-    const winLo=clamp(p.windowBottom-(p.articulated?.15:0),low+.44,top-.37);
-    const winHi=top-.125;
-    const outer=rrect(edge0,low+.015,edge1,top-.014,.041);
+    const r=crrc?.083:.072;
+    const winLo=clamp(p.windowBottom-(crrc?.104:p.articulated?.15:0),low+.44,top-.37);
+    const winHi=top-(crrc?.105:.125);
+    const outer=rrect(edge0,low+.015,edge1,top-.014,crrc?.049:.041);
     const hole=rrect(edge0+.077,winLo,edge1-.077,winHi,r);
     const cut=doorWindowOpening(p,edge0+.077,winLo,edge1-.077,winHi,r,lowDetail);
     const leaf=leafBuckets.get(dir);
+    if(pocketDoor(p)&&!lowDetail)leaf.pocketLimit=dir<0?a:b;
     leaf.shape(p.id==='type9'?m.exteriorColor:p.heavyOld||p.id==='type7'?m.shell:m.silver,outer,[hole],(z0,y)=>[xb(y)-s*.018,y,z0]);
     leaf.shape(p.id==='red'||p.id==='orange'||p.id==='blue'?m.leaf:m.ivory,outer,[rrect(...cut.open,cut.n)],(z0,y)=>[ip(y)+s*.027,y,z0]);
-    if(p.heritage)leaf.shape(m.shell,rrect(edge0,winLo-.061,edge1,top-.016,.030),[hole],(z0,y)=>[xb(y)-s*.015,y,z0]);
     frame(leaf,m.rubber,edge0+.062,winLo-.009,edge1-.062,winHi+.009,r+.011,.036,(z0,y)=>[xb(y)-s*.004,y,z0]);
     addDoorReveal({b:leaf,m,p,s,cut});
     leaf.shape(m.glass,rrect(edge0+.088,winLo+.011,edge1-.088,winHi-.011,r-.016),[],(z0,y)=>[xg(y),y,z0]);
@@ -327,15 +329,22 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail) {
     // Both the inside and outside faces meet a continuous rubber seal.
     // A constant-depth box leaves a see-through slot on the tapered skirt.
     const centerline=z+dir*.009;
-    const ys=[low+.011,winLo-.054,winLo+.006,top-.011];
+    const ys=[low+.011,low+.162,winLo,p.windowBottom,top-.011].sort((a,b)=>a-b);
     for(let i=1;i<ys.length;i++){
       const a=ys[i-1],b=ys[i];
       const face=(v,dz)=>[ip(v)+s*.016,v,centerline+dir*dz];
       const rim=(v,dz)=>[xb(v)-s*.003,v,centerline+dir*dz];
-      leaf.quad(m.rubber,face(a,-.010),face(a,.013),face(b,.013),face(b,-.010));
-      leaf.quad(m.rubber,rim(a,-.010),rim(a,.012),rim(b,.012),rim(b,-.010));
-      leaf.quad(m.rubber,rim(a,-.0089),rim(b,-.0089),face(b,-.0089),face(a,-.0089));
-      if(!lowDetail)leaf.rod(m.vent,face(a,.018),face(b,.018),.0035,5);
+      const tip=-.0078;
+      leaf.quad(m.rubber,face(a,tip),face(a,.016),face(b,.016),face(b,tip));
+      leaf.quad(m.rubber,rim(a,tip),rim(a,.013),rim(b,.013),rim(b,tip));
+      leaf.quad(m.rubber,rim(a,tip),rim(b,tip),face(b,tip),face(a,tip));
+      // The stepped tongue closes the optical slit behind the two bumper
+      // faces without overlapping either face or the neighbouring leaf.
+      if(dir<0){
+        const tongue=(y,dz)=>[rim(y,dz)[0]-s*.024,y,centerline+dir*dz];
+        leaf.quad(m.rubber,tongue(a,-.018),tongue(a,.004),tongue(b,.004),tongue(b,-.018));
+      }
+      if(!lowDetail)leaf.rod(m.vent,face(a,.018),face(b,.018),crrc?.0055:.0035,5);
     }
     if(!lowDetail){
       for(const s0 of [-1,1]){
@@ -343,7 +352,16 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail) {
         leaf.rod(m.chrome,[ip(Q)+s*.024,Q,c+s0*.233],[ip(Q)+s*.016,Q,c+s0*.233],.006,7);
       }
     }
-    silk(leaf,at,'door',[ip(winLo-.069)+s*.018,winLo-.069,c],.228,.108,[0,0,s]);
+    if(close){
+      const toe=low+.088;
+      if(detail)for(const d of [-1,1]){
+        const zz=c+d*(Math.abs(edge1-edge0)*.5-.041);
+        leaf.rod(m.exteriorGrey,[ip(toe)+s*.024,toe,zz],[ip(toe)+s*.016,toe,zz],.0052,6);
+      }
+      const y0=low+.043,y1=low+.103;
+      leaf.shape(m.vent,rrect(edge0+.035,y0,edge1-.035,y1,.012,3),[],(z0,y)=>[ip(y)+s*.023,y,z0]);
+      silk(leaf,at,'doorGlass',[xg(winLo+.155)-s*.003,winLo+.155,c],.135,.053,[0,0,s]);
+    }else silk(leaf,at,'door',[ip(winLo-.069)+s*.018,winLo-.069,c],.228,.108,[0,0,s]);
     if(p.id==='type9') {
       leaf.box(m.rubber,xb(low+.94)+s*.009,low+.94,ez-dir*.085,.023,.112,.11);
       leaf.box(m.rail,xb(low+.94)+s*.023,low+.94,ez-dir*.085,.018,.062,.059);
@@ -362,14 +380,14 @@ export function sectionBody({staticBatch:batch,m,p,atlas,doors,lo,hi,cabFront=fa
     const s=side,D=sideDoors(p,s).filter(z=>z>=lo && z<=hi);
     const leaves=new Map([[-1,new Batch()],[1,new Batch()]]);
     let cursor=lo;
-    for(const z of D) {
+    for(const [doorOrdinal,z] of D.entries()) {
       const low=z-p.doorW*.5;
       if(low>cursor)sideRun(batch,m,p,atlas,s,cursor,low,cabFront,cabBack,lowDetail);
-      doorway(batch,m,p,atlas,s,z,leaves,doors,lowDetail);
+      doorway(batch,m,p,atlas,s,z,leaves,doors,lowDetail,doorOrdinal,detail==='high');
       cursor=z+p.doorW*.5;
     }
     if(cursor<hi)sideRun(batch,m,p,atlas,s,cursor,hi,cabFront,cabBack,lowDetail);
-    if(D.length&&!p.heritage)for(const [dir,b] of leaves)doors.push({batch:b,s,dir,distance:p.doorW*.49});
+    if(D.length&&!p.heritage)for(const [dir,b] of leaves)doors.push({batch:b,s,dir,distance:p.doorW*.49,pocket:pocketDoor(p)&&!lowDetail});
   }
   const stairways=stairsFor(p,lo,hi);
   deckWithWells(batch,m.primer,stairways,Math.min(p.sill+.026,p.floor-.052),.099,p.width-.258,lo,hi);
@@ -410,25 +428,34 @@ export function sectionBody({staticBatch:batch,m,p,atlas,doors,lo,hi,cabFront=fa
   }
 }
 
-function wheelSet(b,m,p,z) {
-  const y=p.wheel,cast=m.crrcCast??m.primer,rust=m.crrcRust??m.exteriorOxide;
-  b.rod(m.primer,[-1.19,y,z],[1.19,y,z],.071,8);
+export function rollingAxle(b,m,p,low=false){
+  const x=HALF_GAUGE,y=0,z=0,segments=low?12:18,rust=m.crrcRust??m.exteriorOxide;
+  if(!low)b.rod(m.primer,[-1.19,y,z],[1.19,y,z],.071,8);
   for(const s of [-1,1]){
-    const x=HALF_GAUGE;
-    b.rod(m.wheel,[s*(x-.087),y,z],[s*(x+.083),y,z],p.wheel,18);
-    b.rod(m.exteriorGrey,[s*(x+.034),y,z],[s*(x+.076),y,z],p.wheel*.998,18);
+    b.rod(m.wheel,[s*(x-.087),y,z],[s*(x+.083),y,z],p.wheel,segments);
+    if(low)continue;
+    b.rod(m.exteriorGrey,[s*(x+.034),y,z],[s*(x+.076),y,z],p.wheel*.998,segments);
     b.rod(rust,[s*(x-.090),y,z],[s*(x+.095),y,z],p.wheel*.833,14);
     b.rod(m.exteriorDark,[s*(x+.096),y,z],[s*(x+.123),y,z],p.wheel*.671,14);
+    if(!p.heritage)b.rod(m.wheel,[s*(x-.071),y,z],[s*(x-.016),y,z],p.wheel*1.018,segments);
+    // A maintenance witness on the outer web makes rotation visible
+    // without putting any texture or direction cue on the rail itself.
+    b.box(m.exteriorGrey,s*(x+.097),p.wheel*.57,0,.006,.045,.014);
+  }
+}
+
+function bearing(b,m,p,z) {
+  const y=p.wheel,x=HALF_GAUGE,cast=m.crrcCast??m.primer;
+  for(const s of [-1,1]){
     b.rod(m.wheel,[s*(x+.118),y,z],[s*(x+.207),y,z],.126,12);
     b.rod(m.exteriorOxide,[s*(x+.194),y,z],[s*(x+.228),y,z],.087,9);
     b.box(cast,s*(x+(p.heritage?.205:.230)),y+(p.heritage?.028:.040),z,p.heritage?.131:.158,.245,.31);
-    if(!p.heritage)b.rod(m.wheel,[s*(x-.071),y,z],[s*(x-.016),y,z],p.wheel*1.018,18);
     b.rod(m.exteriorGrey,[s*(x+.308),y,z],[s*(x+.331),y,z],.071,12);
     if(isCrrcStock(p)){
       b.rod(cast,[s*(x+.285),y,z],[s*(x+.333),y,z],.106,12);
       b.rod(m.crrcZinc,[s*(x+.334),y,z],[s*(x+.340),y,z],.071,12);
     }
-    for(const f of [0,1,2]) {
+    for(const f of [0,1,2]){
       const theta=f*Math.PI*2/3;
       const Y=y+.054*Math.cos(theta),Z=z+.054*Math.sin(theta);
       b.rod(m.exteriorDark,[s*(x+.329),Y,Z],[s*(x+.341),Y,Z],.012,6);
@@ -439,10 +466,15 @@ function wheelSet(b,m,p,z) {
 export function bogie(b,m,p,z,center=false) {
   exteriorMaterials(m,p);
   const ay=p.wheel,modern=isCrrcStock(p),cast=m.crrcCast??m.exteriorOxide,rust=m.crrcRust??m.primer;
-  const dist=center?p.bogieAxle*.88:p.bogieAxle;
-  for(const d of [-1,1])wheelSet(b,m,p,z+d*dist*.5);
-  const crossH=center?.179:.216;
   const lowFloor=p.id==='type8'||p.id==='type9';
+  // The low-floor articulation has enclosed wheel tops. Keep the visible
+  // truck envelope below the deck wherever a component meets the flat bay,
+  // without moving its axle or ground contact away from the rails.
+  if(lowFloor)b.upperLimit=(a,c)=>Math.min(insideFloor(p,a),insideFloor(p,c),
+    insideFloor(p,clamp(0,a,c)))-.045;
+  const dist=center?p.bogieAxle*.88:p.bogieAxle;
+  for(const d of [-1,1])bearing(b,m,p,z+d*dist*.5);
+  const crossH=center?.179:.216;
   const coreY=Math.min(ay+.168,lowFloor?p.floor-crossH*.5-.011:Infinity);
   b.box(cast,0,coreY,z,1.68,crossH,dist*.51);
   b.box(m.primer,0,lowFloor?p.floor-.056:ay+.099,z,1.64,.089,dist+.27);
@@ -498,6 +530,7 @@ export function bogie(b,m,p,z,center=false) {
       b.rod(m.exteriorGrey,[s*1.051,ay+.101,za],[s*1.066,ay+.099,za],.029,8);
     }
   }
+  if(lowFloor)b.upperLimit=null;
 }
 function crrcUnderpan(b,m,p,lo,hi){
   const L=hi-lo,lower=p.sill,cast=m.crrcCast??m.exteriorOxide,rust=m.crrcRust??m.wheel;
@@ -577,7 +610,7 @@ function grille(b,m,x,y,z,W,L,offset) {
   for(let j=0;j<14;j++)b.box(m.roof,x,y+.106,z+(j/13-.5)*L*.86,W*.82,.023,.027);
   b.box(m.silver,x+W*.47,y+.008,z+offset,.038,.09,L*.86);
 }
-export function overheadEquipment(b,m,p,lo,hi) {
+export function overheadEquipment(b,m,p,lo,hi,detail=true) {
   exteriorMaterials(m,p);
   if(p.heritage){
     b.round(m.roof,0,p.H-.048,0,1.37,.169,4.24,.073);
@@ -605,6 +638,18 @@ export function overheadEquipment(b,m,p,lo,hi) {
       for(let i=1;i<=5;i++)b.box(m.exteriorGrey,e*X,p.H-.041,mix(lo+.51,hi-.54,i/6),.084,.045,.064);
     }
   } else {
+    if(isCrrcStock(p)&&detail){
+      const shoulder=carSideX(p,p.shoulder);
+      for(const [start,end] of [[lo+.31,mid-L*.37],[mid-L*.22,mid+L*.22],[mid+L*.37,hi-.32]]){
+        for(const side of [-1,1])for(const offset of [.139,.284,.426,.564,.687,.796,.881]){
+          const x=side*shoulder*offset;
+          const P=(x,z,raise)=>[x,roofY(p,x/shoulder)+raise,z];
+          const a=x-side*.018,c=x+side*.013;
+          b.quad(m.roof,P(a,start,.004),P(a,end,.004),P(x,end,.018),P(x,start,.018));
+          b.quad(m.exteriorGrey,P(x,start,.018),P(x,end,.018),P(c,end,.007),P(c,start,.007));
+        }
+      }
+    }
     for(const a of [-1,1])grille(b,m,.048,p.H-.046,mid+a*L*.285,p.width*.455,Math.min(2.30,L*.18),.017);
     for(const e of [-1,1]){
       const dx=e*p.width*.303;

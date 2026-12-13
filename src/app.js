@@ -2,7 +2,9 @@ import {weatherFromLogan,calendarAt,eveningHour} from './sky-boston.js';
 import network from '../data/network.json';
 import timetable from '../data/transit-schedule.json';
 import {Experience} from './game.js';
-import {Traffic} from './traffic.js';
+import {Traffic,scenicServiceTime} from './traffic.js';
+import {drawLoad,loadDetails,loadSummary} from './load-display.js';
+import {stationEntries} from './station-entry.js';
 import {Atlas,stationIndex} from './atlas.js';
 import {chooseFleet} from './trainSpec.js';
 import {currentStation,scenario,trainLabel,vehicleTag,routeName,lineOf,lineTint,LINES,MPH,formatDistance} from './service.js';
@@ -178,6 +180,14 @@ function stationTimeline(p,index,stopped){
   return '<button class="tlPoint '+(j===index?'active':j<index?'dim':'')+'" data-do="station" data-id="'+esc(s.parentId)+'">'+esc(s.name)+'<small>'+(j===index?stopped?'At station':'Next stop':j<index?'Previous':'')+'</small></button>';
  }).join('');
 }
+function selectedLoad(){
+ const v=selected,path=v&&paths.get(v.pathId);
+ if(!path)return null;
+ const stop=path.stops[currentStation(path,v).index];
+ const live=traffic.live&&!v.isScheduled&&!v.manual;
+ const serviceTime=v.manual?(settings.sun==='boston'?Date.now()/1000:scenicServiceTime(settings.hour)):v.sampledAt??traffic.time;
+ return loadSummary({path,stop,vehicle:v,live,serviceTime,now:Date.now()/1000});
+}
 function drawCard(){
  const v=selected;
  if(!v||queryOpen)return;
@@ -199,6 +209,7 @@ function drawCard(){
    '<button class="icon mobileClose" data-do="deselect" aria-label="Close train card" style="display:none">'+icon('close',17)+'</button></div>'+
    (choose?'<label class="variant">Rolling stock<select id="stock">'+options(roster,v.fleet||Object.keys(roster)[0])+'</select></label>':'')+
    '<div class="cardNumbers"><span id="cardSpeed"></span><span id="cardDist"></span><span id="cardSource"></span></div>'+
+   '<button type="button" class="loadReading" id="mapLoad" data-do="load" hidden></button>'+
    '<div class="timeline">'+stationTimeline(p,index,stopped)+'</div></div>'+
    '<div class="cardActions"><button class="solid" data-do="ride">'+icon('passenger',18)+'Ride</button><button class="soft" data-do="drive">'+icon('drive',19)+'Drive</button></div>';
   lastCard=key;
@@ -207,6 +218,7 @@ function drawCard(){
  const d=p.stops[index].d-v.d;
  setText('cardDist',stopped?'Stopped':formatDistance(Math.max(0,d))+' to stop');
  setText('cardSource',v.manual?'Free run':v.isScheduled?'Timetable':'Live · '+Math.max(0,Math.round(Date.now()/1000-v.updated))+'s');
+ drawLoad($('mapLoad'),selectedLoad());
  $('cardSpeed').title=v.speedSource||(v.isScheduled||v.manual?'Simulated speed':'No reported speed');
 }
 function stationPage(s){
@@ -226,8 +238,28 @@ function stationPage(s){
  const known=s.id==='place-symcl'?'Practice stop. The saved timetable skips Symphony during construction.':s.id==='place-kntst'&&Date.now()>=Date.parse('2026-12-14T08:00:00Z')?'Historic practice stop. Kent Street was scheduled to close on December 14, 2026.':'';
  panel('station',s.name,
  (notices.length?'<p class="warningNote">Service notice: '+esc(notices[0].headline)+'</p>':known?'<p class="warningNote">'+esc(known)+'</p>':'')+
+ (!game.active&&choices.length?'<button class="walkStation" data-do="stationPlatforms" data-id="'+esc(s.id)+'"><i>'+icon('walk',21)+'</i><span><b>Explore on foot</b><small>Step off a simulated train</small></span>'+icon('next',17)+'</button>':'')+
  '<p>Choose a destination to begin a simulated train at this station.</p>'+
  choices.map(({path,index})=>'<button class="listRow" data-do="atStop" data-path="'+esc(path.id)+'" data-index="'+index+'">'+badge(path.route)+'<span>To '+esc(path.headsign)+'<small class="listMinor">'+esc(routeName(path.route))+' · '+(path.stops.length-index-1)+' stops ahead</small></span>'+icon('next',16)+'</button>').join('')+available);
+}
+function choosePlatform(s){
+ if(!s||game.active)return;
+ const entries=stationEntries(s.variants.slice().sort((a,b)=>Number(matches(b.path))-Number(matches(a.path))));
+ const walks=entries.some(e=>e.exits);
+ const copy=walks?'Use T on the platform to explore exits. The walk stops inside the station.':'Explore the platform and board another train. No exit walks are mapped here.';
+ panel('stationPlatforms',s.name,'<p>Choose a platform. You’ll step off a simulated train as the doors open. '+copy+'</p>'+
+  entries.map(({path:p,index,exits,paid})=>{
+   const label=!exits?'Platform only':(paid?'Fare lobby':'Public walkway')+' · '+exits+(exits===1?' exit':' exits');
+   return '<button class="listRow" data-do="stationStart" data-path="'+esc(p.id)+'" data-index="'+index+'">'+badge(p.route)+
+    '<span>To '+esc(p.headsign)+'<small class="listMinor">'+esc(label)+'</small></span>'+icon('walk',18)+'</button>';
+  }).join('')+'<button class="quiet" data-do="station" data-id="'+esc(s.id)+'">Back to '+esc(s.name)+'</button>');
+}
+function startOnFoot(path,index){
+ if(game.active||!path?.stops[index]||index>=path.stops.length-1)return;
+ const v=scenario(path,index);
+ dismiss();closeSearch();
+ if(!matches(v)){atlas.filter='All';atlas.needsBackground=true;renderLines()}
+ select(v);game.start(v,'ride',{view:'passenger',stationStart:true});
 }
 function atStop(path,index){
  if(!path)return;
@@ -303,6 +335,7 @@ function command(b){
  const d=b.dataset,id=d.do;
  if(game.action(id,b))return;
  switch(id){
+  case 'load':panel('load','Passenger load',loadDetails(selectedLoad()));break;
   case 'intro':case 'help':helpPanel(id==='intro');break;
   case 'settings':settingsPanel(settings,game);break;
   case 'credits':creditPanel(network);break;
@@ -333,6 +366,8 @@ function command(b){
   case 'clearSearch':closeSearch();break;
   case 'deselect':chooseAutomatically=false;select(null);break;
   case 'station':stationPage(byStation.get(d.id));break;
+  case 'stationPlatforms':choosePlatform(byStation.get(d.id));break;
+  case 'stationStart':startOnFoot(paths.get(d.path),Number(d.index));break;
   case 'atStop':atStop(paths.get(d.path),Number(d.index));break;
   case 'pick':selectById(d.id);break;
   case 'itinerary':if(selected){const p=paths.get(selected.pathId);stopPanel(p,currentStation(p,selected).index)}break;
@@ -398,10 +433,17 @@ renderLines();
 traffic.init();
 $('initializing').remove();
 Promise.all([loadAsset('city-map'),loadAsset('city-context').catch(()=>null),loadAsset('transit-rail')]).then(items=>atlas.load(...items)).catch(()=>toast('Map details could not load. The transit layer is still available.',6000));
-let lastLiveCard=0;
+let lastLiveCard=0,lastLoadPanel=-1;
 function loop(ts){
  if(!document.hidden){
   traffic.tick();
+  if($('modal').open&&$('modal').dataset.topic==='load'&&ts-lastLoadPanel>700){
+   lastLoadPanel=ts;
+   const body=$('dialogBody'),html=loadDetails(game.active?game.loadReading():selectedLoad());
+   if(body._loadDetail!==html||body._loadNode!==body.firstChild){
+    body.innerHTML=html;body._loadDetail=html;body._loadNode=body.firstChild;
+   }
+  }
   if(settings.linkedWeather&&Date.now()>weatherRefresh)loganWeather();
   if(game.active){try{game.tick(ts)}catch(e){game.fail(e)}}
   else if(!game.loading){

@@ -171,6 +171,7 @@ export function carriageLiner(b,m,p,atlas,start,end,detail){
   b.rod(m.chrome,[0,y-.048,z],[0,y-.049,z],.023,14);
   b.rod(m.rubber,[0,y-.050,z],[0,y-.055,z],.015,14);
  }
+ if(crrc)return; // The CRRC portal supplies its own flush sill and jambs.
  // Threshold warning stripes and the visible wear face of the rubber step.
  for(const s of [-1,1]){
   const doors=p.heritage&&s<0?[]:p.doors;

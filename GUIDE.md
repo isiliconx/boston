@@ -1,6 +1,10 @@
 # Headway · Boston
 
-**Choose a train, find a seat, or take the controls.**
+**Rush Hour 7 · development preview**
+
+To explore without waiting for a particular train, search for a station and choose **Explore on foot**. Pick a direction. A local, simulated train opens its doors there and you start stepping off. All 124 locations have platform starts. **T** or the on-screen station control shows your options. Where there are both connections and walks, choose **Explore exits**. If only walks are available, choose an exit directly.
+
+**Try Park Street → Exit 1.** The approach to Boston Common goes up 26 steps from the center island. Use **WASD** or the thumbstick to move yourself, or let the guide handle the stairs. At a gate choose **To platform**. A visit returns to the same boarding area, not to the train you left. Trains continue to run. Visiting a gate does not pay a fare or put you on an outdoor street. [Walk coverage and station interiors](docs/visit-halls.md)
 
 Start **Scenic rides → Change at Park Street** for a transfer. Use **E** to step onto the Red Line center island. Press **I** to cross for the other direction, or **T** to pick a connection. On touchscreens use **Step off**, **Cross for…** or **Transfers**. The train keeps going. Compare your estimated walk with the next departure before you pick a branch.
 
@@ -27,6 +31,8 @@ Search by station, line, destination or car number. Select a train and use the c
 
 **Automatic** requests vehicle positions from the [MBTA V3 API](https://api-v3.mbta.com/docs/swagger/index.html). If nothing recent can be matched, a clearly labeled weekday simulation starts instead. **Live only** never invents service. Select **Timetable** to change the simulated clock. The feed can be sparse at night, inaccessible in a restricted browser, or rate-limited. A recent selection is preserved if the feed connects while you browse a simulated train. The transit source menu lets you switch explicitly.
 
+A **load indicator** is separate from the position source. **Live · MBTA** means the reported cars have recent usable crowding; **Partly live** means a mix of reported and estimated loads. **Typical · MBTA** uses published Fall 2025 rail demand; **Modeled** is a fallback, including Mattapan's approximate split from weekday station counts. Occupancy readings expire after 45 seconds. The game estimates how many people leave and board; passengers represent a sample, not a head count. [What is known for each train](docs/crowding.md)
+
 Vehicle positions are refreshed about every 15 seconds while visible. Bad, obviously off-route, non-revenue, ambiguous and more-than-two-minute-old reports are discarded. The map smooths between observations. Cab speed, braking and door positions are modeled, not coming from train telemetry. Driving, pausing or changing playback speed creates a separate local run. Return to the map to rejoin live service. A live passenger transfer is stricter than the map: only a matching stop report less than 45 seconds old authorizes it. The API does not give the exact door state. If a stopped train loses its signal, the platform shows its last position and report age with boarding closed. The model can disappear after two minutes without a new report. If reports stop completely, you may wait indefinitely. Switch to a simulated journey on the map for a predictable wait. Current and upcoming notices are informational, not an automatic simulation of construction reroutes.
 
 In **Settings**, change the weather, set the light with the time slider, accelerate the solar cycle, or choose **Use Boston weather & time** to fetch the latest available [Logan Airport observation](https://api.weather.gov/stations/KBOS/observations/latest). The weather preset models conditions; it is not a complete radar scene. The live-ride clock defaults to Boston time; timetable scenes use a separate light setting. Captions are optional station and door-side cues, not a transcript.
@@ -43,8 +49,8 @@ In **Settings**, change the weather, set the light with the time slider, acceler
 | Y | Sit in a vacant nearby seat, or stand up |
 | E | Step off or board at an open door. You can also walk through manually. |
 | R / I | Face the train / change sides of a supported island |
-| T | On a platform, choose another boarding area. During the walk, turn back. |
-| E or Space | During a transfer, stop or resume guided walking. |
+| T | On a platform, choose a connection or an exit walk. During a walk, turn back. |
+| E or Space | During a transfer or exit visit, pause or resume guidance. At a visit boundary, start back. |
 | Q / E | Shift exterior focus, or move the fixed passenger view when not at open doors |
 | A | Alternate between automatic riding and manual driving |
 | W / S, ↑ / ↓ | Add power or brake by one notch |
@@ -65,6 +71,7 @@ In **Settings**, change the weather, set the light with the time slider, acceler
 ## What is real and what is reconstructed
 
 - **Coverage:** 124 distinct parent station IDs; Red to Ashmont and Braintree, Orange, Blue, Green B/C/D/E including Union Square and Medford/Tufts, and the Mattapan Trolley, in both directions. The snapshot includes 42 directional service patterns and 35,008 scheduled trips. The standard map and practice routes are not a list of today's open stations. In particular, Symphony is modeled for exploration although the captured scheduled through services bypass it.
+- **Walking:** 348 reversible [exit walks](docs/station-visits.md) at 80 stations. The station data specifies the paths and stair counts. Turns, distances and structures are reconstructed, as are the [views outside](docs/fare-outlook.md). Other locations, including simple curb stops, do not gain imaginary lobbies.
 - **Track scale:** meter-scale motion over MBTA trip shapes refined with OpenStreetMap rail centerlines, MassGIS infrastructure types and terrain. Grades, station marks, vertical profiles, additional tracks, turnouts, tunnel construction, and signals are estimates. There is no exact yard or interlocking model.
 - **Fleet:** modern and legacy Red 01500–01900 family profiles, Orange 1400, Siemens Blue 0700, Green Types 7, 8 and 9, and the Mattapan PCC. Published vehicle labels inform the choice when available. The selected consist, mixed classes and car numbers are best-effort interpretations. Historical choices are for practice, not evidence that each vehicle is currently in service.
 - **Scenery:** geographically located footprints and streets, targeted station models and original repeated construction systems. PBR surfaces, reflected skylines, generated furniture and riders are game assets, not photographic scans. Nearby traffic is illustrative; the simulation is not a dispatch twin or guaranteed replica of any specific trip.

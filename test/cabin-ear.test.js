@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Group,PerspectiveCamera} from 'three';
 import {FLEET} from '../src/trainSpec.js';
-import {doorwayField} from '../src/cabin-ear.js';
+import {doorwayField,speakerField} from '../src/cabin-ear.js';
 
 const fixture=(profile=FLEET.red)=>{
  const camera=new PerspectiveCamera(),group=new Group(),sections=[];
@@ -64,4 +64,26 @@ test('no invented openings on the blank side of a Mattapan PCC',()=>{
  assert.deepEqual(doorwayField(car,-1,camera),{});
  assert.ok(doorwayField(car,1,camera).doorPan>.9);
  assert.deepEqual(doorwayField(car,undefined,camera,{wet:1}),{wet:1});
+});
+
+test('ceiling PA field stays finite over all fleets, mirrors with heading and follows the consist',()=>{
+ for(const profile of Object.values(FLEET)){
+  const {camera,car}=fixture(profile);
+  const carrier=new Group();carrier.add(car.group);
+  const front=new Group();front.add(camera); // parent focus remains simulated in world coords
+  camera.position.set(.72,profile.floor+1.38,profile.length*.174);
+  const a=speakerField(car,camera);
+  assert.ok(a.paDistance>.35&&a.paDistance<2,profile.id+': '+a.paDistance);
+  assert.ok(a.paPan<-.05,profile.id+': '+a.paPan);
+  camera.rotation.y=Math.PI;
+  const b=speakerField(car,camera);
+  approx(b.paPan,-a.paPan);approx(b.paDistance,a.paDistance);
+  camera.rotation.y=0;
+  carrier.rotation.y=.326;
+  carrier.position.set(15,26,43);
+  camera.position.applyQuaternion(carrier.quaternion).add(carrier.position);
+  camera.quaternion.copy(carrier.quaternion);
+  const c=speakerField(car,camera);
+  approx(c.paDistance,a.paDistance);approx(c.paPan,a.paPan);
+ }
 });

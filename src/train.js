@@ -4,9 +4,12 @@ import * as T from 'three';
 import { Batch, clamp } from './trainGeo.js';
 import { FLEET, normalizeRoute, chooseFleet, serialFor, insideFloor, carSideX } from './trainSpec.js';
 import { trainMaterials, trainAtlas, releaseTrainPatterns } from './trainPaint.js';
-import { bodyHalf,cabOffset,roofY,bogie,overheadEquipment,sectionBody,underside } from './trainBody.js';
+import { bodyHalf,cabOffset,roofY,overheadEquipment,sectionBody,underside } from './trainBody.js';
 import { endFace,frontOffset } from './trainFace.js';
 import {setCrrcLampNight} from './train-lamps.js';
+import {movePocket,pocketDoor,pocketMaterials} from './train-door.js';
+import {buildRunningGear,bindRunningGear} from './train-running.js';
+import {mountDrawbars,lineUpDrawbars} from './train-coupling.js';
 import { cabin,sectionInterior,articulationInterior } from './trainInterior.js';
 export { FLEET } from './trainSpec.js';
 
@@ -55,19 +58,12 @@ function buildCollector(p,m) {
   }
   return b.finish(g);
 }
-function tinyUndercarriage(b,m,p,center){
-  b.box(m.primer,0,p.sill-.019,center,p.width*.77,.27,p.heritage?2.30:3.54);
-  for(const d of [-1,1])for(const s of [-1,1]) {
-    const z=center+d*p.bogieAxle*.5,y=p.wheel;
-    b.rod(m.wheel,[s*.64,y,z],[s*.92,y,z],p.wheel,10);
-  }
-}
-function makeTemplate(p,serial,headsign,branch,role,detail,path) {
+function makeTemplate(p,serial,headsign,branch,role,detail,path,linkedFront,linkedRear) {
   const high=detail==='high', low=detail==='low';
   const m=trainMaterials(p),at=trainAtlas(p,serial,headsign,branch,low?.25:high?1:.50,path);
   const root=new T.Group(), B=bodyHalf(p), outer=B-p.nose;
   const cabFront=role==='lead'||p.heritage||p.articulated,cabBack=(!p.heritage&&role==='tail')||p.articulated;
-  const doorNames=[];
+  const doorNames=[],pockets=!low&&pocketDoor(p)?pocketMaterials():null;
   const ranges=p.articulated?[[-outer,-p.artLength*.5], [p.artLength*.5,outer]]:[[-outer,outer]];
   for(const [j,[lo,hi]] of ranges.entries()){
     const g=new T.Group(), batch=new Batch();g.name='body-segment-'+j;
@@ -89,18 +85,16 @@ function makeTemplate(p,serial,headsign,branch,role,detail,path) {
         batch.box(m.seat,s*p.width*.351,p.floor+.36,cabinMid,.412,.124,L*.90);
       }
     }
-    const bogies=p.articulated?[(j===0?-1:1)*p.wheelbase]:[-p.wheelbase,p.wheelbase];
-    for(const z of bogies)low?tinyUndercarriage(batch,m,p,z):bogie(batch,m,p,z);
     if(!low)underside(batch,m,p,lo,hi);
     if(j===0){
       noseRoof(batch,m,p,-1);
-      endFace({detail:low?'low':high?'high':'medium',b:batch,p,m,atlas:at,front:true,operating:cabFront,lights:role==='lead'?'lead':'off'});
+      endFace({detail:low?'low':high?'high':'medium',b:batch,p,m,atlas:at,front:true,operating:cabFront,linked:linkedFront,lights:role==='lead'?'lead':'off'});
     }
     if(j===ranges.length-1) {
       noseRoof(batch,m,p,1);
-      endFace({detail:low?'low':high?'high':'medium',b:batch,p,m,atlas:at,front:false,operating:cabBack,lights:role==='tail'||p.heritage?'tail':'off'});
+      endFace({detail:low?'low':high?'high':'medium',b:batch,p,m,atlas:at,front:false,operating:cabBack,linked:linkedRear,lights:role==='tail'||p.heritage?'tail':'off'});
     }
-    overheadEquipment(batch,m,p,lo,hi);
+    overheadEquipment(batch,m,p,lo,hi,!low);
     if(j===0) {
       const collector=buildCollector(p,m);
       if(collector)g.add(collector);
@@ -115,8 +109,8 @@ function makeTemplate(p,serial,headsign,branch,role,detail,path) {
         const a=d.batch.finish(),b=d.inner.finish();
         a.position.set(-x,0,-z);b.position.set(-x,0,-pin);
         hinge.add(b);outer.add(a,hinge);group.add(outer);
-      } else d.batch.finish(group);
-      doorNames.push({name,dir:d.dir,s:d.s,distance:d.distance,fold:!!d.fold});
+      }else d.batch.finish(group,d.pocket?pockets.mesh:null);
+      doorNames.push({name,dir:d.dir,s:d.s,distance:d.distance,pocket:d.pocket,fold:!!d.fold});
       g.add(group);
     }
     batch.finish(g);
@@ -127,15 +121,16 @@ function makeTemplate(p,serial,headsign,branch,role,detail,path) {
     bellows.name='articulation';
     const b=new Batch();
     articulationInterior(b,m,p);
-    if(low)tinyUndercarriage(b,m,p,0);else bogie(b,m,p,0,true);
     b.finish(bellows);root.add(bellows);
   }
+  const running=buildRunningGear(root,p,m,low);
   if(!low)fitBodyImage(m,p);
   root.name=p.series+' / '+serial;
-  return {root,doorNames,m,at,refs:0,serial};
+  return {root,doorNames,m,at,pockets,running,refs:0,serial};
 }
 function disposeTemplate(template) {
-  template.root.traverse(o=>{if(o.isMesh)o.geometry.dispose();});
+  template.root.traverse(o=>{if(o.isMesh)o.geometry.dispose();if(o.isInstancedMesh)o.dispose();});
+  template.pockets?.dispose();template.running.material.dispose();template.running.depth.dispose();
   template.at.texture?.dispose();template.at.material.dispose();template.at.destination?.dispose();
   for(const m of Object.values(template.m))m.dispose();
 }
@@ -164,10 +159,11 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
     const useDetail=options.detail==='low'?'low':i===0?'high':'mid';
     // Geometry is identical on non-driving intermediate cars of the same
     // type. Keep shell batches shared; only the printed car number changes.
-    const key=JSON.stringify([classId,role==='middle'?serialFor(profile,label,0):serial,String(headsign),branch,role,useDetail,options.path?.id]);
+    const front=i>0,rear=i+1<count;
+    const key=JSON.stringify([classId,role==='middle'?serialFor(profile,label,0):serial,String(headsign),branch,role,useDetail,options.path?.id,front,rear]);
     let template=templates.get(key);
     if(!template) {
-      template=makeTemplate(profile,serial,headsign,branch,role,useDetail,options.path);
+      template=makeTemplate(profile,serial,headsign,branch,role,useDetail,options.path,front,rear);
       templates.set(key,template);
     }
     template.refs++;
@@ -176,10 +172,12 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
     if(markings)group.traverse(o=>{if(o.isMesh&&o.material===template.at.material)o.material=markings.material});
     const doors=template.doorNames.map(d=>{
       const assembly=group.getObjectByName(d.name);
+      if(d.pocket)for(const leaf of assembly.children)leaf.customDepthMaterial=template.pockets.depth;
       return {...d,group:assembly,outer:d.fold?assembly.getObjectByName('fold-outer'):null,inner:d.fold?assembly.getObjectByName('fold-inner'):null};
     });
     const collector=group.getObjectByName('collector');
-    const car={group,signs:template.at.signs,glass:template.m.glass,materials:template.m,length:profile.length,sections,articulationLength:profile.artLength||0,profile,serial,roofHeight:profile.H,radius:profile.width*.5};
+    const running=bindRunningGear(group,profile,template.running.depth);
+    const car={group,running,trucks:running.supports,signs:template.at.signs,glass:template.m.glass,materials:template.m,length:profile.length,sections,articulationLength:profile.artLength||0,profile,serial,roofHeight:profile.H,radius:profile.width*.5};
     cars.push(car);internal.push({template,key,car,markings,doors,collector});
   }
   const l=cars[0], at=bodyHalf(l.profile), floor=insideFloor(l.profile,at-.8), P=cabOffset(l.profile);
@@ -187,8 +185,9 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
     floor+(l.profile.articulated?1.55:l.profile.id==='red'||l.profile.id==='orange'?1.50:1.525),-at+Math.min(P-.17,l.profile.articulated?1.07:l.profile.id==='red'||l.profile.id==='orange'?1.46:1.29));
   const passengerZ=l.profile.articulated?-2.27:Math.min(3.55,l.length*.20);
   const passenger=new T.Vector3(0,insideFloor(l.profile,passengerZ)+1.54,passengerZ);
+  const drawbars=mountDrawbars(cars);
   let disposed=false;
-  function update({door=0,side=0,speed=0,time=0,night=0,view='exterior',articulation=0,overhead=false,throttle=0,wet=0}={}) {
+  function update({door=0,side=0,speed=0,time=0,night=0,view='exterior',articulation=0,sectionAngles=null,overhead=false,throttle=0,wet=0}={}) {
     if(disposed)return;
     const amount=clamp(door);
     for(const [i,info] of internal.entries()) {
@@ -204,8 +203,9 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
       pm.starDoor.emissiveIntensity=(side>=0&&amount>.015)?1.84:.013;
       const angle=clamp(Array.isArray(articulation)?(articulation[i]??0):articulation,-.68,.68);
       if(car.sections.length) {
-        car.sections[0].rotation.y=angle*.5;
-        car.sections[1].rotation.y=-angle*.5;
+        const bend=sectionAngles?.[i];
+        car.sections[0].rotation.y=bend?clamp(bend[0],-.36,.36):angle*.5;
+        car.sections[1].rotation.y=bend?clamp(bend[1],-.36,.36):-angle*.5;
       }
       for(const d of doors) {
         const open=side===0||side===d.s?amount:0;
@@ -215,12 +215,14 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
           d.inner.rotation.y=-2*angle;
         } else {
           d.group.position.z=d.dir*open*d.distance;
-          d.group.position.x=-d.s*Math.min(1,open*8)*.075;
+          d.group.position.x=-d.s*Math.min(1,open*8)*(d.pocket?.043:.075);
+          if(d.pocket)movePocket(d,d.group.position.z);
           d.group.visible=open<.987;
         }
       }
       if(collector)collector.scale.y=car.profile.id==='blue'?(overhead?1:.21):1;
     }
+    lineUpDrawbars(drawbars);
   }
   function dispose() {
     if(disposed)return;
@@ -228,7 +230,9 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
     train.operator?.dispose();
     train.signs?.dispose();
     for(const info of internal) {
-      info.car.group.removeFromParent();info.car.group.clear();
+      info.car.group.removeFromParent();
+      info.car.group.traverse(o=>{if(o.isInstancedMesh)o.dispose()});
+      info.car.group.clear();
       if(info.markings){info.markings.material.dispose();info.markings.destination?.dispose();info.markings.texture?.dispose()}
       if(--info.template.refs===0) {
         templates.delete(info.key);
@@ -238,7 +242,7 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
     internal.length=0;
     if(templates.size===0)releaseTrainPatterns();
   }
-  const train={cars,cab,passenger,fleet,series:proto.series,update,dispose};
+  const train={cars,cab,passenger,fleet,series:proto.series,drawbars,update,dispose};
   train.signs=electronicSigns(train,options.path);
   update();
   return train;

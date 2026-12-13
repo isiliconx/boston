@@ -4,7 +4,11 @@ import {transferOptions} from './interchanges.js';
 import {TransferUI} from './transfer-ui.js';
 import {approachTransfer,lengthOfWalk,passageMotion,planArrival,waitingMark,alongPlatform} from './transfer-walk.js';
 import {createInterchangeHall} from './interchange-hall.js';
+import {availableVisits,visitApproach} from './visit-approach.js';
+import {createStationVisit} from './station-farehall.js';
+import {exploreMotion} from './visit-profile.js';
 import {pathToDoor} from './walking.js';
+import {routeAcross,farSide} from './island-journey.js';
 import {scheduledPlatformCalls} from './transit.js';
 import {routeName} from './service.js';
 import {$,localClock,toast,show,tint,setText} from './common.js';
@@ -34,6 +38,12 @@ export class TransferController{
   const {path,stop}=this.from(),key=[path.id,stop.id,a.side,!!island].join('/');
   if(this.cache?.key!==key){
    const list=transferOptions(g.network,path,stop,{islandReady:!!island,sourceSide:a.side});
+   for(const option of availableVisits(path,stop,a)){
+    const to=new Set(g.network.paths.filter(p=>p.direction===path.direction&&p.stops.slice(0,-1).some(s=>s.id===stop.id)).map(p=>p.headsign));
+    const returnSign=!to.size?'RETURN TO PLATFORM':path.route==='Red'&&to.has('Braintree')&&to.has('Ashmont')?
+     'ASHMONT & BRAINTREE':to.size>3?'RETURN TO PLATFORM':Array.from(to).join(' / ').toUpperCase();
+    list.push({...option,destination:option.title,fromStation:stop.name,pathways:option.steps,returnSign});
+   }
    this.cache={key,list};
   }
   return this.cache.list;
@@ -61,7 +71,7 @@ export class TransferController{
   if(!force&&t<this.boardRefresh)return;
   this.boardRefresh=t+2;
   const context={paths:service.paths,timetable:service.timetable,live,scheduleNow,now,fleet,departed:g.run.vehicle};
-  this.ui.updateTimes(this.list.map(o=>connectingLabel(o,context)));
+  this.ui.updateTimes(this.list.map(o=>o.kind==='visit'?null:connectingLabel(o,context)));
  }
  watch(option){
   this.goal=option;this.cache=null;this.nextCheck=-Infinity;
@@ -81,15 +91,19 @@ export class TransferController{
   }
   const input=g.platformInputs();
   const setup={...w.data,service:j.service,mode:j.live?'live':'schedule',now:input.now,scheduleNow:j.scheduleNow};
-  const destination=planArrival(option,setup);
-  if(!destination){toast('A usable boarding platform is not available for this route.');return}
+  const visit=option.kind==='visit';
+  const destination=visit?null:planArrival(option,setup);
+  if(!visit&&!destination){toast('A usable boarding platform is not available for this route.');return}
   const deck=option.access==='along-platform';
   const target=deck?alongPlatform(option,g.run,a,destination,setup):destination;
-  const approach=deck?target?.approach:approachTransfer(a.nav,a);
+  const from=this.from();
+  const approach=visit?visitApproach(option,a,{stop:from.stop}):deck?target?.approach:approachTransfer(a.nav,a);
   if(!approach){toast('Move a little farther along the platform for a clear path.');return}
-  const from=this.from(),hall=deck?null:createInterchangeHall({from,option,quality:w.quality,reduced:w.reduced});
-  this.walk={option,from,approach,target,hall,deck,step:0,x:0,stage:'approach',
-   auto:true,back:false,turning:false};
+  const buildHall=visit?createStationVisit:createInterchangeHall;
+  const hall=deck?null:buildHall({from,option,quality:w.quality,reduced:w.reduced,data:w.data,skySource:w.atmo?.sky,
+   readPlatform:()=>j.current});
+  this.walk={option,from,approach,target,hall,deck,visit,step:0,x:0,stage:'approach',
+   auto:true,back:false,turning:false,origin:visit?{d:a.d,x:a.x,y:a.y,side:a.side}:null};
   j.clear();a.cancel();
   this.headTo(approach.path,deck);
   // The initial platform walk buys time to link the different passage light
@@ -107,12 +121,17 @@ export class TransferController{
   if(!s)return;
   this.j.clear();a.cancel();
   if(s.auto){s.auto=false;return}
+  if(s.visit&&s.atGate){this.reverse();return}
   if(s.stage==='approach'){
-   const path=pathToDoor(a.nav,a,s.approach.landing,a.side);
+   const current=s.visit&&!s.rejoining?visitApproach(s.option,a,{stop:this.from().stop}):null;
+   if(s.visit&&!s.rejoining&&!current){toast('Step away from the obstruction first.');return}
+   if(current)s.approach=current;
+   const path=current?.path??pathToDoor(a.nav,a,s.approach.landing,a.side);
    if(!path){toast('Step away from the obstruction first.');return}
    this.headTo(path,s.deck);
   }else{
-   s.back=false;s.turning=Math.abs(w.pan)>.018;
+   if(!s.visit)s.back=false;
+   s.turning=Math.abs(wrap((s.back?Math.PI:0)-w.pan))>.018;
   }
   s.auto=true;
  }
@@ -121,7 +140,7 @@ export class TransferController{
   if(!s)return;
   if(s.stage==='approach'){this.finish(false);return}
   this.j.clear();a.cancel();
-  s.back=!s.back;s.turning=s.auto=true;g.dirty=true;
+  s.atGate=false;s.back=!s.back;s.turning=s.auto=true;g.dirty=true;
  }
  action(name,button){
   if(name==='transfers')this.choose();
@@ -148,7 +167,7 @@ export class TransferController{
   if(!s)return;
   // While walking, keep the destination berth current as well. An earlier
   // arrival is allowed to close and leave without waiting for the traveller.
-  s.target.wait.update({...g.platformInputs(),scheduleNow:j.scheduleNow,occupied:s.deck&&!j.gone,dt});
+  s.target?.wait.update({...g.platformInputs(),scheduleNow:j.scheduleNow,occupied:s.deck&&!j.gone,dt});
   const brisk=j.buttons.has('shift'),manual=Math.hypot(input.forward,input.right)>.06;
   if(s.stage==='approach'){
    if(s.warm&&performance.now()>=(s.nextWarm??0)){
@@ -167,6 +186,7 @@ export class TransferController{
    const d=dist(a,s.approach.landing);
    if(d>.41&&step.outcome?.kind!=='positioned')return;
    a.cancel();j.clear();
+   if(s.rejoining){this.finish(false);return}
    if(s.deck){this.finish(true);return}
    s.stage='passage';w.pan=w.tilt=0;w.zoom=1;
    w.passage=s;
@@ -178,7 +198,8 @@ export class TransferController{
    if(Math.abs(delta)<.027)s.turning=false;
    else {w.pan=wrap(w.pan+Math.sign(delta)*Math.min(Math.abs(delta),dt*3.6));a.speed=0;return}
   }
-  const r=passageMotion(s,{dt,...input,pan:w.pan,brisk});
+  const r=(s.visit?exploreMotion:passageMotion)(s,{dt,...input,pan:w.pan,brisk});
+  if(r.first)toast(s.hall.profile.paid?'Fare gates · Turn back to stay inside.':'Station exit · Turn back for the platform.',3100);
   a.distance+=r.displacement;a.since+=dt;
   a.speed+=(r.displacement/dt-a.speed)*(1-Math.exp(-dt*13));
   if(r.outcome)this.finish(r.outcome==='arrive');
@@ -186,6 +207,22 @@ export class TransferController{
  finish(arrived){
   const s=this.walk,j=this.j,{a,w,g}=j;
   if(!s)return;
+  // A stair enclosure can be closer to the opposite track on a single
+  // island. Walk back to the original marked position from the landing;
+  // never magically select the other track as the concourse unloads.
+  if(s.visit&&s.stage==='passage'&&!arrived){
+   const mismatch=j.island&&farSide(j.island,a)!==j.island.selected;
+   const path=pathToDoor(a.nav,a,s.origin,a.side)??(mismatch?routeAcross(j.island,a,j.island.selected):null);
+   if(path?.length&&(mismatch||s.auto&&lengthOfWalk(a,path)>.58)){
+    s.returningLength=s.hall.length;
+    s.hall.dispose();w.passage=null;s.hall=null;s.warm=null;
+    s.approach={path,length:lengthOfWalk(a,path),landing:{...path.at(-1),side:a.side}};
+    s.stage='approach';s.rejoining=true;s.step=0;s.back=false;s.auto=true;s.atGate=false;
+    w.pan=(j.island?.selected?-1:1)*a.side*Math.PI/2;w.tilt=-.023;w.zoom=1;w.windowDrop=0;
+    a.cancel();j.clear();this.headTo(path,true);
+    g.dirty=true;this.hud();return;
+   }
+  }
   this.walk=null;w.passage=null;s.hall?.dispose();
   if(!arrived)s.stagedRail?.dispose();
   a.cancel();j.clear();a.speed=0;a.hold=.55;
@@ -220,7 +257,7 @@ export class TransferController{
    }
    toast(option.station+' · '+option.destination+(boarding?' · Check doors and destination':' · Check the next train'),3150);
   }
-  if(s.stage==='passage'){
+  if(s.stage==='passage'||s.rejoining){
    w.pan=(j.island?.selected?-1:1)*a.side*Math.PI/2;w.tilt=-.023;w.zoom=1;w.windowDrop=0;
   }
   j.refresh();this.ui.passage(null);g.dirty=true;g.renderStatic();g.updateHUD();
@@ -255,16 +292,18 @@ export class TransferController{
   const s=this.walk,{a,w}=this.j;
   if(!s)return;
   const to=s.approach.landing,path=a.target?.path;
-  const length=s.back?s.hall.length:Math.max(.001,s.approach.length+(s.hall?.length??0));
-  const distance=s.back?length-s.step:s.stage==='passage'?s.approach.length+s.step:
-   Math.max(0,s.approach.length-(path?lengthOfWalk(a,path):dist(a,to)));
+  const length=s.back?s.hall.length+(s.visit?s.approach.length:0):
+   Math.max(.001,s.approach.length+(s.hall?.length??s.returningLength??0));
+  const distance=s.back?s.hall.length-s.step:s.stage==='passage'?s.approach.length+s.step:
+   (s.returningLength??0)+Math.max(0,s.approach.length-(path?lengthOfWalk(a,path):dist(a,to)));
   const aim=path?.[0]??to;
   const bearing=wrap(Math.atan2(aim.x-a.x,aim.d-a.d)+w.pan);
-  this.ui.passage({option:s.option,stage:s.stage,returning:s.back,auto:s.auto,bearing,length,distance,progress:distance/length});
-  const info=s.back?this.j.current:s.target.wait.output;
+  this.ui.passage({option:s.option,stage:s.stage,returning:s.back||s.rejoining,rejoining:s.rejoining,auto:s.auto,bearing,length,distance,progress:distance/length,
+   atGate:s.atGate,atLobby:s.visit&&s.stage==='passage'&&s.step>=s.hall.length-s.hall.profile.depth});
+  const info=s.back||s.visit?this.j.current:s.target.wait.output;
   const live=this.j.live;
-  setText('nextCaption',s.back?'Returning to':info?.canBoard?'Boarding now':'Next on platform');
-  setText('nextName',info?.next?.headsign||(s.back?s.from.path.headsign:s.option.destination));
+  setText('nextCaption',s.visit?'On your platform':s.back?'Returning to':info?.canBoard?'Boarding now':'Next on platform');
+  setText('nextName',info?.next?.headsign||(s.back||s.visit?s.from.path.headsign:s.option.destination));
   setText('distance',info?.canBoard?eta(info.remainingDwell)||'At stop':eta(info?.eta)||'—');
   setText('roadway',routeName(info?.path?.route||(s.back?s.from.route:s.option.route)));
   setText('serviceStatus',live?'Live reports · estimated arrival':'Published timetable · simulated');

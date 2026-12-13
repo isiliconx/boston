@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {BRIDGE_DECK_Y,BRIDGE_MEDIAN_EDGE,BRIDGE_LANE_CENTRES,BRIDGE_BIKE_EDGE,inboundLaneSplit} from './bridge-profile.js';
 
 // MassDOT's completed rehab: one Cambridge-bound and two Boston-bound
@@ -184,16 +185,18 @@ function modernCar(p) {
   const L=p.length,W=p.width,H=p.height, A=W*.5, hh=L*.5, rim=p.wheel;
   const sedan=p.id==='sedan', pickup=p.id==='pickup', van=p.id==='van', suv=p.id==='crossover', hatch=p.id==='compact';
   const fore=-L*.286-.036, aft=L*.286+.118;
-  const wheelCut=zc=>Math.max(bump(zc,rim+.054,fore),bump(zc,rim+.052,aft));
+  const archRadius=rim+(sedan?.050:.061);
+  const wheelCut=zc=>Math.max(bump(zc,archRadius,fore),bump(zc,archRadius,aft));
+  const lipAt=(wheel,knee)=>mix(knee,rim+archRadius*wheel,smooth(.0,.20,wheel));
   const roofStyle=sedan?.055:van?.075:.053;
-  const roofSculpt=sedan?.112:van?.062:.088;
-  const noseBlend=sedan?.211:van?.119:.177, tailBlend=sedan?.135:van?.107:.119;
+  const roofSculpt=sedan?.101:van?.049:.079;
+  const noseBlend=sedan?.211:van?.119:.158, tailBlend=sedan?.135:van?.107:.118;
   const frontZ=-hh+p.nose+(van?.435:sedan?.97:.84);
   const rearZ=hh-p.boot-(suv?.08:hatch?.084:0);
   const frontRoofZ=frontZ+(sedan?.678:van?.423:.568);
   const rearRoofZ=rearZ-(sedan?.647:van?.122:pickup?.184:.271);
   const centerBelt=p.hood+.063, roofWide=van?.815:sedan?.729:.749;
-  const body=sculpt(),glass=sculpt(),dark=sculpt(),metal=sculpt(),white=sculpt(),redlight=sculpt(),reflect=sculpt(),mirrors=sculpt();
+  const body=sculpt(),glass=sculpt(),privacy=sculpt(),windscreen=sculpt(),backlite=sculpt(),dark=sculpt(),seal=sculpt(),wheelhouse=sculpt(),metal=sculpt(),white=sculpt(),redlight=sculpt(),reflect=sculpt(),mirrors=sculpt();
   function section(z){
     const t=clamp((z+hh)/L,0,1),edgeNear=Math.abs(2*t-1);
     const narrow=(t<.5?noseBlend:tailBlend)*edgeNear**6;
@@ -212,20 +215,23 @@ function modernCar(p) {
   }
   function ring(z){
     const {t,width,top,knee,wheel,edgeNear}=section(z);
-    const span=top-knee,arch=Math.min(p.wheel*(1+wheel)+.025,top-.135);
-    const axleFace=smooth(.0,.19,wheel),rock=knee+axleFace*(arch-knee);
-    const lip=Math.min(top-.09,rock+(.07+(1-wheel)*.08));
+    const span=top-knee,rock=Math.min(top-.084,lipAt(wheel,knee));
+    const flared=wheel>.01?smooth(.01,.62,wheel):0;
+    const shoulder=Math.min(top-.058,Math.max(rock+.032,knee+.73*span));
+    const lip=Math.min(shoulder-.009,rock+.041+.046*(1-wheel));
+    // The side sheet begins at the opened arch; no intact lower ring
+    // crosses the tyre. Different radii define chamfer and shoulder.
     const side=[
-      [width*.820,knee-.056],
-      [width*.910,rock-.029*wheel],
-      [width*.969,lip],
-      [width*.997,Math.min(top-.13,Math.max(lip+.047,knee+span*.62))],
-      [width*.994,Math.min(top-.077,Math.max(lip+.060,knee+span*.77))],
-      [width*.979,top-.055],
-      [width*.946,top-.023],
-      [width*.899,top-.003],
-      [width*.568,top+.028],
-      [0,top+.047]
+      [width*(.882+.065*flared),rock],
+      [width*(.922+.064*flared),Math.min(lip-.006,rock+.018)],
+      [width*(.944+.046*flared),lip],
+      [width*.978,Math.max(lip+.007,mix(rock,shoulder,.62))],
+      [width*.979,shoulder],
+      [width*.991,Math.max(shoulder+.005,top-.047)],
+      [width*.966,top-.016],
+      [width*.913,top+.004],
+      [width*.570,top+.037],
+      [0,top+.059]
     ];
     const ribbon=side.map(([x,y])=>[-x,y]).concat(side.slice(0,-1).reverse());
     return ribbon.map(([x,y])=>{
@@ -234,8 +240,8 @@ function modernCar(p) {
     });
   }
   const zs=new Set([-hh,hh]);
-  for(let i=1;i<16;i++)zs.add(mix(-hh,hh,i/16));
-  for(const zc of [fore,aft])for(let i=-3;i<=3;i++)zs.add(zc+i*(p.wheel+.062)/3);
+  for(let i=1;i<17;i++)zs.add(mix(-hh,hh,i/17));
+  for(const zc of [fore,aft])for(let j=0;j<=8;j++)zs.add(zc+Math.cos(Math.PI*j/8)*(archRadius+.001));
   const rings=[...zs].sort((a,b)=>a-b).map(ring), n=rings[0].length, stripIndices=[];
   for(let i=0;i<rings.length-1;i++)for(let j=0;j<n-1;j++){
     const a=i*n+j;stripIndices.push(a,a+1,a+n,a+1,a+n+1,a+n);
@@ -243,6 +249,17 @@ function modernCar(p) {
   body.add(rings.flat(),stripIndices,([x,y,z])=>.89+.11*smooth(rim*.75,centerBelt,y)-.08*wheelCut(z)*(1-smooth(.63,.97,y)));
   function endFace(s,x,y,offset=0){
     return [x,y,s*(hh-depth(s,x/A,y)+offset)];
+  }
+  function outsideAt(side,z,y,gap=0){
+    const rows=ring(z).slice(0,(n+1)*.5);
+    for(let j=1;j<rows.length;j++){
+      const [x0,y0,z0]=rows[j-1],[x1,y1,z1]=rows[j];
+      if(y>=y0-.001&&y<=y1+.001){
+        const k=clamp((y-y0)/Math.max(.00001,y1-y0),0,1);
+        return [side*(-mix(x0,x1,k)+gap),y,mix(z0,z1,k)];
+      }
+    }
+    return [side*(-rows[0][0]+gap),Math.max(y,rows[0][1]),rows[0][2]];
   }
   for(const side of [-1,1]){
     const arc=ring(side*hh).slice(0,(n+1)*.5);
@@ -254,7 +271,7 @@ function modernCar(p) {
       }
       return 0;
     }
-    body.grid(cors.length-1,5,(u,v)=>{
+    body.grid(cors.length-1,8,(u,v)=>{
       const y=cors[Math.round((cors.length-1)*u)];
       return endFace(side,(v*2-1)*width(y),y);
     },([,y])=>mix(.79,1,smooth(.21,.69,y)));
@@ -273,37 +290,95 @@ function modernCar(p) {
   };
   function house(x,t,u){
     const a=bottom(x,t),b=top(x,t);
-    const inflate=(.047+ .018*Math.sin(t*Math.PI))*Math.sin(u*Math.PI);
+    const inflate=(.020+.017*Math.sin(t*Math.PI))*Math.sin(u*Math.PI);
     const frontWind=-.069*Math.sin(u*Math.PI)*(1-x*x)*(1-t)**12;
     return [mix(a[0],b[0],u)+x*inflate,mix(a[1],b[1],u),mix(a[2],b[2],u)+frontWind];
   }
   body.grid(7,6,(t,x)=>top(2*x-1,t),([x,y])=>.97+.03*smooth(.5,1.6,y));
   for(const side of [-1,1]){
-    const paintSide=(t0,t1,u0,u1)=>{
-      body.grid(3,2,(t,u)=>house(side,mix(t0,t1,t),mix(u0,u1,u)),.94);
+    const flange=side>0?1:-1;
+    const sidePane=(part,t0,t1,v)=>{
+      const t=mix(t0,t1,v);
+      const topT=part===0?t+.065*(1-v)**2:part===1?t-.017*v*v:t-.029*v*v;
+      const bottom=.105+.033*(part===2?v*v:0);
+      const upper=.876-.045*(part===0?(1-v)**3:part===2?v*v:0);
+      return {t,topT,bottom,upper};
     };
-    paintSide(0,.040,0,1);paintSide(.459,.489,0,1);paintSide(.925,1,0,1);
-    const darkRail=(side,t,u)=>{let v=house(side,t,u);v[0]+=side*.003;return v};
-    dark.grid(9,1,(t,u)=>darkRail(side,t,.045+u*.029),.90);
-    dark.grid(9,1,(t,u)=>darkRail(side,t,.903+u*.033),.94);
-    for(const [a,b] of [[.040,.459],[.489,.925]]){
-      glass.grid(4,3,(t,h)=>
-        house(side,mix(a,b,t),mix(.071,.905,h)),
-      ([x,y,z])=>.92+.08*smooth(centerBelt,H,y));
+    const bounds=(p0,t0,t1,t,u,step=0)=>{
+      const q=sidePane(p0,t0,t1,t);
+      const p=house(side,mix(q.t,q.topT,u),mix(q.bottom,q.upper,u));
+      p[0]+=side*step;return p;
+    };
+    const slots=pickup?[[.047,.477],[.527,.895]]:[[.049,.453],[.507,.76],[.796,.918]];
+    for(const [i,[lo,hi]] of slots.entries()){
+      const pane=i===0?glass:privacy;
+      pane.grid(i===2?3:5,4,(t,u)=>bounds(i,lo,hi,t,u,-.006),([,y])=>.93+.07*smooth(centerBelt,H,y));
+      for(const edge of [0,1]){
+        seal.grid(5,1,(t,u)=>bounds(i,lo,hi,t,edge===0?u*.020:1-u*.020,.004),.88);
+        seal.grid(1,4,(t,u)=>bounds(i,lo,hi,edge===0?t*.019:1-t*.019,u,.004),.85);
+      }
     }
-    for(const z of [mix(frontZ,rearZ,.45),mix(frontZ,rearZ,.89)]){
-      const zLo=z-.049, topH=section(z).top-.062;
-      const anchor=section(z).width*.986;
-      const yLo=rim*.85;
-      dark.grid(1,5,(t,v)=>{
-        const y=mix(yLo,topH,v);
-        const X=side*(anchor+.013*Math.sin(Math.PI*v)-.054*(1-v)**3);
-        return [X,y,mix(zLo,z,v)+t*.008];
-      },.60);
-      metal.grid(3,1,(t,u)=> {
-        const dz=mix(z-.226,z-.108,t),b=section(dz),x=side*(b.width*.989+.005*Math.sin(Math.PI*t));
-        return [x,b.top-.122+u*.017,dz];
-      },.64);
+    // Continuous roof edge and sill, plus independent A/B/C posts. The
+    // thin bright jewelry lives on the trim face, never across the pane.
+    body.grid(9,2,(t,u)=>house(side,t,mix(.871,.999,u)),.96);
+    body.grid(9,1,(t,u)=>house(side,t,mix(0,.109,u)),.96);
+    const between=(target,a,b,kind)=>{
+      target.grid(2,4,(t,u)=>{
+        const z0=(a?a[1]:0)+(kind===0?0:-.017*u*u);
+        const z1=(b?b[0]:1)+(kind===1?.065*u*u:0);
+        const v=house(side,mix(z0,z1,t),target===seal?mix(.094,.869,u):u);
+        v[0]+=side*(target===seal?.0075:.0023);
+        return v;
+      },kind===2?.79:.94);
+    };
+    between(body,null,slots[0],1);
+    between(seal,slots[0],slots[1],0);
+    if(!pickup)between(seal,slots[1],slots[2],2);
+    between(body,slots.at(-1),null,2);
+    metal.grid(9,1,(t,u)=>{
+      const p=house(side,mix(.063,.922,t),.090+u*.014);
+      p[0]+=side*.006;
+      return p;
+    },suv?.64:.40);
+    // Rubber-lined wheel barrels and separated arch mouldings. The opening
+    // follows the tyre centre, even where the side panel's shoulder tapers.
+    for(const axle of [fore,aft]){
+      wheelhouse.grid(12,2,(t,u)=>{
+        const a=-.033+t*(Math.PI+.066), z=axle+archRadius*Math.cos(a),profile=section(z);
+        const y=Math.max(profile.knee,rim+archRadius*Math.sin(a));
+        const edge=outsideAt(side,z,y);
+        return [edge[0]-side*(.009+.128*u),y+.0047*u,z];
+      },([x,y])=>mix(.53,.87,smooth(rim,rim+.32,y)));
+      (suv||van||pickup?seal:body).grid(12,2,(t,u)=>{
+        const a=t*Math.PI,z=axle+(archRadius+.014*u)*Math.cos(a),profile=section(z);
+        const y=Math.max(profile.knee,rim+(archRadius+.044*u)*Math.sin(a)+.003);
+        return outsideAt(side,z,y,.015+.003*Math.sin(u*Math.PI));
+      },suv?.89:.70);
+    }
+    // A low shadowed rocker separates the lower door skins from the road.
+    seal.grid(8,1,(t,u)=>{
+      const z=mix(fore+archRadius*.98,aft-archRadius*.98,t);
+      const b=section(z);
+      return outsideAt(side,z,b.knee+.020+u*(suv?.072:.032),.005);
+    },.86);
+    const seams=[mix(frontZ,rearZ,.04),mix(frontZ,rearZ,.485),mix(frontZ,rearZ,pickup?.886:.79)];
+    for(const [j,z] of seams.entries()){
+      const belt=section(z).top-.035;
+      seal.grid(1,10,(t,v)=>{
+        const dz=z+(j===0?-.183:.09)*(1-v)**3+t*.006;
+        const cut=section(dz),edge=lipAt(cut.wheel,cut.knee);
+        return outsideAt(side,dz,mix(edge+.02,belt-.018,v),.006);
+      },.69);
+      if(j>0){
+        body.grid(3,2,(t,u)=>{
+          const dz=mix(z-.182,z-.075,t),h=section(dz).top-.113+u*.023;
+          return outsideAt(side,dz,h,.013+.009*Math.sin(t*Math.PI));
+        },.86);
+        metal.grid(3,1,(t,u)=>{
+          const dz=mix(z-.161,z-.090,t),h=section(dz).top-.113+u*.004;
+          return outsideAt(side,dz,h,.021);
+        },.68);
+      }
     }
     // Twin-piece curved mirror; its reflective surface sits behind its paint housing.
     const zx=frontZ+.231,b=section(zx);
@@ -323,8 +398,17 @@ function modernCar(p) {
       a[2]+=sign*.004;
       return a;
     };
-    glass.grid(4,6,(u,x)=>windshield(2*x-1,u),([x,y,z])=>.87+.13*smooth(centerBelt,H,y));
-    dark.grid(1,8,(u,x)=>windshield(2*x-1,.032+u*.028),.81);
+    const pane=sign<0?windscreen:backlite;
+    pane.grid(6,8,(u,x)=>windshield((2*x-1)*.97,mix(.033,.974,u)),([x,y,z])=>.87+.13*smooth(centerBelt,H,y));
+    for(const r of [.025,.964])seal.grid(1,8,(u,x)=>{
+      const p=windshield(2*x-1,r+u*.023);p[2]+=sign*.005;return p;
+    },.87);
+    for(const edge of [-1,1])seal.grid(1,7,(u,t)=>{
+      const p=windshield(edge*(.956+u*.033),t);p[2]+=sign*.006;return p;
+    },.86);
+    if(sign<0)for(const j of [-.38,.32])seal.grid(1,5,(u,t)=>{
+      const p=windshield(j+t*.38,.051+.026*t+u*.009);p[2]-=.008;return p;
+    },.63);
     if(sign>0&&pickup){
       const y=section(rearZ).top+.089;
       for(const s of [-1,1])body.grid(1,4,(u,t)=>
@@ -332,29 +416,66 @@ function modernCar(p) {
     }
   }
   function face(target,sign,outline,offset,tone=1){
-    target.poly(outline.map(([k,r])=>[k*A,r]),(x,y)=>endFace(sign,x,y,offset),tone);
+    const points=outline.map(([k,r])=>[k*A,r]);
+    const spanX=Math.max(...points.map(p=>p[0]))-Math.min(...points.map(p=>p[0]));
+    const spanY=Math.max(...points.map(p=>p[1]))-Math.min(...points.map(p=>p[1]));
+    const place=(x,y)=>endFace(sign,x,y,offset+.015);
+    if(spanX<.64&&spanY<.104){target.poly(points,place,tone);return;}
+    // A single coplanar polygon sinks into the rounded bumper at its middle.
+    // Evaluate the same curved surface again at the new grid intersections.
+    const tess=spanX>.95?5:3;
+    for(const tri of T.ShapeUtils.triangulateShape(points.map(([x,y])=>new T.Vector2(x,y)),[])){
+      const [a,b,c]=tri.map(i=>points[i]),verts=[],indices=[];
+      for(let row=0;row<=tess;row++)for(let col=0;col<=tess-row;col++){
+        const u=row/tess,v=col/tess,g=1-u-v;
+        verts.push(place(a[0]*g+b[0]*u+c[0]*v,a[1]*g+b[1]*u+c[1]*v));
+        const i=verts.length-1;
+        if(row&&col<tess-row+1){
+          const prev=i-(tess-row+2);
+          indices.push(i,prev+1,prev);
+          if(col<tess-row)indices.push(i,i+1,prev+1);
+        }
+      }
+      target.add(verts,indices,tone);
+    }
   }
   const topF=section(-hh).top,topR=section(hh).top;
-  const ledY=topF-.122, tailY=topR-.155;
+  const ledY=topF-.110, tailY=topR-.153;
   const grilleBottom=rim*.829, grilleTop=ledY-(sedan?.091:.064);
   const grillW=sedan?.577:p.id==='compact'?.567:van?.653:.64;
-  face(dark,-1,[[-grillW,grilleTop-.029],[-grillW*.86,grilleBottom],[grillW*.86,grilleBottom],[grillW,grilleTop-.029],[grillW*.73,grilleTop],[-grillW*.73,grilleTop]],.012,.86);
-  for(let i=0;i<5;i++){
-    const y=mix(grilleBottom,grilleTop,.19+(i*.145)),dx=grillW*(.74+.158*i*.18);
-    metal.grid(1,6,(u,v)=>endFace(-1,mix(-dx,dx,v)*A,y+u*.007,.020),.60);
+  const mouthTop=grilleTop-.009,mouthBottom=grilleBottom+.024;
+  face(dark,-1,[[-grillW,mouthTop-.051],[-grillW*.73,mouthBottom],[grillW*.73,mouthBottom],
+    [grillW,mouthTop-.051],[grillW*.82,mouthTop+.004],[-grillW*.82,mouthTop+.004]],.019,.69);
+  for(let i=0;i<4;i++){
+    const y=mix(mouthBottom,mouthTop,.23+(i*.176)),dx=grillW*(.70+.122*i/3);
+    metal.grid(1,7,(u,v)=>endFace(-1,mix(-dx,dx,v)*A,y+u*.009,.042),.27+.063*i);
   }
-  face(metal,-1,[[-grillW*.73,grilleTop-.014],[grillW*.73,grilleTop-.014],[grillW*.72,grilleTop+.002],[-grillW*.72,grilleTop+.002]],.018,.91);
+  face(metal,-1,[[-grillW*.71,mouthTop-.007],[grillW*.71,mouthTop-.007],[grillW*.70,mouthTop+.004],[-grillW*.70,mouthTop+.004]],.032,.59);
   for(const s of [-1,1]){
     const scaled=verts=>verts.map(([x,y])=>[x*s,y]);
     const front=scaled([[.37,ledY-.041],[.56,ledY-.081],[.78,ledY-.081],[.82,ledY-.019],[.75,ledY+.018],[.57,ledY+.003],[.39,ledY+.021]]);
     face(dark,-1,front,.014,.80);
     face(white,-1,scaled([[.404,ledY+.010],[.565,ledY-.011],[.757,ledY+.008],[.791,ledY-.014],[.754,ledY-.029],[.57,ledY-.031],[.404,ledY-.010]]),.017);
     face(white,-1,scaled([[.627,ledY-.061],[.681,ledY-.067],[.733,ledY-.054],[.731,ledY-.035],[.667,ledY-.039],[.632,ledY-.048]]),.019,.64);
+    face(reflect,-1,scaled([[.525,ledY-.049],[.573,ledY-.055],[.619,ledY-.043],[.608,ledY-.026],[.556,ledY-.028]]),.021,.65);
+    const yIntake=grilleBottom+.018;
+    if(suv||van||pickup)face(dark,-1,scaled([[.678,yIntake],[.783,yIntake+.013],[.818,yIntake+.079],[.753,yIntake+.067],[.700,yIntake+.031]]),.027,.66);
     const tailed=scaled([[.39,tailY+.074],[.62,tailY+.081],[.81,tailY+.051],[.807,tailY-.04],[.73,tailY-.076],[.54,tailY-.051],[.423,tailY-.044]]);
     face(dark,1,tailed,.012,.89);
     face(redlight,1,scaled([[.421,tailY+.045],[.632,tailY+.052],[.786,tailY+.033],[.790,tailY-.025],[.747,tailY-.043],[.715,tailY-.018],[.742,tailY+.009],[.61,tailY+.024],[.421,tailY+.018]]),.015);
     face(redlight,1,scaled([[.584,tailY-.025],[.713,tailY-.046],[.709,tailY-.031],[.592,tailY-.013]]),.015,.73);
     face(white,1,scaled([[.464,tailY-.015],[.559,tailY-.019],[.550,tailY+.003],[.475,tailY+.004]]),.015,.49);
+  }
+  const roofTip=rearRoofZ+.096, roofRoof=top(0,.999)[1]-.014;
+  if(!pickup){
+    body.grid(2,7,(u,t)=>{
+      const w=(t-.5)*2,q=top(w,.997);
+      return [q[0]*.995,mix(q[1],roofRoof-.032-Math.abs(w)*.071,u),roofTip+u*.031];
+    },.91);
+    redlight.grid(1,6,(u,t)=>{
+      const w=(t-.5)*.74;
+      return [w*A,roofRoof-.032-Math.abs(w)*.062+u*.009,roofTip+.031];
+    },.61);
   }
   const licenseH=tailY-.116;
   face(dark,1,[[-.28,licenseH-.087],[.28,licenseH-.087],[.27,licenseH+.064],[-.27,licenseH+.064]],.009,.95);
@@ -373,26 +494,30 @@ function modernCar(p) {
   const belly=section(hh).knee+.088;
   face(dark,1,[[-.72,belly+.04],[-.62,belly-.04],[.62,belly-.04],[.72,belly+.04],[.54,belly+.067],[-.54,belly+.067]],.010,.80);
   for(const s of [-1,1])face(metal,1,[[s*.67,belly+.034],[s*.76,belly+.035],[s*.73,belly+.017],[s*.64,belly+.019]],.016,.61);
-  return {body:body.build(),glass:glass.build(),dark:dark.build(),metal:metal.build(),
+  return {body:body.build(),glass:glass.build(),privacy:privacy.build(),windscreen:windscreen.build(),backlite:backlite.build(),dark:dark.build(),seal:seal.build(),wheelhouse:wheelhouse.build(),metal:metal.build(),
     white:white.build(),redlight:redlight.build(),reflect:reflect.build(),mirrors:mirrors.build()};
 }
 function wheelAlloy(){
   const b=sculpt();
-  // Slightly concave machined spokes, with the backing rotor visible between.
-  b.grid(1,12,(u,t)=>{
-    const a=Math.PI*2*t,r=mix(.463,.50,u);
-    return [Math.sin(a)*r,.479+u*.007,Math.cos(a)*r];
-  },.91);
-  b.grid(1,10,(u,t)=>{
-    const a=Math.PI*2*t,r=.159*u;
-    return [Math.sin(a)*r,.488+(1-u)*.053,Math.cos(a)*r];
-  },.72);
-  for(let j=0;j<6;j++){
-    const a=j*Math.PI/3;
-    b.grid(2,1,(u,v)=>{
-      const arm=.155+.306*u, ang=a+(.10+.15*(1-u))*(v-.45)+.17*u;
-      return [Math.sin(ang)*arm,.486+.048*Math.sin(u*Math.PI),Math.cos(ang)*arm];
-    },([x,y,z])=>mix(.69,1,smooth(.48,.54,y)));
+  const polar=(a,r,d)=>[Math.sin(a)*r,d,Math.cos(a)*r];
+  // Dark brake rotor and wheel barrel show between the machined spokes.
+  b.grid(1,12,(u,t)=>polar(Math.PI*2*t,mix(.068,.442,u),.405+u*.009),.106);
+  b.grid(1,16,(u,t)=>polar(Math.PI*2*t,mix(.410,.499,u),mix(.456,.482,Math.sin(u*Math.PI*.55))),.53);
+  b.grid(1,16,(u,t)=>polar(Math.PI*2*t,mix(.476,.501,u),.480+.009*u),.91);
+  b.grid(1,10,(u,t)=>polar(Math.PI*2*t,.168*u,.489+(1-u)*.031),.59);
+  for(let j=0;j<5;j++){
+    const a=j*Math.PI*2/5;
+    for(const f of [-1,1]){
+      b.grid(3,1,(u,v)=>{
+        const radius=.144+.302*u,ang=a+(f*.25+.133*v-.069)*(.46+.47*u)+.078*u;
+        return polar(ang,radius,.475+.031*Math.sin(u*Math.PI));
+      },([x,y,z])=>mix(.47,.78,smooth(.477,.511,y)));
+    }
+    const ang=a+.35;
+    b.grid(1,4,(u,t)=>{
+      const r=.093,w=.021*u;
+      return [Math.sin(ang)*r+Math.sin(t*Math.PI*2)*w,.530-.010*u,Math.cos(ang)*r+Math.cos(t*Math.PI*2)*w];
+    },.26);
   }
   return b.build();
 }
@@ -554,6 +679,18 @@ const floorQ=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2
   const hubs=batch(alloy,rim,N*4,{name:'wheel hubs'});
   for(const [id,cars] of C){
     const profile=cars[0].model, hull=near?modernCar(profile):loft(profile),L=profile.length,W=profile.width;
+    // Bridge's separately instanced material bins stay at the old draw count.
+    // The city compound packs these same parts in one draw per model already.
+    if(near)for(const [name,layers] of [['glass',[['glass',1],['privacy',.62],['windscreen',1.10],['backlite',.80]]],
+      ['dark',[['dark',.85],['seal',1.13],['wheelhouse',.70]]]]){
+      const pieces=layers.map(([key,tint])=>{
+        const geo=hull[key],a=geo.getAttribute('color');
+        for(let i=0;i<a.array.length;i++)a.array[i]*=tint;
+        return geo;
+      });
+      hull[name]=mergeGeometries(pieces);
+      for(const geo of pieces)geo.dispose();
+    }
     geomSet.add(hull.body).add(hull.glass);
     const carBody=batch(hull.body,paint,cars.length,{name:id+' body'});
     const windows=batch(hull.glass,pane,cars.length,{name:id+' glass'});
@@ -707,3 +844,12 @@ const floorQ=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2
 export function localRoadShapes(){
  return [models[0],models[1],models[3]].map(profile=>({profile,...loft(profile)}));
 }
+
+// Public shared kit so the same family (not a rounded placeholder) is
+// recognizable on bridges, city streets, and curb parking.
+export const ROAD_CAR_MODELS=Object.freeze(models.map(Object.freeze));
+export const roadCarGeometry=(model,detail=true)=>detail?modernCar(model):loft(model);
+export const roadTyreGeometry=roundedTyre;
+export const roadAlloyGeometry=wheelAlloy;
+export const roadContactTexture=()=>mask('shadow');
+export const roadLightTexture=(tail=false)=>mask(tail?'tail':'beam');

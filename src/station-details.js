@@ -267,7 +267,19 @@ export function column(b,x,y,d,roof,p,bright){
   const one=surface(p.kind==='state'?'smalltile':p.kind==='north'||p.kind==='park'?'steel':p.kind==='hv'?'brick':'plain',p.column,bright);
   const flange=surface('steel','#79817b',bright);
   const h=roof-y,lift=y+h*.5;
-  if(p.parkLevel==='green'){
+  if(p.architecture==='broadway'||p.architecture==='hayGreen'||p.architecture==='dtxOrange'||p.architecture==='kenmore'){
+    const brick=p.architecture==='hayGreen', tiled=p.architecture==='broadway', brightSteel=p.architecture==='dtxOrange';
+    const color=tiled?'#c4b9a5':brightSteel?'#9ea7a1':p.column;
+    const wrap=surface(brick?'brick':tiled?'smalltile':brightSteel?'steel':'plain',color,bright);
+    const joint=surface(tiled?'glaze':'steel',tiled?'#9c3031':brick?'#b6a28b':brightSteel?'#d5d5cb':p.column,.124);
+    // Wrap the existing obstruction envelope without widening it.
+    const w=tiled?.426:brick?.447:.408,z=.474;
+    b.box(wrap,x,lift,d,w,h,z);
+    b.box(joint,x,y+h*.75,d,w+.019,tiled?.286:.081,z+.015);
+    if(tiled)b.box(joint,x,y+.16,d,w+.014,.135,z+.015);
+    if(brightSteel)b.box(joint,x,y+2.40,d,w+.012,.024,z+.015);
+    b.box(base,x,y+.021,d,w+.014,.042,z+.021);
+  }else if(p.parkLevel==='green'){
     // Brushed steel stops at the sleeve seam, below the exposed concrete head.
     const sleeve=Math.min(2.92,h-.38),w=.58,z=.55;
     b.box(one,x,y+sleeve*.5,d,w,sleeve,z);

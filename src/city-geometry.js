@@ -42,7 +42,7 @@ export function polygon(batch,rings,h,c,uvScale=.125){
   batch.face(...tri.map(v=>[v.x,h,v.y]),UP,tri.map(v=>[v.x*uvScale,v.y*uvScale]),c);
  }
 }
-export function groundPolygon(batch,rings,height,c,grid,uvScale=.125){
+export function groundPolygon(batch,rings,height,c,grid,uvScale=.125,patch=null){
  rings=rings.filter(r=>r.length>=3);if(!rings.length)return;
  const contours=rings.map(r=>r.map(([x,z])=>new T.Vector2(x,z)));
  const triangles=T.ShapeUtils.triangulateShape(contours[0],contours.slice(1));
@@ -53,7 +53,9 @@ export function groundPolygon(batch,rings,height,c,grid,uvScale=.125){
  }
  function triangle(a,b,d){
   const ab=a.distanceToSquared(b),bd=b.distanceToSquared(d),da=d.distanceToSquared(a);
-  if(Math.max(ab,bd,da)>grid*grid){
+  const target=patch&&Math.max(a.x,b.x,d.x)>patch.x-patch.w&&Math.min(a.x,b.x,d.x)<patch.x+patch.w&&
+    Math.max(a.y,b.y,d.y)>patch.z-patch.h&&Math.min(a.y,b.y,d.y)<patch.z+patch.h?patch.grid:grid;
+  if(Math.max(ab,bd,da)>target*target){
    if(ab>=bd&&ab>=da){const m=a.clone().lerp(b,.5);triangle(a,m,d);triangle(m,b,d)}
    else if(bd>=da){const m=b.clone().lerp(d,.5);triangle(a,b,m);triangle(a,m,d)}
    else {const m=d.clone().lerp(a,.5);triangle(a,b,m);triangle(m,b,d)}
@@ -409,7 +411,7 @@ function rstrip(batch,points,lft,rgt,heights,c,tex=1/7,drape=null,continuous=nul
   }
  }
 }
-export function road(bat,points,cls,width,heights,detail=true,drape=null,continuous=null) {
+export function road(bat,points,cls,width,heights,detail=true,drape=null,continuous=null,centerLine=false) {
  if(points.length<2)return;
  const w=width*.5,cash=color(cls===0?0xc7cdd2:cls===1?0xe1dbd5:0xd9d5cf);
  if(detail&&cls!==0){
@@ -423,6 +425,11 @@ export function road(bat,points,cls,width,heights,detail=true,drape=null,continu
  if(!detail||width<6.1)return;
  const yc=heights.map(h=>h+.015);
  const edges=w-.41,strip=(c,lo,hi)=>rstrip(bat.paint,points,lo,hi,yc,c,.16,drape,continuous);
+ if(centerLine){
+  const line=color(0xe0ae54);
+  strip(line,-.161,-.047);strip(line,.047,.161);
+  return;
+ }
  if(cls<=1&&width>=7.9){
   const C=color(cls===0?0xd6d2b4:0x827047);
   strip(C,-edges-.062,-edges+.062);strip(color(0xd3d2c2),edges-.06,edges+.06);

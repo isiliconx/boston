@@ -1,0 +1,37 @@
+.loadReading{width:100%;display:flex;align-items:center;text-align:left;gap:7px;min-height:27px;font-size:11px;letter-spacing:-.01em;border-radius:6px;color:inherit;background:none;white-space:nowrap}
+.loadReading[hidden]{display:none!important}
+.loadReading>span:nth-last-child(2){margin-left:auto;font-size:10px;color:#536472}
+.loadReading b{font-weight:600}
+.loadReading svg{flex-shrink:0;opacity:.65}
+.loadReading:hover{background:#62747f12}
+.loadReading:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+#mapLoad{margin:-5px 0 7px}
+#rideLoad{margin:5px 0 -4px;gap:5px}
+#rideLoad>span:nth-last-child(2){color:#c7d4df}
+.loadMeter{display:inline-flex;align-items:end;height:12px;gap:2px;flex-shrink:0}
+.loadMeter i{display:block;height:100%;width:4px;background:currentColor;opacity:.16;border-radius:2px}
+.loadMeter i:first-child{height:50%}.loadMeter i:nth-child(2){height:62%}.loadMeter i:nth-child(3){height:75%}.loadMeter i:nth-child(4){height:87%}
+.l0,.l1{--load-ink:#00846c}.l2{--load-ink:#137fad}.l3{--load-ink:#bd6605}.l4{--load-ink:#c63234}
+.dark .l0,.dark .l1{--load-ink:#79e0b8}.dark .l2{--load-ink:#92d7ef}.dark .l3{--load-ink:#ffbd69}.dark .l4{--load-ink:#ff8c7f}
+.loadMeter .on{opacity:1;background:var(--load-ink)}
+.loadTitle{color:#506174;font-size:13px}.loadTitle span{font-weight:650;color:#1e2a38}
+.loadHero{display:flex;align-items:center;gap:11px;margin:14px 0 6px}
+.loadHero b{font-size:24px;letter-spacing:-.04em}
+.loadHero .loadMeter{height:22px;gap:3px}.loadHero .loadMeter i{width:6px}
+.loadCars{border-block:1px solid var(--stroke);padding:9px 0;margin:14px 0}
+.loadCars>div{display:grid;grid-template-columns:minmax(65px,1fr) minmax(54px,2fr) minmax(80px,auto);align-items:center;gap:12px;font-size:12px;line-height:1.5;min-height:29px}
+.loadCars>div>span:first-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--mono)}
+.loadCars b{text-align:right;font-weight:600}
+.carGauge{display:block;height:8px;border-radius:3px;background:#e8edf0;overflow:hidden}
+.carGauge i{display:block;height:100%;background:var(--load-ink);border-radius:3px}
+#dialogBody .loadNote{font-size:12px;color:#586675}
+@media(max-width:760px),(max-height:650px){
+ #mapLoad{margin:0 0 4px}
+ #rideLoad{margin:3px 0 -4px;font-size:10px;gap:3px;min-height:23px}
+ #rideLoad>span:nth-last-child(2){font-size:9px}
+ #rideLoad .loadMeter{gap:1px}#rideLoad .loadMeter i{width:3px}
+}
+@media(max-height:570px) and (orientation:landscape){
+ #mapLoad{min-height:22px}#rideLoad .loadMeter{display:none}
+ #ride.atDesk #rideLoad,#ride.onPlatform:has(#islandTrack:not([hidden])) #rideLoad{display:none}
+}

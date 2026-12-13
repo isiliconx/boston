@@ -5,6 +5,7 @@ import {bodyHalf,cabOffset} from './trainBody.js';
 import {carSideX,insideFloor,sideDoors} from './trainSpec.js';
 import {frontOffset} from './trainFace.js';
 import {trainStair} from './train-stairs.js';
+import {helpPoint} from './train-door.js';
 
 const xFloorUv=(x,y,z)=>[x*.78,z*.78];
 function seat(b,m,p,x,s,z,w,y,transverse=false,detail=true){
@@ -57,8 +58,10 @@ function doorInterior(b,m,p,at,s,z,H,detail) {
     const panelX=s*(p.width*.5-.293),panelY=Math.min(top+.044,H-.276);
     b.round(m.ivory,panelX+s*.012,panelY,z,.026,.125,.598,.009);
     silk(b,at,'warning',[panelX-s*.004,panelY,z],.54,.101,[0,0,s]);
-    b.box(m.rubber,x+s*.027,top-.112,z+w-.097,.018,.093,.16);
-    b.box(s<0?m.portDoor:m.starDoor,x+s*.015,top-.112,z+w-.097,.018,.052,.093);
+    if(!isCRRC(p)){
+      b.box(m.rubber,x+s*.027,top-.112,z+w-.097,.018,.093,.16);
+      b.box(s<0?m.portDoor:m.starDoor,x+s*.015,top-.112,z+w-.097,.018,.052,.093);
+    }
   }
 }
 
@@ -133,10 +136,14 @@ export function sectionInterior({b,m,p,atlas,lo,hi,cabFront=false,cabBack=false,
     const D=sideDoors(p,s).filter(a=>a>lo && a<hi),padding=isCRRC(p)?.186:.10;
     const gaps=[];
     let zlast=zstart;
-    for(const z of D){
+    for(const [index,z] of D.entries()){
       if(z-p.doorW*.5>zlast)gaps.push([zlast,z-p.doorW*.5-padding]);
       zlast=Math.max(zlast,z+p.doorW*.5+padding);
       doorInterior(b,m,p,atlas,s,z,crown,detail);
+      if(detail&&isCRRC(p)&&index===0){
+        const y=insideFloor(p,z)+1.14,zz=z+(s===1?1:-1)*(p.doorW*.5+.310);
+        helpPoint(b,m,atlas,s,zz,y,h=>carSideX(p,h));
+      }
     }
     if(zend>=zlast)gaps.push([zlast,zend]);
     const modern=p.id==='red'||p.id==='orange'||p.id==='type9'||p.id==='type8';

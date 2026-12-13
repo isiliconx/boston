@@ -17,7 +17,7 @@ const PALETTES={
 
 // UVs are expressed in metres, so a repeated pattern retains its real scale
 // across flight wedges, flat landings, parapets and broad platform floors.
-export function createHallMaterials(quality,{surface=false}={}){
+export function createHallMaterials(quality,{surface=false,visit=false}={}){
   const textures=new Set(),materials=new Set();
   const px=quality==='high'?512:quality==='low'?224:384;
   const field=new Float32Array(px*px*5);
@@ -49,8 +49,8 @@ export function createHallMaterials(quality,{surface=false}={}){
         const joint=smooth((edge-(mode==='tile'?.013:.011))/(mode==='tile'?.020:.022));
         const ramp=smooth((edge-.02)/.115),variation=hash(row,c,23)-.5;
         const drag=Math.max(0,-coarse)*.11+(1-ramp)*.14;
-        const tileGain=1+variation*(mode==='tile'?.24:.19)+grain-drag;
-        const grout=mode==='tile'?[91,73,64]:[70,67,60];
+        const tileGain=1+(variation*(mode==='tile'?.24:.19)+grain-drag)*(visit&&key!=='clay'?(mode==='tile'?.4:.67):1);
+        const grout=visit&&key==='pearl'?[145,142,134]:mode==='tile'?[91,73,64]:[70,67,60];
         r=grout[0]*(1-joint)+r*tileGain*joint;
         g=grout[1]*(1-joint)+g*tileGain*joint;
         b=grout[2]*(1-joint)+b*tileGain*joint;

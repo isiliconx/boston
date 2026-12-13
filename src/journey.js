@@ -1,3 +1,4 @@
+import {stationStart} from './station-entry.js';
 import {TransferController} from './transfer-controller.js';
 import {availableSeat,sitNear,rise,stepSeat} from './seating.js';
 import {prepareIsland,routeAcross,farSide,returnDoors,returnCrossing} from './island-journey.js';
@@ -204,6 +205,12 @@ export class Journey{
   g.guideDismissed=false;g.lastChange=r.clock;this.serviceStep(0,input);this.refresh();
   // End facing the path ahead on the platform, not down at the track.
   this.turnAt=null;g.renderStatic();
+  // Entering from the map, finish with the train and platform in the same
+  // frame, not facing a blank wall. Dragging always takes immediate priority.
+  if(this.startedAt===this.atStation.id&&!g.settings.reduced){
+   this.turnAt={origin:w.pan,last:w.pan,tilt:w.tilt,elapsed:0,angle:a.side*.82};
+  }
+  this.startedAt=null;
  }
  board(event){
   const {w,a,g}=this;
@@ -273,11 +280,31 @@ export class Journey{
  }
  motion(dt){
   const {g,w,a}=this;
+  if(this.startOnFoot&&dt){
+   const action=stationStart(g.run,w.view,a.active);
+   if(action!=='wait')this.startOnFoot=false;
+   if(action==='alight'){
+    this.interact();
+    this.startedAt=g.run.stop.id;
+   }
+  }
   if(!a.active||!dt)return;
   this.refresh();
   const pressed=(k,n)=>Number(this.buttons.has(k)||this.buttons.has(n));
   const input=$('modal').open?{right:0,forward:0}:{forward:this.joy.forward+pressed('w','arrowup')-pressed('s','arrowdown'),
    right:this.joy.right+pressed('d','arrowright')-pressed('a','arrowleft')};
+  if(this.turnAt){
+   const look=this.turnAt;
+   if(!a.outside||a.cross||a.target||this.transfers.active||g.settings.reduced||$('modal').open||
+      input.right||input.forward||Math.abs(look.last-w.pan)>.001||Math.abs(w.tilt-look.tilt)>.001)this.turnAt=null;
+   else{
+    look.elapsed+=dt;
+    const f=clamp((look.elapsed-.29)/1.89,0,1),ease=f*f*f*(10-15*f+6*f*f);
+    const delta=look.angle-look.origin;
+    w.pan=look.last=look.origin+Math.atan2(Math.sin(delta),Math.cos(delta))*ease;
+    if(f===1)this.turnAt=null;
+   }
+  }
   if(this.transfers.active){this.transfers.motion(dt,input);return}
   if(a.rest){
    if(a.rest.phase==='seated'&&Math.hypot(input.forward,input.right)>.2&&!rise(w)){this.clear();toast('Wait for the aisle to clear.')}
@@ -336,18 +363,18 @@ export class Journey{
  environment(){
   const {g}=this;
   const source=this.live?'live':'schedule';
-  let fleet=g.getFleet();
-  if(this.outside||g.run.schedule){
-   if(this.live)fleet=g.platformInputs().fleet;
-   else{
-    const tick=Math.floor(this.scheduleNow);
-    if(this.lastTick!==tick){
-     this.lastTick=tick;this.scheduled=scheduledFleet(g.network,g.timetable,this.scheduleNow).vehicles;
-    }
-    fleet=this.scheduled;
+  let fleet;
+  if(this.live)fleet=this.outside?g.platformInputs().fleet:g.getFleet();
+  else{
+   // The dispatch map keeps a wall clock. Scenic rides, driving and platform
+   // walks share their own clock, including while paused and fast-forwarded.
+   const tick=Math.floor(this.scheduleNow);
+   if(this.lastTick!==tick){
+    this.lastTick=tick;this.scheduled=scheduledFleet(g.network,g.timetable,this.scheduleNow).vehicles;
    }
+   fleet=this.scheduled;
   }
-  return {time:this.elapsed,platformInfo:this.info,source:this.outside||g.run.live||g.run.schedule?source:undefined,fleet,
+  return {time:this.elapsed,platformInfo:this.info,source,fleet,scheduleNow:this.live?null:this.scheduleNow,
     departedHidden:this.outside&&this.gone&&(g.run.ended||this.live&&g.run.liveReportAge>=LIVE_BOARDING_MAX_AGE||Math.abs(g.run.d-this.atStation.d)>325)};
  }
  staticHUD(){

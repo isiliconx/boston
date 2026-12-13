@@ -66,3 +66,23 @@ dialog{background:white;margin:auto;padding:0;max-width:min(92vw,480px);width:10
  #bottomHUD.compactRide #control svg{display:none}
  #bottomHUD.compactRide .monitor .detail{font-size:9px}
 }
+/* Route-specific first ride. Support narrow and short screens without
+   changing the position of the Back button while shader counts update. */
+#loading{background:radial-gradient(ellipse at 50% 23%,#223342,#0e1720 74%);overflow:auto;padding:max(18px,env(safe-area-inset-top)) 0 max(18px,env(safe-area-inset-bottom))}
+.loaderFrame{width:min(490px,86vw)}
+#loadingArt{height:clamp(148px,30vh,256px);position:relative;border-radius:12px;overflow:hidden;background:#162433;box-shadow:0 9px 24px #07101745;margin-bottom:28px}
+#loadingArt img{width:100%;height:100%;object-fit:cover}
+#loadingArt:after{content:"";inset:0;position:absolute;box-shadow:inset 0 0 0 1px #ffffff1a;border-radius:12px}
+#loadingArt span{position:absolute;left:12px;bottom:11px;color:#f2f5f8;background:#101922bb;font-size:10px;font-weight:570;padding:4px 7px;border-radius:4px}
+#loadingIntro{display:flex;align-items:center;gap:17px}
+#loadingMark{flex:none}
+#loadingLine{font:600 11px/1.3 var(--mono);letter-spacing:1.2px;color:#adbed0;text-transform:uppercase}
+#loadingInfo{min-width:0}#loadingStation{color:#c1cedb;font-size:14px}
+.loaderFrame h1{font-size:clamp(23px,4.8vw,31px);margin:3px 0 5px;overflow-wrap:anywhere}
+.loaderFrame .progress{height:3px;margin-top:26px}
+#loadingDetail{margin:13px 0 0;color:#ecf3fa;font-size:13px;font-weight:560;font-variant-numeric:tabular-nums}
+#loadingTip{max-width:420px;margin:3px 0 0;color:#9fb2c5;font-size:13px}
+.loaderFrame button{margin-top:18px;border:1px solid #a9bcd036;left:0;padding:9px 13px;font-weight:580}
+@media(max-height:555px){#loadingArt{display:none}.loaderFrame .progress{margin-top:16px}.loaderFrame button{margin-top:10px}}
+@media(max-width:421px){#loadingIntro{gap:12px}#loadingLine{font-size:10px}.loaderFrame .badge{width:45px;height:45px;font-size:25px}}
+@media(prefers-reduced-motion:reduce){.loaderFrame .progress i{animation:none;width:100%;background:linear-gradient(90deg,var(--route),#d4e1ef,#344756)}}
