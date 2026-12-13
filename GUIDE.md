@@ -1,6 +1,10 @@
 # Headway · Boston
 
-**Pick a train on a geographic map. Ride it from a window seat or take the controls.**
+**Choose a train, find a seat, or take the controls.**
+
+To move through a train yourself, start **Scenic rides → Step off at Kendall/MIT**. Select **Walk** and drag to look around. Walk up to an empty cushion, tap **Sit** and then **Stand**, or use **Step off** at an open door. You can walk along the platform and board the next train. At Assembly and Malden Center you can also cross the island to change direction. See [Platform Life](docs/platform-life.md) for the full sequence and limits.
+
+For a night ride, try **Scenic rides → Esplanade after dark**. Face the side window at Charles/MGH. Press **O** to frame the station sign or capture the bridge as you leave.
 
 The fastest way to explore is **Scenic rides → Across the Charles**. The Red Line emerges into daylight on the Longfellow Bridge. Drag around the train, switch to the cab, or listen from the first car. For the tight Green Line turn, choose **The Boylston curve** and use headphones.
 
@@ -17,7 +21,7 @@ Search by station, line, destination or car number. Select a train and use the c
 
 **Automatic** requests vehicle positions from the [MBTA V3 API](https://api-v3.mbta.com/docs/swagger/index.html). If nothing recent can be matched, a clearly labeled weekday simulation starts instead. **Live only** never invents service. Select **Timetable** to change the simulated clock. The feed can be sparse at night, inaccessible in a restricted browser, or rate-limited. A recent selection is preserved if the feed connects while you browse a simulated train. The transit source menu lets you switch explicitly.
 
-Vehicle positions are refreshed about every 15 seconds while visible. Bad, obviously off-route, non-revenue, ambiguous and more-than-two-minute-old reports are discarded. The map smooths between observations. Cab speed, braking and door positions are modeled, not coming from train telemetry. Driving, pausing or changing playback speed creates a separate local run. Return to the map to rejoin live service. Current and upcoming notices are informational, not an automatic simulation of construction reroutes.
+Vehicle positions are refreshed about every 15 seconds while visible. Bad, obviously off-route, non-revenue, ambiguous and more-than-two-minute-old reports are discarded. The map smooths between observations. Cab speed, braking and door positions are modeled, not coming from train telemetry. Driving, pausing or changing playback speed creates a separate local run. Return to the map to rejoin live service. A live passenger transfer is stricter than the map: only a matching stop report less than 45 seconds old authorizes it. The API does not give the exact door state. If a stopped train loses its signal, the platform shows its last position and report age with boarding closed. The model can disappear after two minutes without a new report. If reports stop completely, you may wait indefinitely. Switch to a simulated journey on the map for a predictable wait. Current and upcoming notices are informational, not an automatic simulation of construction reroutes.
 
 In **Settings**, change the weather, set the light with the time slider, accelerate the solar cycle, or choose **Use Boston weather & time** to fetch the latest available [Logan Airport observation](https://api.weather.gov/stations/KBOS/observations/latest). The weather preset models conditions; it is not a complete radar scene. The live-ride clock defaults to Boston time; timetable scenes use a separate light setting. Captions are optional station and door-side cues, not a transcript.
 
@@ -28,13 +32,24 @@ In **Settings**, change the weather, set the light with the time slider, acceler
 | Drag / wheel or pinch | Look around / zoom. Double-click to reset the view. |
 | 1 / 2 / 3 / 4, C | Cab / Passenger / Exterior / Trackside, or cycle cameras |
 | V | Change window side or face forward |
-| Q / E | Step back or forward along the first car, or shift exterior focus |
+| G | Walk in the aisle; press again inside to return to the regular passenger camera |
+| WASD / arrows, Shift | Walk relative to the camera; hold Shift for a quicker pace. Use the thumbstick on touchscreens. |
+| Y | Sit in a vacant nearby seat, or stand up |
+| E | Step off or board at an open door. You can also walk through manually. |
+| R / I | Face the train / change sides of a supported island |
+| Q / E | Shift exterior focus, or move the fixed passenger view when not at open doors |
 | A | Alternate between automatic riding and manual driving |
 | W / S, ↑ / ↓ | Add power or brake by one notch |
-| X, Space | Coast, emergency brake |
-| D | Open or close doors at a platform |
-| P / M / H / F | Pause / sound / hide HUD / fullscreen |
-| Esc | Close a panel or return to the map |
+| X, Space | Coast / emergency brake. Use Space again when stopped to reset. |
+| D, [ / ] | Open or close doors; choose left or right explicitly |
+| Z | Inspect the cab. Click or tap controls, or drag the main handle where fitted. |
+| B / N / T | Horn or bell / repeat announcement / traction or neutral |
+| L / K / J | Headlamps / cab lamp / automatic, on or parked wipers |
+| P / M / H / F | Pause (except live platform) / sound / hide HUD / fullscreen |
+| O / Enter | Open the viewfinder / save the current frame as PNG |
+| Esc | Close the viewfinder, dismiss a panel or return to the map |
+
+**Photograph your ride:** use the camera icon (on narrow screens, hide the HUD first), or press **O**. Drag to look and pinch or scroll to zoom. In Balanced and High on supported devices, tap the scene to focus on a surface or choose **All sharp**. The + and − controls adjust exposure in half stops. **Save PNG** exports the actual WebGL frame without overlays, at the current rendering resolution. The image stays on your device. The viewfinder doesn't pause service. If you're driving, use the keyboard or close the viewfinder to operate the desk.
 | / | Search the map |
 
 **First drive:** select Kendall/MIT, choose Braintree, and press Drive. Let the doors finish opening; press D to close them. When the interlock clears, press W to start. The number next to your speed is a modeled speed advisory. Use the brake-distance estimate, stop at the station mark and open the doors. A hands the controls back to the automatic driver. The buttons work without a keyboard.
@@ -51,9 +66,13 @@ In **Settings**, change the weather, set the light with the time slider, acceler
 
 | Command | Result |
 | --- | --- |
+| `node tools/build.mjs --preview` | Isolated production-style build in `qa/preview/` |
+| `python3 tools/package.py --preview` | Package that isolated build as verified standalone, static and source ZIPs |
+| `node tools/doorway-film.mjs --probe` | After the QA build, sample the [Kendall/MIT walk-off](docs/gallery.md#film-the-kendall-walk-off) in the real game camera and check door timing and clearance |
 | `npm run build` | Writes `dist/` and `release/Headway-Boston.html` |
 | `npm run preview` | Serves a previously built static release |
-| `npm run verify` | Physics, stop timing, vehicle, audio, city, transit and bridge checks |
+| `npm run verify` | Physics, stop timing, vehicles, audio, city, transit, bridge and platform checks |
+| `npm run verify:platform` | Street scenes, platform geometry, crowd paths and interrupted step crossings |
 | `npm run stations` | Browser geometry checks across route, station and platform variants |
 | `npm run qa` | Builds a diagnostic app and exercises desktop map controls in Playwright |
 | `node tools/qa.mjs mobile` | Runs phone-size map tests after the diagnostic build |
@@ -69,7 +88,7 @@ Browser checks require a Chromium executable: install with `npx playwright insta
 **Transit data provided by MassDOT / MBTA.** [License terms](https://www.mass.gov/doc/developers-license-agreement-11132009/download). **[© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)**. The corrected rail alignment database and OSM-derived attributes are available in the source archive under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The in-app **Sources** panel includes data, recording, graphics, font and library notices.
 
 - [Transit data](docs/transit-data.md), [snapshot advisories](docs/transit-advisories.md), [geographic scenery](docs/city.md), [bridge traffic](docs/bridge-traffic.md)
-- [Vehicle models](docs/train.md), [riders](docs/train-commuters.md), [stations](docs/stations.md), [recordings and PA](docs/audio.md)
+- [Vehicle models](docs/train.md), [riders](docs/people.md), [stations](docs/stations.md), [recordings and PA](docs/audio.md)
 - [Runtime](docs/engineering.md), [additional credits](docs/credits.md)
 
 Independent simulation. Not affiliated with or endorsed by the MBTA, MassDOT or the data and recording contributors. Do not use this as a real-world operating guide or source of travel information.

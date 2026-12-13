@@ -1,10 +1,22 @@
 [![Headway · Boston rail simulator. A Red Line train crosses the Charles River on the Longfellow Bridge between Kendall/MIT and Charles/MGH.](media/cover.jpg)](https://isiliconx.github.io/boston/)
 
-**[Play in your browser](https://isiliconx.github.io/boston/)** &nbsp; / &nbsp; [Offline ZIP · 17 MB](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) &nbsp; / &nbsp; [Watch with sound · 19 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4) &nbsp; / &nbsp; [Controls](GUIDE.md#controls) &nbsp; / &nbsp; [Print the atlas](media/atlas.pdf) &nbsp; / &nbsp; [Gallery](docs/gallery.md)
+**[Play Platform Life 5](https://isiliconx.github.io/boston/)** &nbsp; / &nbsp; [Download for offline play](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) &nbsp; / &nbsp; [Original trailer · 19 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4) &nbsp; / &nbsp; [Controls](GUIDE.md#controls) &nbsp; / &nbsp; [Print the atlas](media/atlas.pdf) &nbsp; / &nbsp; [Gallery](docs/gallery.md)
 
 # Headway · Boston
 
-Pick a train on the map. Take a window seat, step into the cab, or watch from the platform as it pulls away. Press **A** to take the controls.
+The doors are closing at Kendall/MIT. Step off and the train leaves without you. Stay aboard and the tunnel gives way to the Charles.
+
+**Platform Life 5 · in development** &nbsp; / &nbsp; [What's playable](docs/platform-life.md) · [Controls](GUIDE.md#controls) · [Run the source](#build-it-locally)
+
+| [![Looking down the aisle of a Red Line car at Kendall/MIT](assets/previews/Kendall.webp)](docs/passenger-seats.md) | [![Blue Line train beside the crowd at Aquarium](assets/previews/Blue.webp)](docs/platform-service.md) | [![PCC trolley controls and treadles at Cedar Grove](assets/previews/PccDesk.webp)](docs/platform-life.md#cab) |
+| :--- | :--- | :--- |
+| **Find a seat.** Walk down the aisle and sit beside a window. | **Change trains.** Watch arrivals from the platform. | **Drive.** Work the switches, bell and pedals. |
+
+| [![A Red Line train to Alewife at Charles/MGH in daylight](media/platform-charles.jpg)](media/platform-charles.jpg) | [![The Esplanade exit at Charles/MGH through a reflected train window after dark](media/platform-esplanade.jpg)](media/platform-esplanade.jpg) |
+| :--- | :--- |
+| **On the platform.** A 1900-series train pulls up at Charles/MGH. | **Through the glass.** Try *Esplanade after dark* in Scenic rides. |
+
+Both views are rendered in the game. The cover, original trailer and [nine-frame gallery](docs/gallery.md) show the earlier edition.
 
 **Playable, in active development.** This is a working build of an independent Boston subway and light rail simulator. It follows the MBTA’s Red, Orange, Blue and Green lines and the Mattapan Trolley. The trains, stations and streets are 3D reconstructions.
 
@@ -17,16 +29,23 @@ Pick a train on the map. Take a window seat, step into the cab, or watch from th
 
 ## Your first stop
 
-[Open Headway](https://isiliconx.github.io/boston/) in a browser with WebGL 2 and hardware acceleration. No install or API key. For offline play, unzip **Headway-Play.zip** and open **Headway-Boston.html**. MBTA reports, service alerts and optional Boston weather need an internet connection.
+[Play in a browser](https://isiliconx.github.io/boston/) with WebGL 2 and hardware acceleration. For offline play, unzip the [player](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) and open **Headway-Boston.html**. No API key. MBTA reports, service alerts and optional Boston weather need an internet connection.
 
-**For the view**, choose **Scenic rides → Across the Charles**. Drag to orbit the train, then press **1** for the cab. Change the weather to rain and watch the bridge towers pass the windshield.
+**To miss a train on purpose**, choose **Scenic rides → Step off at Kendall/MIT**. Use **G** to walk, **WASD** or the thumbstick to move, and **E** to step onto the platform. Watch the train leave. In a simulated wait you can skip to the next approach. In **Live only**, a new arrival depends on a fresh MBTA report. The train doesn’t wait for you. [How boarding works](docs/platform-service.md)
+
+**For a photograph**, press **O** on board or at a platform. Tap to focus on a pole beside you or the train outside, adjust exposure and press **Enter** to save a full-detail PNG without the HUD. On a phone, hide the HUD to find the camera. Focus needs Balanced or High graphics and a compatible GPU.
+
+**For the view through the glass**, open **Scenic rides → Esplanade after dark**. The view starts at Charles/MGH. Watch the reflection change as the station wall gives way to open railings and the river.
+
+**For a river crossing**, choose **Scenic rides → Across the Charles**. Drag to orbit the train, then press **1** for the cab. Change the weather to rain and watch the bridge towers pass the windshield.
 
 **To drive one stop**, select **Kendall/MIT → Braintree → Drive**. Let the doors finish opening. Tap **D** to close them. When the interlock clears, tap **W** for power. Coast with **X**, brake with **S** and stop at the Charles/MGH platform marker. Press **D** again for the doors.
 
 | Cameras | Driving | On board |
 | :--- | :--- | :--- |
 | `1` Cab · `2` Passenger | `W` Power · `S` Brake | `V` Switch window |
-| `3` Exterior · `4` Trackside | `X` Coast · `Space` Emergency brake | `Q` / `E` Move along the car |
+| `3` Exterior · `4` Trackside | `X` Coast · `Space` Emergency brake | `G` Walk · `Y` Sit or stand |
+| `R` Face train from platform | `Z` Look at controls · `B` Horn or bell | `E` Board or step off |
 | Drag to look · Wheel or pinch to zoom | `D` Doors · `A` Change driver | `P` Pause · `M` Sound · `H` Hide HUD |
 
 ## Listen for Boylston
@@ -37,13 +56,13 @@ In **Scenic rides → The Boylston curve**, turn on sound and ride in the first 
 
 [Hear those four seconds](https://github.com/isiliconx/boston/raw/refs/heads/main/media/boylston.mp3) · [Compare the isolated sample](https://github.com/isiliconx/boston/raw/refs/heads/main/assets/audio/boylston-screech.mp3) · [Recording credits and mix notes](docs/audio.md)
 
-The chart shows the game audio from **11.50–15.50** in the preview. The bright bands near **1.6 and 3.1 kHz** are audible above the low rumble. The field recording is [Byron A. Nash’s C Branch train at Boylston station](https://commons.wikimedia.org/wiki/File:C_Branch_train_at_Boylston_station.webm), trimmed, filtered and mixed under [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). Station announcements use synthesized voices, not official MBTA recordings.
+The chart shows the game audio from **11.50–15.50** in the original trailer. The bright bands near **1.6 and 3.1 kHz** are audible above the low rumble. The field recording is [Byron A. Nash’s C Branch train at Boylston station](https://commons.wikimedia.org/wiki/File:C_Branch_train_at_Boylston_station.webm), trimmed, filtered and mixed under [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). Station announcements use synthesized voices, not official MBTA recordings.
 
 ## Follow a train
 
 [![The interactive Boston dispatch map in timetable mode, with a Red Line train selected at the Charles River and the Ride and Drive controls visible.](media/09-Boston-Map.jpg)](docs/gallery.md)
 
-**Live only** reads [MBTA vehicle reports](https://api-v3.mbta.com/docs/swagger/index.html). Select a marker and press the crosshair to follow that vehicle. The map smooths movement between reports and drops observations over two minutes old. A train that stops reporting can disappear.
+**Live only** reads [MBTA vehicle reports](https://api-v3.mbta.com/docs/swagger/index.html). Select a marker and press the crosshair to follow that vehicle. The map smooths movement between reports and drops observations over two minutes old. At a platform, boarding closes when a stop report reaches 45 seconds old. If the feed goes quiet, **Signal lost** marks a stopped train’s last reported position until new evidence arrives or the two-minute display limit expires.
 
 **Automatic** switches to a clearly labeled weekday simulation when no recent reports match. **Timetable** lets you choose the time. Taking control of a live train puts you in a local simulation. It never changes the real train or sends commands to the T.
 
@@ -74,24 +93,22 @@ The practice map includes stations that a particular scheduled trip may bypass. 
 
 ## Build it locally
 
-Use **Node.js 24**. The first launch installs the locked dependencies, builds the site and standalone file, and starts [localhost:4173](http://127.0.0.1:4173/).
+Open a terminal in this source folder and use **Node.js 24**. The first launch installs the locked dependencies, builds the site and standalone file, and starts [localhost:4173](http://127.0.0.1:4173/).
 
 ```sh
-git clone https://github.com/isiliconx/boston.git
-cd boston
 npm start
 ```
 
-`npm run verify` checks train operation, vehicle geometry, audio rules, placement and transit data. `npm run build` rebuilds [dist/](dist/) and the [standalone HTML](release/Headway-Boston.html). To host a copy, serve only `dist/` with its relative asset paths intact. [Hosting notes](docs/hosting.md)
+`npm run verify` checks train operation, vehicle geometry, audio rules, placement and transit data. `npm run build` rebuilds `dist/` and `release/Headway-Boston.html`. Use `node tools/build.mjs --preview` to stage an isolated build under `qa/preview/` instead. To host a copy, serve only `dist/` with its relative asset paths intact. [Hosting notes](docs/hosting.md)
 
 <details>
-<summary><strong>Downloads, source and production notes</strong></summary>
+<summary><strong>Downloads and production notes</strong></summary>
 
-- [Current source tree](https://github.com/isiliconx/boston/archive/refs/heads/main.zip) · [Original playable source snapshot](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Source.zip) · [Ready-to-host ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Static.zip)
-- [Offline player ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) · [Full-resolution gallery](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Gallery.zip) · [SHA-256 checksums](release/SHA256SUMS.txt)
-- [Player and developer guide](GUIDE.md) · [Preview and artwork pipeline](docs/gallery.md#rebuild-the-media) · [Vehicle passengers](docs/train-commuters.md) · [Bridge traffic](docs/bridge-traffic.md)
+- [Public source tree](https://github.com/isiliconx/boston/archive/refs/heads/main.zip) · [Platform Life 5 source ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Source.zip) · [Ready-to-host ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Static.zip)
+- [Offline player ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) · [Full-resolution gallery](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Gallery.zip) · [Public SHA-256 checksums](https://github.com/isiliconx/boston/blob/main/release/SHA256SUMS.txt)
+- [Player and developer guide](GUIDE.md) · [Preview and artwork pipeline](docs/gallery.md#rebuild-the-media) · [Vehicle passengers](docs/people.md) · [Bridge traffic](docs/bridge-traffic.md)
 
-The preview uses 462 individually rendered game frames at 24 fps, with stereo audio driven by their telemetry. It shows the simulator’s scenes, not a promise of the frame rate on your device.
+The original trailer uses 462 individually rendered game frames at 24 fps, with stereo audio driven by their telemetry. It shows the simulator’s scenes, not a promise of the frame rate on your device.
 
 </details>
 

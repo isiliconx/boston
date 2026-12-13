@@ -1,11 +1,19 @@
 import {Batch,clamp,frame,rrect,silk,mix} from './trainGeo.js';
 import {carSideX,insideFloor,sideDoors} from './trainSpec.js';
+import {externalStyle,exteriorMaterials,frontOffset,sideServiceHatch,isCrrcStock,crrcSkirtHatch} from './trainExterior.js';
+import {trainStair} from './train-stairs.js';
+import {saloonWindow,addSaloonReveal,doorWindowOpening,addDoorReveal} from './window-reveal.js';
 
 const HALF_GAUGE=.7175;
 export const bodyHalf=p=>p.length*.5-(p.heritage?.12:.19);
-export const roofY=(p,u)=>p.shoulder+(p.H-p.shoulder)*Math.pow(Math.max(0,1-u*u),.59);
+export const roofY=(p,u)=>p.shoulder+(p.H-p.shoulder)*Math.pow(Math.max(0,1-u*u),p.heritage?.724:p.id==='type9'?.68:.59);
 export const cabOffset=p=>p.id==='pcc'?1.57:p.articulated?1.42:1.99;
-const beltY=p=>p.heritage?p.windowBottom-.061:p.articulated?p.windowBottom-.24:p.threshold+.19;
+const band=p=>externalStyle(p).band;
+const shellAt=(p,m,y)=>y>band(p)[0]&&y<band(p)[1]?m.exteriorColor:m.shell;
+const skinLivery=(b,p,m,s,lo,hi,z0,z1,off=0)=>{
+  const ys=[lo,...band(p).filter(y=>y>lo&&y<hi),hi];
+  for(let i=1;i<ys.length;i++)skin(b,p,shellAt(p,m,(ys[i-1]+ys[i])*.5),s,ys[i-1],ys[i],z0,z1,off);
+};
 
 function skin(batch,p,m,s,y0,y1,z0,z1,off=0){
   if(z1-z0<.001||y1-y0<.001)return;
@@ -44,10 +52,9 @@ function quarterWindows(p,lo,hi,cabFront,cabBack) {
   spans.push(...segments(lo,hi,width,n));return spans.sort((a,b)=>a[0]-b[0]);
 }
 
-function sideRun(batch,m,p,at,s,lo,hi,cabFront,cabBack){
+function sideRun(batch,m,p,at,s,lo,hi,cabFront,cabBack,lowDetail){
   if(hi-lo<.02)return [];
   const wb=p.windowBottom,wt=p.windowTop;
-  const by=beltY(p);
   const ws=quarterWindows(p,lo,hi,cabFront,cabBack);
   const off=.003;
   const pr=(z,y)=>[s*(carSideX(p,y)+off),y,z];
@@ -55,49 +62,100 @@ function sideRun(batch,m,p,at,s,lo,hi,cabFront,cabBack){
   const gl=(z,y)=>[s*(carSideX(p,y)-.018),y,z];
   const outer=rrect(lo,wb,hi,wt,.002,1);
   const holes=ws.map(([a,b])=>rrect(a,wb+.025,b,wt-.025,p.heritage?.052:.084));
+  const cuts=ws.map(([a,b])=>saloonWindow(p,a,b,lo,hi,lowDetail));
   const radius=p.heritage?.058:.095;
-  const low=clamp(by,p.sill+.05,wb);
-  skin(batch,p,p.heritage?m.paint:m.trim,s,p.sill,Math.min(low,p.sill+.085),lo,hi);
+  const [lower,upper]=band(p);
+  const type9=p.id==='type9',type7=p.id==='type7',type8=p.id==='type8';
+  skinLivery(batch,p,m,s,p.sill,wb,lo,hi);
   if(p.heritage) {
-    skin(batch,p,m.paint,s,p.sill+.085,wb,lo,hi);
-    skin(batch,p,m.rubber,s,low-.026,low+.034,lo,hi,.016);
-    skin(batch,p,m.silver,s,low-.009,low+.007,lo,hi,.021);
-  } else if(p.articulated) {
-    skin(batch,p,m.paint,s,p.sill+.085,Math.min(wb,p.sill+.73),lo,hi);
-    skin(batch,p,m.shell,s,Math.min(wb,p.sill+.73),wb,lo,hi);
-    if(p.id==='type7')skin(batch,p,m.paint,s,wb-.12,wb-.07,lo,hi,.004);
+    skin(batch,p,m.exteriorDark,s,upper-.010,upper+.021,lo,hi,.016);
+    skin(batch,p,m.exteriorGrey,s,upper+.010,upper+.020,lo,hi,.021);
+  } else if(type7){
+    skin(batch,p,m.exteriorGrey,s,upper+.008,upper+.026,lo,hi,.010);
   } else {
-    skin(batch,p,m.shell,s,p.sill+.085,wb,lo,hi);
-    const loBand=p.heavyOld?p.sill+.123:p.id==='red18'?p.threshold+.115:p.threshold+.06;
-    const hiBand=p.heavyOld?p.windowBottom-.076:p.id==='red18'?p.windowBottom-.216:p.threshold+.29;
-    skin(batch,p,m.paint,s,loBand,hiBand,lo,hi,.009);
-    skin(batch,p,m.silver,s,hiBand+.008,hiBand+.030,lo,hi,.012);
+    const aluminium=p.id==='blue'||p.id==='red18';
+    if(aluminium){
+      skin(batch,p,m.exteriorGrey,s,upper+.004,upper+.020,lo,hi,.010);
+      skin(batch,p,m.exteriorDark,s,upper+.020,upper+.025,lo,hi,.010);
+    }
+    if(type9){
+      skin(batch,p,m.exteriorColor,s,p.sill+.367,p.sill+.417,lo,hi,.008);
+      skin(batch,p,m.exteriorGrey,s,p.sill+.417,p.sill+.428,lo,hi,.008);
+    }
   }
-  batch.shape(m.shell,outer,holes,pr);
-  batch.shape(m.ivory,outer,holes,ip);
-  skin(batch,p,m.shell,s,wt,p.shoulder,lo,hi);
+  batch.shape(type9?m.exteriorColor:m.shell,outer,holes,pr);
+  batch.shape(m.ivory,outer,cuts.map(q=>rrect(...q.open,q.segments)),ip);
+  skinLivery(batch,p,m,s,wt,p.shoulder,lo,hi);
   skin(batch,p,m.ivory,s,insideFloor(p,(lo+hi)/2),wb,lo,hi,-.09);
   skin(batch,p,m.ivory,s,wt,p.shoulder,lo,hi,-.09);
   if(!p.heritage){
-    skin(batch,p,m.rubber,s,wt+.025,wt+.032,lo,hi,.012);
-    skin(batch,p,m.silver,s,p.shoulder-.020,p.shoulder+.006,lo,hi,.012);
-    skin(batch,p,m.silver,s,p.sill,p.sill+.025,lo,hi,.015);
+    skin(batch,p,m.exteriorDark,s,wt+.033,wt+.039,lo,hi,.011);
+    skin(batch,p,m.exteriorGrey,s,p.shoulder-.021,p.shoulder+.008,lo,hi,.011);
+    skin(batch,p,m.exteriorDark,s,p.sill+.041,p.sill+.050,lo,hi,.015);
+    skin(batch,p,m.exteriorGrey,s,p.sill+.010,p.sill+.031,lo,hi,.013);
   }
-  for(const [a,b] of ws) {
-    frame(batch,m.rubber,a-.029,wb+.012,b+.029,wt-.012,radius,.046,(z,y)=>[s*(carSideX(p,y)+.021),y,z]);
-    frame(batch,m.polymer,a-.012,wb+.013,b+.012,wt-.013,radius,.048,(z,y)=>[s*(carSideX(p,y)-.103),y,z]);
-    const ho=rrect(a+.02,wb+.049,b-.02,wt-.049,Math.max(.024,radius-.04));
+  if(externalStyle(p).flute){
+    // Roll-formed 01800 service-band ridges, with a shaded underside and
+    // narrow facing. Absent from the flat-sheet 1900/1400 series.
+    const rows=Math.floor((p.windowBottom-upper-.067)/.052);
+    for(let j=0;j<rows;j++){
+      const y=upper+.042+j*.052;
+      skin(batch,p,m.exteriorGrey,s,y,y+.012,lo+.016,hi-.016,.012);
+      skin(batch,p,m.exteriorDark,s,y-.003,y,lo+.019,hi-.019,.010);
+    }
+    for(const y of [p.windowTop+.184,p.windowTop+.230,p.windowTop+.276]){
+      skin(batch,p,m.exteriorGrey,s,y,y+.009,lo+.016,hi-.016,.012);
+    }
+  }
+  for(const [i,[a,b]] of ws.entries()) {
+    const rim=(z,y)=>[s*(carSideX(p,y)+.010),y,z];
+    if(!lowDetail)frame(batch,m.exteriorGrey,a-.041,wb+.005,b+.041,wt-.005,radius+.009,.041,rim);
+    frame(batch,m.rubber,a-.024,wb+.013,b+.024,wt-.013,radius,.042,(z,y)=>[s*(carSideX(p,y)+.022),y,z]);
+    addSaloonReveal({b:batch,m,p,s,cut:cuts[i],low:lowDetail});
+    const ho=rrect(a+.02,wb+.049,b-.02,wt-.049,Math.max(.024,radius-.04),lowDetail?2:4);
     batch.shape(m.glass,ho,[],gl);
     const c=(a+b)*.5;
-    if(p.heritage) {
-      skin(batch,p,m.ivory,s,wb+(wt-wb)*.49,wb+(wt-wb)*.52,a,b,.019);
-      batch.box(m.chrome,s*(carSideX(p,wb+.398)-.106),wb+.393,c,.023,.031,b-a-.018);
+    const end=Math.abs(c)>bodyHalf(p)-3.0;
+    if(p.heritage||type7||type9&&end) {
+      const paneY=wb+(wt-wb)*(p.heritage?.52:type7?.780:.61);
+      skin(batch,p,p.heritage?m.ivory:m.exteriorGrey,s,paneY,paneY+.018,a,b,.014);
+      if(type9&&end&&!lowDetail)frame(batch,m.exteriorGrey,a+.1,wb+.15,b-.099,wt-.112,.044,.018,rim);
+      if(p.heritage)batch.box(m.chrome,s*(carSideX(p,paneY)-.106),paneY,c,.023,.031,b-a-.018);
     }
-    if(p.id==='type7')skin(batch,p,m.rubber,s,wb+(wt-wb)*.78,wb+(wt-wb)*.795,a,b,.016);
-    batch.box(m.polymer,s*(carSideX(p,wb)-.107),wb+.012,c,.046,.029,b-a+.059);
-    if(!p.heritage){
+    if(!p.heritage&&!lowDetail){
       batch.box(m.ivory,s*(carSideX(p,wt+.10)-.12),wt+.105,c,.059,.163,Math.min(.50,b-a));
       batch.box(m.silver,s*(carSideX(p,wb)-.08),wb-.027,c,.03,.021,b-a+.10);
+    }
+  }
+  const clen=hi-lo, mid=(hi+lo)*.5;
+  if(isCrrcStock(p)&&clen>1.58&&!lowDetail){
+    const z=mid+(mid<0?.11:-.14);
+    crrcSkirtHatch(batch,m,p,s,z,clen>2.22?.257:.202);
+  }
+  if(clen>1.22&&!lowDetail){
+    const isEnd=Math.abs(mid)>bodyHalf(p)-4.02;
+    if(type9&&isEnd){
+      sideServiceHatch(batch,m,p,s,mid,p.sill+.792,Math.min(1.09,clen*.87),.602,1);
+    } else if(type8&&clen>2.3) {
+      sideServiceHatch(batch,m,p,s,mid,p.sill+.374,Math.min(1.01,clen*.74),.329);
+    } else if(type7&&clen>1.50&&isEnd) {
+      const ya=p.sill+.55, za=mid;
+      sideServiceHatch(batch,m,p,s,za,ya,.459,.291);
+      for(let i=-4;i<=4;i++)batch.box(m.exteriorDark,s*(carSideX(p,ya+i*.024)+.022),ya+i*.024,za,.013,.008,.285);
+    }
+    if(p.heritage||type7){
+      const y=p.sill-.16;
+      const out=[[lo+.070,p.sill+.039],[hi-.070,p.sill+.039],[hi-.136,y+.032],[lo+.176,y+.013]];
+      const inset=.045;
+      const pr2=(z,yy)=>[s*(carSideX(p,Math.max(p.sill,yy))-inset),yy,z];
+      // Wheel pockets: short shrouds don’t hang across the truck centres.
+      for(const z1 of [-p.wheelbase,p.wheelbase]){
+        if(z1<lo||z1>hi)continue;
+        const e0=Math.max(lo+.054,z1-.91),e1=Math.min(hi-.054,z1+.91);
+        if(e0>lo+.32)batch.shape(m.exteriorColor,[[lo+.07,p.sill+.04],[e0,p.sill+.04],[e0-.16,y],[lo+.18,y]],[],pr2);
+        if(e1<hi-.32)batch.shape(m.exteriorColor,[[e1,p.sill+.04],[hi-.07,p.sill+.04],[hi-.15,y],[e1+.15,y]],[],pr2);
+      }
+      if(![-p.wheelbase,p.wheelbase].some(z=>z>=lo&&z<=hi))batch.shape(m.exteriorColor,out,[],pr2);
     }
   }
   if(hi-lo>2.0) {
@@ -106,22 +164,98 @@ function sideRun(batch,m,p,at,s,lo,hi,cabFront,cabBack){
   }
   return ws;
 }
-function doorway(batch,m,p,at,s,z,leafBuckets,doors) {
+const floorUV=(x,y,z)=>[x*.76+y*.41,z*.76+y*.25];
+function stairsFor(p,lo,hi) {
+  return [-1,1].flatMap(s=>sideDoors(p,s).filter(z=>z>=lo&&z<=hi).map(z=>trainStair(p,z,s)).filter(Boolean));
+}
+function deckWithWells(b,m,stairways,y,h,w,z0,z1,uv=null){
+  if(z1-z0<.001)return;
+  const touching=stairways.filter(stair=>stair.maxZ>z0&&stair.minZ<z1);
+  const bounds=[z0,...touching.flatMap(stair=>[stair.minZ,stair.maxZ]).filter(z=>z>z0&&z<z1).sort((a,b)=>a-b),z1];
+  for(let i=1;i<bounds.length;i++){
+    const lo=bounds[i-1],hi=bounds[i],z=(lo+hi)*.5;
+    if(hi-lo<.001)continue;
+    let left=-w*.5,right=w*.5;
+    for(const t of touching)if(z>=t.minZ&&z<=t.maxZ){
+      if(t.side<0)left=Math.max(left,-t.inner);
+      else right=Math.min(right,t.inner);
+    }
+    if(right-left>.001)b.box(m,(left+right)*.5,y,z,right-left,h,hi-lo,0,0,0,uv);
+  }
+}
+function stairWell(b,m,p,t,lowDetail) {
+  const {side:s,z,width,floor}=t;
+  const base=Math.min(p.sill-.054,t.low-.046);
+  // Each tread's horizontal support is exactly the shared span. The full
+  // thickness below it creates risers without an overlapping hidden plane.
+  for(const q of t.treads){
+    const dz=q.maxX-q.minX,x=s*(q.minX+q.maxX)*.5,edge=.027;
+    const riserH=q.y-base-.013;
+    b.box(m.exteriorDark,x,base+riserH*.5,z,dz,riserH,width);
+    b.box(m.deck,x-s*edge*.5,q.y-.0065,z,dz-edge,.013,width,0,0,0,floorUV);
+    b.box(m.exteriorGrey,s*(q.maxX-edge*.5),q.y-.007,z,edge,.014,width);
+    if(!p.heritage&&m.threshold)b.box(m.threshold,s*(q.maxX-edge*.52),q.y-.0025,z,edge*.72,.005,width-.028);
+    if(!lowDetail)for(const k of [-1,1]){
+      b.rod(m.wheel,[s*(q.maxX-.014),q.y-.016,z+k*(width*.5-.035)],
+        [s*(q.maxX-.014),q.y-.006,z+k*(width*.5-.035)],.007,6);
+    }
+  }
+  const topTread=t.treads.at(-1).y;
+  const h=Math.max(.016,floor-topTread);
+  b.box(m.exteriorDark,s*(t.inner-.006),topTread+h*.5-.004,z,.016,h,width+.003);
+  b.box(m.exteriorGrey,s*(t.inner-.015),floor-.008,z,.030,.016,width);
+  for(const k of [-1,1]){
+    // Side cheeks bridge the gap from the working shutter to the inner
+    // landing. They lie wholly outside the traversable depth/width.
+    const z0=z+k*(width*.5+.019),inside=t.inner,outer=t.outer;
+    const a=[s*(outer-.001),base,z0],c=[s*(outer-.001),t.sillY+.013,z0];
+    const d=[s*inside,floor,z0],e=[s*inside,base,z0];
+    b.quad(m.exteriorGrey,a,c,d,e);
+    b.rod(m.exteriorDark,c,d,.009,5);
+  }
+}
+function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail) {
   const W=p.doorW,a=z-W/2,b=z+W/2;
-  const floor=insideFloor(p,z);
-  const low=p.id==='type7'||p.heritage?p.threshold-.32:floor;
+  const floor=insideFloor(p,z), stair=trainStair(p,z,s);
+  const low=stair?.low??floor;
   const top=Math.min(p.shoulder-.12,floor+p.doorH);
   const xb=y=>s*(carSideX(p,y)+.024);
   const xg=y=>s*(carSideX(p,y)-.014);
   const ip=y=>s*(carSideX(p,y)-.105);
   const signR=[0,0,-s];
-  skin(batch,p,p.heritage?m.paint:m.shell,s,p.sill,low,a,b);
-  skin(batch,p,m.shell,s,top,p.shoulder,a,b);
+  skinLivery(batch,p,m,s,p.sill,low,a,b);
+  skinLivery(batch,p,m,s,top,p.shoulder,a,b);
   skin(batch,p,m.ivory,s,top,p.shoulder,a,b,-.1);
-  frame(batch,m.rubber,a-.050,low-.016,b+.050,top+.040,.042,.063,(x,y)=>[xb(y),y,x]);
-  batch.box(m.silver,s*(carSideX(p,low)-.058),low-.010,z,.233,.051,W-.018);
-  for(let i=0;i<5;i++)batch.box(m.rubber,s*(carSideX(p,low)-.142+i*.037),low+.017,z,.006,.002,W-.019);
-  batch.box(m.rail,s*(carSideX(p,low)-.004),low+.019,z,.018,.006,W-.019);
+  if(!lowDetail)frame(batch,m.exteriorGrey,a-.057,low-.024,b+.057,top+.050,.057,.046,(x,y)=>[xb(y)-s*.008,y,x]);
+  frame(batch,m.rubber,a-.047,low-.016,b+.047,top+.040,.048,.045,(x,y)=>[xb(y),y,x]);
+  if(!lowDetail&&(p.id==='type8'||p.id==='type9')){
+    const y=top-.02;
+    for(const z0 of [a-.034,b+.034]){
+      batch.box(p.id==='type8'?m.exteriorRedLens:m.exteriorDark,s*(carSideX(p,y-.26)+.018),y-.278,z0,.022,.357,.045);
+      batch.box(m.exteriorGrey,s*(carSideX(p,low+.29)+.024),low+.29,z0,.024,.224,.032);
+    }
+  }
+  if(!stair) {
+    batch.box(m.silver,s*(carSideX(p,low)-.058),low-.010,z,.233,.051,W-.018);
+    for(let i=0;i<(lowDetail?2:5);i++)batch.box(m.rubber,s*(carSideX(p,low)-.142+i*.037),low+.017,z,.006,.002,W-.019);
+    batch.box(m.rail,s*(carSideX(p,low)-.004),low+.019,z,.018,.006,W-.019);
+    if(isCrrcStock(p)){
+      const X=carSideX(p,low);
+      batch.box(m.exteriorDark,s*(X+.018),low-.039,z,.090,.064,W+.073);
+      batch.box(m.crrcZinc,s*(X+.051),low-.025,z,.033,.048,W+.041);
+      batch.box(m.exteriorGrey,s*(X+.060),low-.005,z,.016,.008,W-.022);
+      if(!lowDetail)for(const d of [-1,1])batch.box(m.wheel,s*(X+.034),low-.032,z+d*(W*.5-.050),.061,.038,.088);
+    }
+  }
+  if(isCrrcStock(p)&&!lowDetail)for(const e of [a,b]){
+    // Project the close door trim down the same molded flank.
+    const ys=[low+.014,low+.153,p.windowBottom,top-.112].filter(y=>y<top);
+    for(let i=1;i<ys.length;i++){
+      const u=ys[i-1],v=ys[i];
+      const X=y=>s*(carSideX(p,y)+.012);
+      batch.quad(m.crrcZinc,[X(u),u,e-.013],[X(u),u,e+.013],[X(v),v,e+.013],[X(v),v,e-.013]);
+    }
+  }
   batch.box(m.chrome,s*(carSideX(p,top)-.108),top,z,.229,.046,W+.05);
   if(!p.heritage){
     batch.box(m.rubber,s*(carSideX(p,top+.053)+.014),top+.051,z-.414,.023,.10,.163);
@@ -131,21 +265,14 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors) {
   if(!p.heritage && Math.abs(z)<p.length*.29) {
     silk(batch,at,'accessible',[s*(carSideX(p,low+.69)+.008),low+.69,b+.175],.148,.148,signR);
   }
-  if(p.heritage||p.id==='type7'||(floor>p.floor+.12&&p.articulated)){
-    const n=p.id==='type7'?3:2;
-    for(let i=0;i<n;i++){
-      const y=(p.heritage||p.id==='type7'?low-.012:floor-.41)+i*.139;
-      batch.box(m.silver,s*(carSideX(p,low)-.038+i*.042),y,z,.23,.055,W-.05);
-      batch.box(m.rubber,s*(carSideX(p,low)-.047+i*.042),y+.034,z,.18,.021,W-.067);
-    }
-  }
+  if(stair)stairWell(batch,m,p,stair,lowDetail);
   if(p.heritage){
     // Two folding panels on each jamb of the single right-side entrance.
     const winLo=p.windowBottom-.040,winHi=top-.09;
     const hingeX=s*(carSideX(p,winLo)-.043);
     const slab=(B,u,v)=>{
       const window=rrect(u+.033,winLo,v-.033,winHi,.025);
-      B.shape(m.paint,rrect(u,low+.012,v,winLo-.037,.012),[],(z0,y)=>[hingeX+s*.010,y,z0]);
+      B.shape(m.exteriorColor,rrect(u,low+.012,v,winLo-.037,.012),[],(z0,y)=>[hingeX+s*.010,y,z0]);
       B.shape(m.shell,rrect(u,winLo-.037,v,top-.014,.017),[window],(z0,y)=>[hingeX+s*.010,y,z0]);
       B.shape(m.ivory,rrect(u,low+.012,v,top-.014,.018),[window],(z0,y)=>[hingeX-s*.043,y,z0]);
       frame(B,m.rubber,u+.022,winLo-.009,v-.022,winHi+.009,.041,.019,(z0,y)=>[hingeX+s*.015,y,z0]);
@@ -172,20 +299,50 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors) {
     const winHi=top-.125;
     const outer=rrect(edge0,low+.015,edge1,top-.014,.041);
     const hole=rrect(edge0+.077,winLo,edge1-.077,winHi,r);
+    const cut=doorWindowOpening(p,edge0+.077,winLo,edge1-.077,winHi,r,lowDetail);
     const leaf=leafBuckets.get(dir);
-    leaf.shape(p.heritage?m.paint:p.heavyOld?m.shell:m.silver,outer,[hole],(z0,y)=>[xb(y)-s*.018,y,z0]);
-    leaf.shape(m.ivory,outer,[hole],(z0,y)=>[ip(y)+s*.027,y,z0]);
+    leaf.shape(p.id==='type9'?m.exteriorColor:p.heavyOld||p.id==='type7'?m.shell:m.silver,outer,[hole],(z0,y)=>[xb(y)-s*.018,y,z0]);
+    leaf.shape(p.id==='red'||p.id==='orange'||p.id==='blue'?m.leaf:m.ivory,outer,[rrect(...cut.open,cut.n)],(z0,y)=>[ip(y)+s*.027,y,z0]);
     if(p.heritage)leaf.shape(m.shell,rrect(edge0,winLo-.061,edge1,top-.016,.030),[hole],(z0,y)=>[xb(y)-s*.015,y,z0]);
     frame(leaf,m.rubber,edge0+.062,winLo-.009,edge1-.062,winHi+.009,r+.011,.036,(z0,y)=>[xb(y)-s*.004,y,z0]);
-    frame(leaf,m.rubber,edge0+.061,winLo-.009,edge1-.061,winHi+.009,r+.011,.036,(z0,y)=>[ip(y)+s*.017,y,z0]);
+    addDoorReveal({b:leaf,m,p,s,cut});
     leaf.shape(m.glass,rrect(edge0+.088,winLo+.011,edge1-.088,winHi-.011,r-.016),[],(z0,y)=>[xg(y),y,z0]);
     if(!p.heritage){
-      const stripLo=p.articulated?Math.min(low+.20,p.sill+.71):p.heavyOld?low+.027:p.id==='red18'?p.threshold+.115:low+.069;
-      const stripHi=p.articulated?Math.min(low+.59,p.sill+.84):p.heavyOld?Math.min(winLo-.012,p.windowBottom-.076):p.id==='red18'?p.windowBottom-.216:low+.28;
-      skin(leaf,p,m.paint,s,stripLo,stripHi,edge0,edge1,.012);
-    } 
+      const [stripLo,stripHi]=band(p);
+      const da=edge0+.009,db=edge1-.009;
+      if(p.id==='type9'){
+        skin(leaf,p,m.silver,s,low+.030,Math.min(stripLo-.003,winLo-.017),da,db,.009);
+        skin(leaf,p,m.exteriorColor,s,p.sill+.367,p.sill+.410,da,db,.011);
+        if(top>stripHi)skin(leaf,p,m.silver,s,stripHi,top-.029,da,db,.008);
+      } else {
+        skin(leaf,p,m.exteriorColor,s,Math.max(low+.019,stripLo),Math.min(winLo-.025,stripHi),da,db,.012);
+      }
+      if(p.id==='blue'||p.id==='red18')skin(leaf,p,m.exteriorGrey,s,stripHi+.004,stripHi+.017,da,db,.013);
+      // Welded corner gussets and a replaceable toe plate.
+      const y=low+.071;
+      skin(leaf,p,m.exteriorGrey,s,y-.036,y+.009,da,db,.013);
+      if(!lowDetail)for(const zz of [da+.041,db-.041])leaf.rod(m.exteriorDark,[xb(y)-s*.012,y,zz],[xb(y)+s*.004,y,zz],.008,6);
+    }
     const ez=dir<0?edge1-.014:edge0+.014;
-    leaf.box(m.rubber,xg((low+top)/2),(low+top)/2,ez,.044,top-low-.055,.023);
+    // Both the inside and outside faces meet a continuous rubber seal.
+    // A constant-depth box leaves a see-through slot on the tapered skirt.
+    const centerline=z+dir*.009;
+    const ys=[low+.011,winLo-.054,winLo+.006,top-.011];
+    for(let i=1;i<ys.length;i++){
+      const a=ys[i-1],b=ys[i];
+      const face=(v,dz)=>[ip(v)+s*.016,v,centerline+dir*dz];
+      const rim=(v,dz)=>[xb(v)-s*.003,v,centerline+dir*dz];
+      leaf.quad(m.rubber,face(a,-.010),face(a,.013),face(b,.013),face(b,-.010));
+      leaf.quad(m.rubber,rim(a,-.010),rim(a,.012),rim(b,.012),rim(b,-.010));
+      leaf.quad(m.rubber,rim(a,-.0089),rim(b,-.0089),face(b,-.0089),face(a,-.0089));
+      if(!lowDetail)leaf.rod(m.vent,face(a,.018),face(b,.018),.0035,5);
+    }
+    if(!lowDetail){
+      for(const s0 of [-1,1]){
+        const Q=low+.132;
+        leaf.rod(m.chrome,[ip(Q)+s*.024,Q,c+s0*.233],[ip(Q)+s*.016,Q,c+s0*.233],.006,7);
+      }
+    }
     silk(leaf,at,'door',[ip(winLo-.069)+s*.018,winLo-.069,c],.228,.108,[0,0,s]);
     if(p.id==='type9') {
       leaf.box(m.rubber,xb(low+.94)+s*.009,low+.94,ez-dir*.085,.023,.112,.11);
@@ -198,39 +355,55 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors) {
   }
 }
 
-export function sectionBody({staticBatch:batch,m,p,atlas,doors,lo,hi,cabFront=false,cabBack=false}) {
+export function sectionBody({staticBatch:batch,m,p,atlas,doors,lo,hi,cabFront=false,cabBack=false,detail='high'}) {
+  exteriorMaterials(m,p,detail);
+  const lowDetail=detail==='low';
   for(const side of [-1,1]){
     const s=side,D=sideDoors(p,s).filter(z=>z>=lo && z<=hi);
     const leaves=new Map([[-1,new Batch()],[1,new Batch()]]);
     let cursor=lo;
     for(const z of D) {
       const low=z-p.doorW*.5;
-      if(low>cursor)sideRun(batch,m,p,atlas,s,cursor,low,cabFront,cabBack);
-      doorway(batch,m,p,atlas,s,z,leaves,doors);
+      if(low>cursor)sideRun(batch,m,p,atlas,s,cursor,low,cabFront,cabBack,lowDetail);
+      doorway(batch,m,p,atlas,s,z,leaves,doors,lowDetail);
       cursor=z+p.doorW*.5;
     }
-    if(cursor<hi)sideRun(batch,m,p,atlas,s,cursor,hi,cabFront,cabBack);
+    if(cursor<hi)sideRun(batch,m,p,atlas,s,cursor,hi,cabFront,cabBack,lowDetail);
     if(D.length&&!p.heritage)for(const [dir,b] of leaves)doors.push({batch:b,s,dir,distance:p.doorW*.49});
   }
-  const mid=(lo+hi)/2;
-  batch.box(m.primer,0,p.sill+.026,mid,p.width-.258,.099,hi-lo);
-  batch.box(m.deck,0,insideFloor(p,mid)-.035,mid,p.width-.249,.065,hi-lo,0,0,0,(x,y,z)=>[x*.76,z*.76]);
+  const stairways=stairsFor(p,lo,hi);
+  deckWithWells(batch,m.primer,stairways,Math.min(p.sill+.026,p.floor-.052),.099,p.width-.258,lo,hi);
+  deckWithWells(batch,m.deck,stairways,p.floor-.0325,.065,p.width-.249,lo,hi,floorUV);
   if(p.articulated&&(p.id==='type8'||p.id==='type9')) {
     const dz=p.id==='type9'?6.62:6.25, step=insideFloor(p,dz+.01)-p.floor;
-    const a=Math.abs(lo)>Math.abs(hi)?lo:hi;
-    const L=Math.abs(a)-dz;
-    if(L>.10) {
-      batch.box(m.deck,0,p.floor+step*.5-.002,Math.sign(a)*(dz+.5*L),p.width-.45,step,L,0,0,0,(x,y,z)=>[x*.76,z*.76]);
-      batch.box(m.rail,0,p.floor+step+.005,Math.sign(a)*dz,p.width-.54,.013,.041);
-      if(step>.35)batch.box(m.deck,0,p.floor+.115,Math.sign(a)*(dz-.125),p.width-.51,.23,.25,0,0,0,(x,y,z)=>[x*.76,z*.76]);
+    const end=Math.abs(lo)>Math.abs(hi)?lo:hi;
+    const sign=Math.sign(end),z0=Math.min(end,sign*dz),z1=Math.max(end,sign*dz);
+    if(z1-z0>.10) {
+      deckWithWells(batch,m.deck,stairways,p.floor+step*.5,step,p.width-.45,z0,z1,floorUV);
+      batch.box(m.exteriorGrey,0,p.floor+step-.007,sign*dz,p.width-.54,.014,.038);
+      if(step>.35)batch.box(m.deck,0,p.floor+.115,sign*(dz-.125),p.width-.51,.23,.25,0,0,0,floorUV);
     }
   }
-  const n=14;
+  const n=18;
   for(let j=0;j<n;j++){
     const a=-1+2*j/n,b=-1+2*(j+1)/n;
     const x=carSideX(p,p.shoulder);
     const A=[a*x,roofY(p,a)],B=[b*x,roofY(p,b)];
     batch.quad(m.roof,[...A,lo],[...A,hi],[...B,hi],[...B,lo],[[lo*.5,a],[hi*.5,a],[hi*.5,b],[lo*.5,b]]);
+  }
+  const X=carSideX(p,p.shoulder);
+  // Follow the actual side/roof/end-face intersection, including the return
+  // into the nose. This covers the bare louvers where end cap sheets meet.
+  if(!lowDetail)for(const z of [lo,hi]){
+    const end=Math.sign(z);
+    if(Math.abs(Math.abs(z)-(bodyHalf(p)-p.nose))>.006)continue;
+    for(const s of [-1,1]){
+      const f=y=>[s*(carSideX(p,y)+.007),y,end*(bodyHalf(p)-frontOffset(p,s*carSideX(p,y),y))];
+      for(const [a,c] of [[p.sill,p.threshold],[p.threshold,p.windowBottom],[p.windowBottom,p.windowTop],[p.windowTop,p.shoulder]]){
+        batch.rod(p.articulated||p.heritage?m.exteriorGrey:m.exteriorDark,f(a),f(c),p.heritage?.008:.009,5);
+      }
+      batch.rod(m.exteriorGrey,[s*X,p.shoulder,lo+.024],[s*X,p.shoulder,hi-.024],.013,6);
+    }
   }
   for(const z of [lo+.14,hi-.14]) {
     batch.rod(m.silver,[-p.width*.429,p.shoulder-.006,z],[p.width*.429,p.shoulder-.006,z],.015,5);
@@ -238,26 +411,70 @@ export function sectionBody({staticBatch:batch,m,p,atlas,doors,lo,hi,cabFront=fa
 }
 
 function wheelSet(b,m,p,z) {
-  const y=p.wheel;
+  const y=p.wheel,cast=m.crrcCast??m.primer,rust=m.crrcRust??m.exteriorOxide;
   b.rod(m.primer,[-1.19,y,z],[1.19,y,z],.071,8);
   for(const s of [-1,1]){
-    b.rod(m.wheel,[s*(HALF_GAUGE-.09),y,z],[s*(HALF_GAUGE+.085),y,z],p.wheel,18);
-    b.rod(m.primer,[s*(HALF_GAUGE-.10),y,z],[s*(HALF_GAUGE+.13),y,z],p.wheel*.79,14);
-    b.rod(m.wheel,[s*(HALF_GAUGE+.125),y,z],[s*(HALF_GAUGE+.22),y,z],.136,12);
-    b.rod(m.primer,[s*(HALF_GAUGE+.18),y,z],[s*(HALF_GAUGE+.242),y,z],.083,10);
-    b.box(m.primer,s*(HALF_GAUGE+.23),y+.034,z,.158,.245,.31);
-    if(!p.heritage)b.rod(m.wheel,[s*(HALF_GAUGE-.071),y,z],[s*(HALF_GAUGE-.016),y,z],p.wheel*1.018,18);
+    const x=HALF_GAUGE;
+    b.rod(m.wheel,[s*(x-.087),y,z],[s*(x+.083),y,z],p.wheel,18);
+    b.rod(m.exteriorGrey,[s*(x+.034),y,z],[s*(x+.076),y,z],p.wheel*.998,18);
+    b.rod(rust,[s*(x-.090),y,z],[s*(x+.095),y,z],p.wheel*.833,14);
+    b.rod(m.exteriorDark,[s*(x+.096),y,z],[s*(x+.123),y,z],p.wheel*.671,14);
+    b.rod(m.wheel,[s*(x+.118),y,z],[s*(x+.207),y,z],.126,12);
+    b.rod(m.exteriorOxide,[s*(x+.194),y,z],[s*(x+.228),y,z],.087,9);
+    b.box(cast,s*(x+(p.heritage?.205:.230)),y+(p.heritage?.028:.040),z,p.heritage?.131:.158,.245,.31);
+    if(!p.heritage)b.rod(m.wheel,[s*(x-.071),y,z],[s*(x-.016),y,z],p.wheel*1.018,18);
+    b.rod(m.exteriorGrey,[s*(x+.308),y,z],[s*(x+.331),y,z],.071,12);
+    if(isCrrcStock(p)){
+      b.rod(cast,[s*(x+.285),y,z],[s*(x+.333),y,z],.106,12);
+      b.rod(m.crrcZinc,[s*(x+.334),y,z],[s*(x+.340),y,z],.071,12);
+    }
+    for(const f of [0,1,2]) {
+      const theta=f*Math.PI*2/3;
+      const Y=y+.054*Math.cos(theta),Z=z+.054*Math.sin(theta);
+      b.rod(m.exteriorDark,[s*(x+.329),Y,Z],[s*(x+.341),Y,Z],.012,6);
+    }
   }
 }
+
 export function bogie(b,m,p,z,center=false) {
-  const ay=p.wheel;
+  exteriorMaterials(m,p);
+  const ay=p.wheel,modern=isCrrcStock(p),cast=m.crrcCast??m.exteriorOxide,rust=m.crrcRust??m.primer;
   const dist=center?p.bogieAxle*.88:p.bogieAxle;
   for(const d of [-1,1])wheelSet(b,m,p,z+d*dist*.5);
-  b.box(m.primer,0,ay+.174,z,1.68,.213,dist+.27);
-  if(!center)b.round(m.primer,0,ay+.06,z-.40,.68,.34,.71,.075);
+  const crossH=center?.179:.216;
+  const lowFloor=p.id==='type8'||p.id==='type9';
+  const coreY=Math.min(ay+.168,lowFloor?p.floor-crossH*.5-.011:Infinity);
+  b.box(cast,0,coreY,z,1.68,crossH,dist*.51);
+  b.box(m.primer,0,lowFloor?p.floor-.056:ay+.099,z,1.64,.089,dist+.27);
+  if(!center)b.round(m.primer,0,lowFloor?p.floor-.181:ay+.06,z-.40,.68,.34,.71,.075);
   for(const s of [-1,1]){
-    b.round(m.primer,s*.945,ay+.161,z,.17,.25,dist+.41,.03);
+    const w=dist*.5,w0=w+.219,y=ay+.146;
+    const px=p.heritage?.938:1.031;
+    const pr=(zz,yy)=>[s*px,y+yy,z+zz];
+    const plate=[[-w0,-.09],[-w0,.081],[-w+.138,.159],[-w*.52,.081],[w*.52,.081],[w-.138,.159],[w0,.081],[w0,-.09],
+      [w-.115,-.113],[w*.68,-.043],[-w*.68,-.043],[-w+.115,-.113]];
+    b.shape(cast,plate,[],pr);
+    b.shape(m.primer,plate,[],(zz,yy)=>[s*.846,y+yy,z+zz]);
+    for(let i=1;i<plate.length;i++) {
+      const [a,c]=[plate[i-1],plate[i]];
+      b.quad(cast,[s*.846,y+a[1],z+a[0]],pr(a[0],a[1]),pr(c[0],c[1]),[s*.846,y+c[1],z+c[0]]);
+    }
     b.box(m.wheel,s*.944,ay+.074,z,.175,.051,dist*.72);
+    if(modern){
+      // Machined hems and adjuster faces help the cast frame read in shadow.
+      b.box(cast,s*1.044,ay+.246,z,.087,.129,dist*.690);
+      b.box(m.exteriorGrey,s*1.084,ay+.298,z,.025,.022,dist*.632);
+      b.round(rust,s*1.066,ay+.176,z-.012,.135,.138,dist*.420,.017);
+      b.box(m.exteriorDark,s*1.14,ay+.180,z,.019,.088,dist*.317);
+      for(const t of [-1,1]){
+        const q=z+t*(w-.123);
+        b.box(rust,s*1.058,ay+.208,q,.125,.196,.321);
+        b.box(cast,s*1.122,ay+.221,q,.032,.142,.243);
+        b.rod(m.exteriorGrey,[s*1.127,ay+.226,q],[s*1.151,ay+.226,q],.033,8);
+        b.rod(cast,[s*1.02,ay+.510,z+t*.492],[s*1.115,ay+.331,z+t*.946],.032,8);
+        b.rod(m.crrcZinc,[s*1.116,ay+.274,q+.102],[s*1.134,ay+.274,q+.102],.012,7);
+      }
+    }
     const cap=p.articulated&&!center?Math.min(insideFloor(p,z)-.038,ay+.703):ay+.705;
     const top=center?Math.min(p.floor-.109,ay+.449):Math.max(ay+.21,cap);
     b.rod(m.primer,[s*.925,ay+.10,z],[s*.925,Math.max(ay+.135,top-.24),z],.16,9);
@@ -265,19 +482,73 @@ export function bogie(b,m,p,z,center=false) {
       b.rod(m.rubber,[s*.97,ay+.18,z-.045],[s*1.024,top,z-.045],.118,9);
       for(let j=0;j<5;j++){
         const sy=mix(ay+.19,top-.018,j*.23);
-        b.rod(m.primer,[s*1.027,sy,z-.045],[s*1.027,sy+.008,z-.045],.122,8);
+        b.rod(modern?cast:m.primer,[s*1.027,sy,z-.045],[s*1.027,sy+.008,z-.045],.122,8);
       }
     }
     for(const d of [-1,1]){
       b.rod(m.rubber,[s*1.03,ay-.029,z+d*dist*.53],[s*.996,ay+.234,z+d*.34],.03,6);
-      if(!p.articulated&&!p.heritage)b.box(m.wheel,s*1.19,ay-.011,z+d*.54,.23,.079,.287);
+      if(!p.articulated&&!p.heritage){
+        const q=z+d*.54;
+        b.box(m.exteriorDark,s*1.126,ay+.020,q,.180,.111,.201);
+        b.box(m.wheel,s*1.189,ay-.017,q,.232,.059,.284);
+        b.rod(m.exteriorOxide,[s*.921,ay+.178,q],[s*1.164,ay+.045,q],.036,7);
+      }
+      const za=z+d*dist*.49;
+      b.rod(m.primer,[s*.915,ay+.124,za],[s*1.052,ay+.100,za],.049,9);
+      b.rod(m.exteriorGrey,[s*1.051,ay+.101,za],[s*1.066,ay+.099,za],.029,8);
+    }
+  }
+}
+function crrcUnderpan(b,m,p,lo,hi){
+  const L=hi-lo,lower=p.sill,cast=m.crrcCast??m.exteriorOxide,rust=m.crrcRust??m.wheel;
+  const zinc=m.crrcZinc;
+  // Side-visible carriage boxes are attached to steel hangers and underneath
+  // the close top beam, not suspended in the gap below the rendered body.
+  for(const s of [-1,1]){
+    const x=p.width*.435;
+    b.box(cast,s*(x-.020),lower-.075,(lo+hi)*.5,.136,.157,L*.976);
+    b.box(rust,s*(x+.030),lower-.132,(lo+hi)*.5,.032,.034,L*.952);
+    const bays=s>0?[[.209,.089,.44],[.328,.093,.38],[.477,.108,.45],[.605,.075,.33],[.741,.083,.41]]:
+      [[.219,.092,.42],[.346,.108,.45],[.485,.084,.36],[.61,.110,.47],[.744,.081,.38]];
+    for(const [t,f,h] of bays){
+      const z=mix(lo,hi,t),len=L*f, y=lower-.114, faceX=x-.037;
+      const mat=t<.31?rust:cast;
+      b.round(mat,s*(faceX-.223),y-h*.467,z,.61,h,len,.040);
+      b.box(m.exteriorDark,s*(faceX+.087),y-h*.46,z,.038,h*.838,len*.927);
+      b.box(cast,s*(faceX+.108),y-h*.464,z,.033,h*.779,len*.891);
+      b.box(m.exteriorGrey,s*(faceX+.112),y-.032,z,.023,.022,len*.924);
+      b.box(rust,s*(faceX+.105),y-h*.863,z,.028,.042,len*.939);
+      for(const d of [-1,1]){
+        const zu=z+d*len*.32;
+        b.box(rust,s*(faceX+.045),y+.034,zu,.107,.205,.083);
+        b.rod(zinc,[s*(faceX+.114),y-h*.694,zu],[s*(faceX+.135),y-h*.694,zu],.011,6);
+      }
+      if(t<.61){
+        const slices=t<.30?7:5;
+        for(let i=0;i<slices;i++){
+          const r=(i+.51)/slices;
+          const zz=z+(r-.5)*len*.72, y0=y-h*.53;
+          b.box(m.exteriorDark,s*(faceX+.128),y0,zz,.016,h*.285,.020);
+          if(i%2===0)b.box(m.exteriorGrey,s*(faceX+.132),y0+.015,zz+.018,.012,h*.221,.009);
+        }
+      }
+    }
+    const cable=s*(x-.202);
+    b.tube(m.exteriorDark,[[cable,lower-.081,lo+.57],[cable,lower-.227,mix(lo,hi,.26)],[cable-s*.176,lower-.248,mix(lo,hi,.49)],
+      [cable,lower-.215,mix(lo,hi,.70)],[cable,lower-.071,hi-.61]],.038,6);
+    for(const f of [.18,.44,.581,.78]){
+      const z=mix(lo,hi,f),b0=lower-.130;
+      b.rod(rust,[s*(x-.180),b0,z],[s*(x-.134),b0-.236,z+.059],.043,8);
     }
   }
 }
 export function underside(b,m,p,lo,hi) {
+  exteriorMaterials(m,p);
   const mid=(lo+hi)*.5;
-  b.box(m.primer,0,p.sill+.006,mid,p.width*.785,.129,hi-lo);
+  const wells=stairsFor(p,lo,hi);
+  deckWithWells(b,m.primer,wells,Math.min(p.sill+.006,p.floor-.068),.129,p.width*.785,lo,hi);
   if(p.heritage)return;
+  if(isCrrcStock(p)){crrcUnderpan(b,m,p,lo,hi);return;}
   for(const s of [-1,1]) {
     const N=Math.max(2,Math.floor((hi-lo)/3.15));
     for(let i=0;i<N;i++) {
@@ -285,11 +556,18 @@ export function underside(b,m,p,lo,hi) {
       if(Math.abs(Math.abs(z)-p.wheelbase)<.74)continue;
       const w=.84+(i%3)*.038, h=p.articulated?.214:.35, len=.86+(i%4)*.32;
       const y=p.sill-h*.49, x=s*p.width*(p.articulated?.25:.257);
+      if(wells.some(t=>t.side===s&&Math.abs(t.z-z)<(t.width+len)*.5+.020&&Math.abs(x)+w*.5+.027>t.inner))continue;
       b.round(m.primer,x,y,z,w,h,len,.038);
       for(let j=0;j<11;j++)b.box(m.rubber,s*(Math.abs(x)+w*.499),y,z+(j/10-.5)*len*.78,.015,h*.33,.013);
       b.box(m.wheel,s*(Math.abs(x)+w*.503),y+h*.38,z,.027,.019,len+.018);
     }
     const x=s*p.width*.31;
+    const cap=mid+s*Math.min((hi-lo)*.157,2.08);
+    if(!p.articulated){
+      b.rod(m.exteriorOxide,[s*.89,p.sill-.197,cap-.38],[s*.89,p.sill-.197,cap+.38],.131,13);
+      for(const d of [-1,1])b.rod(m.wheel,[s*.89,p.sill-.197,cap+d*.323],[s*.89,p.sill-.197,cap+d*.365],.135,12);
+      b.tube(m.exteriorDark,[[s*.89,p.sill-.16,cap+.375],[s*.89,p.sill-.14,cap+.49],[s*.78,p.sill-.074,cap+.54]],.021,5);
+    }
     b.tube(m.rubber,[[x,p.sill-.12,lo+.25],[x,p.sill-.17,mix(lo,hi,.27)],[x+s*.106,p.sill-.14,mid],[x,p.sill-.17,mix(lo,hi,.75)],[x,p.sill-.18,hi-.25]],.033,6);
   }
 }
@@ -300,19 +578,42 @@ function grille(b,m,x,y,z,W,L,offset) {
   b.box(m.silver,x+W*.47,y+.008,z+offset,.038,.09,L*.86);
 }
 export function overheadEquipment(b,m,p,lo,hi) {
+  exteriorMaterials(m,p);
   if(p.heritage){
-    b.round(m.roof,0,p.H-.016,0,1.12,.25,3.54,.094);
+    b.round(m.roof,0,p.H-.048,0,1.37,.169,4.24,.073);
+    b.round(m.exteriorGrey,0,p.H+.023,0,1.05,.093,3.71,.042);
     b.rod(m.primer,[.04,p.H+.02,-2.04],[.04,p.H+.056,4.13],.026,7);
+    for(const z of [-3.0,-1.96,3.23,4.15])b.rod(m.exteriorDark,[-.047,p.H-.006,z],[.047,p.H-.006,z],.031,7);
     return;
   }
-  const mid=(lo+hi)/2;
-  const L=hi-lo;
+  const mid=(lo+hi)/2, L=hi-lo;
   if(p.articulated) {
-    grille(b,m,0,p.H+.009,mix(lo,hi,.33),p.width*.54,Math.min(2.48,L*.42),.025);
+    const type9=p.id==='type9',type8=p.id==='type8';
+    grille(b,m,0,p.H+.009,mix(lo,hi,.33),p.width*(type9?.64:.54),Math.min(type9?2.82:2.48,L*.42),.025);
     grille(b,m,0,p.H+.008,mix(lo,hi,.72),p.width*.41,Math.min(1.56,L*.26),-.015);
-    b.rod(m.primer,[p.width*.237,p.H-.03,lo+.66],[p.width*.237,p.H-.03,hi-.65],.041,6);
+    if(type8||type9) {
+      const e=Math.abs(lo)>Math.abs(hi)?lo:hi;
+      const z=e-Math.sign(e)*1.04,y=p.H-.016;
+      b.round(m.exteriorGrey,0,y,z,p.width*.56,.226,.812,.059);
+      b.round(m.exteriorDark,0,y-.013,e-Math.sign(e)*.659,p.width*.476,.156,.075,.032);
+      for(let i=0;i<4;i++)
+        b.box(m.roof,0,y-.060+i*.032,e-Math.sign(e)*.613,p.width*.445,.014,.030);
+    }
+    const X=p.width*.229;
+    for(const e of [-1,1]){
+      b.rod(m.exteriorDark,[e*X,p.H-.030,lo+.58],[e*X,p.H-.030,hi-.61],.027,6);
+      for(let i=1;i<=5;i++)b.box(m.exteriorGrey,e*X,p.H-.041,mix(lo+.51,hi-.54,i/6),.084,.045,.064);
+    }
   } else {
-    for(const a of [-1,1])grille(b,m,.048,p.H-.037,mid+a*L*.285,p.width*.455,Math.min(2.30,L*.18),.017);
-    b.rod(m.roof,[-p.width*.30,p.H-.05,lo+.39],[-p.width*.30,p.H-.05,hi-.38],.037,6);
+    for(const a of [-1,1])grille(b,m,.048,p.H-.046,mid+a*L*.285,p.width*.455,Math.min(2.30,L*.18),.017);
+    for(const e of [-1,1]){
+      const dx=e*p.width*.303;
+      const y=roofY(p,dx/carSideX(p,p.shoulder));
+      b.rod(m.exteriorGrey,[dx,y-.013,lo+.275],[dx,y-.013,hi-.275],.016,6);
+      for(const d of [-1,1]){
+        const z=mid+d*(hi-lo)*.334;
+        b.box(m.roof,e*p.width*.155,p.H-.047,z,.278,.059,.424);
+      }
+    }
   }
 }

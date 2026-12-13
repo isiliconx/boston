@@ -1,10 +1,12 @@
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
-import {createStation,createTunnel,stationHalfLength,platformHalfLength} from '../../src/station.js';
+import {createStation,createTunnel,stationHalfLength,platformHalfLength,platformNavigation} from '../../src/station.js';
 import {createFrame,sectionAt} from '../../src/geometry.js';
 import {profile} from '../../src/station-profiles.js';
 import {RailScene} from '../../src/railworks.js';
 import {createTrain} from '../../src/train.js';
+import {prepareLayers} from '../../src/materials.js';
+await prepareLayers();
 
 const network=await fetch('../../data/network.json').then(r=>r.json());
 const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
@@ -73,7 +75,15 @@ export function show({route='Red',name='Kendall/MIT',dir=0,view='cab',night=0,qu
    let side=stop.side<0?-1:1;
    const isLight=route.startsWith('Green')||route==='Mattapan';
    let eyeHeight=isLight?1.88:2.46;
-   if(view==='approach'){
+   if(view==='walk'||view==='wall'){
+     const nav=platformNavigation({route,stop,type,frame});
+     const going=view==='walk'?-hl*.24:hl*.047;
+     const q=nav.sample(d+going,side);
+     const aim=view==='wall'?q.back:q.edge+side*.37;
+     const x0=nav.clamp(d+going,q.edge+side*(view==='wall'?1.33:.79),{side,radius:.22});
+     camera.position.copy(at(x0.x,x0.d-d,x0.y+1.67));
+     camera.lookAt(at(aim,going+(view==='wall'?1.4:24),x0.y+(view==='wall'?1.56:1.39)));
+   }else if(view==='approach'){
      camera.position.copy(at(.52,-half-8.0,eyeHeight));
      camera.lookAt(at(0,-half+13.,eyeHeight-.09));
    }else if(view==='platform'){
@@ -104,8 +114,8 @@ export function show({route='Red',name='Kendall/MIT',dir=0,view='cab',night=0,qu
    let simulation=null,stock=null;
    if(integrated){
      simulation=new RailScene(scene,path,frame,quality);
-     simulation.update(d,night,0,0,true);
-     stock=createTrain({route,headsign:path.headsign,variant:{cars:route==='Mattapan'?1:2,detail:'low'}});
+     simulation.update(d,night,view==='wet'?.85:0,0,true);
+     stock=createTrain({route,headsign:path.headsign,variant:{cars:route==='Mattapan'?1:2,detail:quality==='low'?'low':'high'}});
      stock.cars.forEach((car,i)=>{
        const f=frame(d-3.4-(i-1)*car.length);
        car.group.position.copy(f.position);car.group.quaternion.copy(f.quaternion);
@@ -133,6 +143,33 @@ export function show({route='Red',name='Kendall/MIT',dir=0,view='cab',night=0,qu
    document.getElementById('caption').textContent=JSON.stringify(summary,null,1);window.qa=summary;return summary;
 }
 window.show=show;
+window.showTunnel=({route,from,to,dir=0,progress=.38,quality='low',wet=.6,offset=.56}={})=>{
+ clean();scene.clear();
+ const path=network.paths.find(p=>p.route===route&&p.direction===dir&&p.stops.some(s=>s.name===from)&&p.stops.some(s=>s.name===to));
+ if(!path)throw new Error('Missing tunnel fixture '+[route,from,to,dir]);
+ const f=createFrame(path);
+ const stops=[path.stops.find(s=>s.name===from),path.stops.find(s=>s.name===to)].sort((a,b)=>a.d-b.d),[a,b]=stops;
+ const d=T.MathUtils.lerp(a.d,b.d,progress);
+ if(sectionAt(path,d).type!=='tunnel')throw new Error('Fixture is not underground '+[route,from,to,d]);
+ const p=(t,x,y)=>{const at=f(t);return new T.Vector3(x,y,0).applyQuaternion(at.quaternion).add(at.position)};
+ const eye=route.startsWith('Green')?2.39:2.69;
+ scene.background=new T.Color('#141719');scene.fog=new T.Fog('#141719',26,190);
+ scene.environment=env;scene.environmentIntensity=.088;
+ const hemi=new T.HemisphereLight('#bbb8b0','#5c5f61',.245);
+ const head=new T.SpotLight('#ffe2c2',893,126,.46,.61,1.29);
+ head.position.copy(p(d+.9,0,1.65));head.target.position.copy(p(d+45,0,.36));
+ scene.add(hemi,head,head.target);
+ const railSet=new RailScene(scene,path,f,quality);
+ railSet.update(d,.78,wet,2,true);
+ camera.fov=53;camera.updateProjectionMatrix();
+ camera.position.copy(p(d,offset,eye));camera.lookAt(p(d+28,.15,eye-.39));
+ renderer.render(scene,camera);
+ const summary={route,stops:stops.map(s=>s.name),d:+d.toFixed(1),view:'tunnel driver',segments:[...railSet.active].filter(c=>c.kind==='tunnel').map(c=>c.entity.group.userData.tunnel),render:{...renderer.info.render}};
+ document.getElementById('caption').hidden=true;
+ clean=()=>{document.getElementById('caption').hidden=false;railSet.dispose();};
+ return summary;
+};
+
 window.validateStationCoverage=(start=0, count=5,seenBefore=[])=>{
  const seen=new Set(seenBefore), recap={tested:0,failures:[],classes:{},largest:{name:'',drawables:0}};
  for(const path of network.paths.slice(start,start+count)){
@@ -150,7 +187,16 @@ window.validateStationCoverage=(start=0, count=5,seenBefore=[])=>{
    if(drawables>recap.largest.drawables)recap.largest={name:stop.name,drawables};
    if(!Object.values(bounds.min).every(Number.isFinite)||!Object.values(bounds.max).every(Number.isFinite)||drawables<4||half<=hl)
      recap.failures.push(key);
-   const f=frame(stop.d);
+   const nav=platformNavigation({route:path.route,stop,type,frame});
+   for(const side of nav.sides){
+     const deck=nav.sample(stop.d,side);
+     const walk=nav.clamp(stop.d,deck.edge+side*Math.min(.95,deck.width*.40),{side,radius:.22});
+     if(!walk){recap.failures.push({key,error:'No valid station walk point',side});continue;}
+     const f=frame(walk.d),origin=new T.Vector3(walk.x,walk.y+.12,0).applyQuaternion(f.quaternion).add(f.position);
+     const down=new T.Vector3(0,-1,0).applyQuaternion(f.quaternion);
+     const standing=new T.Raycaster(origin,down,.001,.203).intersectObject(s.group,true).at(0);
+     if(!standing||Math.abs(standing.distance-.12)>.037)recap.failures.push({key,error:'Navigation floor differs from geometry',side,hit:standing?.distance});
+   }
    for(const at of [-4.,0,4.])for(const h of [.64,1.58,3.05]){
     const F=frame(stop.d+at),q=F.quaternion;
     const start=new T.Vector3(0,h,0).applyQuaternion(q).add(F.position);

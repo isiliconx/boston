@@ -1,12 +1,13 @@
 import * as T from 'three';
+import {BRIDGE_DECK_Y,BRIDGE_MEDIAN_EDGE,BRIDGE_LANE_CENTRES,BRIDGE_BIKE_EDGE,inboundLaneSplit} from './bridge-profile.js';
 
 // MassDOT's completed rehab: one Cambridge-bound and two Boston-bound
 // vehicle lanes. Deck local x bounds are authored in railworks.js.
-const deckY=-.443, red='Red', deg=Math.PI/180;
+const deckY=BRIDGE_DECK_Y, red='Red', deg=Math.PI/180;
 const UP=new T.Vector3(0,1,0), Y180=new T.Quaternion().setFromAxisAngle(UP,Math.PI);
 const tireQ=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),Math.PI*.5);
-const bikeBoundary=11.48;
-const wallStart=4.21;
+const bikeBoundary=BRIDGE_BIKE_EDGE;
+const wallStart=BRIDGE_MEDIAN_EDGE;
 const mod=(x,n)=>(x%n+n)%n;
 const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
 const mix=T.MathUtils.lerp;
@@ -44,7 +45,7 @@ export function bridgeTrafficPlan(path, quality='high'){
   const rng=alea(1040317);
   const plans=[];
   for(const [n,dir,x,speed,spacing] of [
-    [0,boston,6.045,9.58,52],[1,boston,9.68,8.96,65],[2,-boston,6.045,9.81,55]
+    [0,boston,BRIDGE_LANE_CENTRES[0],9.58,52],[1,boston,BRIDGE_LANE_CENTRES[1],8.96,65],[2,-boston,BRIDGE_LANE_CENTRES[2],9.81,55]
   ]){
     const count=Math.max(6,Math.trunc(span/(spacing*(quality==='low'?1.42:quality==='high'?1:1.07))));
     const pitch=span/count;
@@ -60,6 +61,15 @@ export function bridgeTrafficPlan(path, quality='high'){
       });
     }
   }
+  // Feed both Boston-bound lanes from the SAME ordered stream. The
+  // individual scenic cars fan out at the taper; they do not spawn there.
+  const inbound=plans.filter(car=>car.lane<2).sort((a,b)=>a.origin-b.origin);
+  const pitch=span/inbound.length;
+  for(let i=0;i<inbound.length;i++){
+    const car=inbound[i];
+    car.origin=28+i*pitch+(car.trim-.5)*pitch*.12;
+    car.speed=9.42;
+  }
   return {start,end,length,pad,span,plans,boston,bikeBoundary,wallStart};
 }
 export function bridgeTrafficSample(plan,car,frame,time,wet=0){
@@ -69,7 +79,9 @@ export function bridgeTrafficSample(plan,car,frame,time,wet=0){
   const half=car.model.length*.5+.2;
   const live=travel>=half&&travel<=plan.length-half;
   const origin=frame(d);
-  const laneOffset=car.x+Math.sin(car.jitter+.42*time)*.087;
+  const centerEast=origin.position.x-Math.cos(origin.yaw)*origin.spacing*.5;
+  const extra=car.lane===1?inboundLaneSplit(centerEast):1;
+  const laneOffset=mix(BRIDGE_LANE_CENTRES[0],car.x,extra)+Math.sin(car.jitter+.42*time)*.087;
   const offset=-origin.spacing*.5+car.dir*laneOffset;
   const position=new T.Vector3(offset,deckY,0).applyQuaternion(origin.quaternion).add(origin.position);
   const orientation=origin.quaternion.clone();
@@ -347,6 +359,15 @@ function modernCar(p) {
   const licenseH=tailY-.116;
   face(dark,1,[[-.28,licenseH-.087],[.28,licenseH-.087],[.27,licenseH+.064],[-.27,licenseH+.064]],.009,.95);
   face(white,1,[[-.158,licenseH-.048],[.158,licenseH-.048],[.158,licenseH+.035],[-.158,licenseH+.035]],.013,.69);
+  // Plate recess, fine Massachusetts-style neutral character blocks, and low tail lenses.
+  for(let j=0;j<6;j++){
+    const z=-.12+j*.047, k=.007*((j*7+3)%4);
+    face(dark,1,[[z,licenseH-.017],[z+.019,licenseH-.017],[z+.017,licenseH+.018+k],[z,licenseH+.018+k]],.014,.93);
+  }
+  const lowerTail=section(hh).knee+.118;
+  for(const s of [-1,1]){
+    face(redlight,1,[[s*.58,lowerTail],[s*.755,lowerTail],[s*.741,lowerTail+.026],[s*.587,lowerTail+.026]],.015,.43);
+  }
   const tagH=grilleBottom+.043;
   face(white,-1,[[-.152,tagH-.041],[.152,tagH-.041],[.152,tagH+.035],[-.152,tagH+.035]],.023,.69);
   const belly=section(hh).knee+.088;
@@ -386,10 +407,15 @@ function mask(kind){
       const left=Math.exp(-(((x-.31)/spread)**2)*6),right=Math.exp(-(((x+.31)/spread)**2)*6);
       a=(left+right)*.44*Math.exp(-(y+.81)*1.1)*smooth(-1,-.71,y)*(1-smooth(.67,1,y));
       data[index]=221;data[index+1]=208;data[index+2]=172;
+    }else if(kind==='tail'){
+      const signal=Math.exp(-((x-.35)**2)*14)+Math.exp(-((x+.35)**2)*14);
+      a=signal*.29*Math.exp(-(y+.68)*1.9)*smooth(-1,-.645,y)*(1-smooth(.55,1,y));
+      data[index]=231;data[index+1]=48;data[index+2]=23;
     }else{
-      const core=Math.exp(-((x*1.63)**4+(y*1.24)**6));
-      const track=(Math.exp(-((Math.abs(x)-.588)**2)*122)*Math.exp(-((Math.abs(y)-.52)**2)*108));
-      a=(.75*core+.19*track)*smooth(0,.21,1-Math.abs(x))*smooth(0,.18,1-Math.abs(y));
+      const core=Math.exp(-((x*1.29)**6+(y*1.18)**8));
+      const track=Math.exp(-((Math.abs(x)-.625)**2)*65)*Math.exp(-((Math.abs(y)-.47)**2)*74);
+      const diff=Math.exp(-((x*1.31)**2+(y*1.24)**4));
+      a=(.79*core+.49*track+.23*diff)*smooth(0,.28,1-Math.abs(x))*smooth(0,.24,1-Math.abs(y));
       data[index]=3;data[index+1]=5;data[index+2]=6;
     }
     data[index+3]=Math.round(clamp(a,0,1)*255);
@@ -398,6 +424,62 @@ function mask(kind){
   tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearFilter;tex.needsUpdate=true;
   return tex;
 }
+// Compound proxy (one instanced draw per distant model). Only the
+// paint channels take instance color; glass and lamps retain their own colors.
+function distanceCar(profile){
+  const base=loft(profile), bs=base.body, ws=base.glass;
+  const xyz=[],idx=[],tone=[],paint=[],light=[];
+  function add(g,RGB,f=0,s=0,temporary=false){
+    const n=xyz.length/3;
+    xyz.push(...g.attributes.position.array);
+    for(const i of g.index.array)idx.push(n+i);
+    for(let j=0;j<g.attributes.position.count;j++){tone.push(...RGB);paint.push(f);light.push(s);}
+    if(temporary)g.dispose();
+  }
+  add(bs,[.94,.95,.95],1);add(ws,[.077,.093,.106]);
+  const g=new T.BoxGeometry(), H=profile.hood-.172, W=profile.width,L=profile.length;
+  for(const p of [-1,1]){
+    add(g.clone().scale(W*.203,.087,.047).translate(p*W*.337,H,-L*.49),[.72,.75,.77],0,1,true);
+    add(g.clone().scale(W*.188,.072,.055).translate(p*W*.35,H,L*.49),[.32,.028,.023],0,.72,true);
+  }
+  add(g.clone().scale(W*.48,.122,.06).translate(0,H-.118,-L*.49),[.06,.053,.049],0,0,true);
+  add(g.clone().scale(.28,.103,.038).translate(0,H-.115,L*.49),[.54,.50,.465],0,.12,true);
+  bs.dispose();ws.dispose();g.dispose();
+  const out=new T.BufferGeometry();
+  out.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+  out.setAttribute('color',new T.Float32BufferAttribute(tone,3));
+  out.setAttribute('carPaint',new T.Float32BufferAttribute(paint,1));
+  out.setAttribute('carLit',new T.Float32BufferAttribute(light,1));
+  out.setIndex(idx);out.computeVertexNormals();return out;
+}
+const roundedTyre=()=>new T.LatheGeometry([
+  [.30,-.51],[.38,-.50],[.432,-.455],[.473,-.351],[.493,-.244],
+  [.50,-.158],[.501,0],[.50,.166],[.493,.242],[.473,.351],
+  [.435,.457],[.382,.50],[.30,.51]
+].map(([r,y])=>new T.Vector2(r,y)),20);
+function detailSurface(mat,kind){
+  mat.customProgramCacheKey=()=> 'longfellow-car-surface-'+kind;
+  mat.onBeforeCompile=s=>{
+    s.vertexShader='varying vec3 carPos;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n carPos=position;');
+    s.fragmentShader='varying vec3 carPos;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      ${kind==='pane'?`
+       // Tint gradients and dim rear parcel-shelf/headrest silhouettes.
+       float low=smoothstep(.83,1.43,carPos.y);
+       float rear=smoothstep(.43,1.3,carPos.z);
+       float headrest=1.-smoothstep(.046,.135,abs(abs(carPos.x)-.396));
+       float shade=1.-.40*rear*headrest*(1.-smoothstep(1.07,1.37,carPos.y));
+       float f=fract((carPos.y+.09*abs(carPos.x))*37.0);
+       float defrost=(1.-smoothstep(.018,.091+fwidth(f),abs(f-.5)))*rear*.076;
+       diffuseColor.rgb*=(.79+.26*low)*shade;
+       diffuseColor.rgb+=vec3(.105,.069,.048)*defrost;
+      `:`
+       float belt=smoothstep(.38,.89,carPos.y);
+       diffuseColor.rgb*=.87+.13*belt;
+       diffuseColor.rgb*=1.+.07*exp(-pow(abs(carPos.y-.77)*13.5,2.))*smoothstep(.51,.89,abs(carPos.x));
+      `}
+    `);
+  };
+}
 export function createBridgeTraffic({scene,path,frame,quality='high'}){
   const plan=bridgeTrafficPlan(path,quality);
   if(!plan)return {update(){},dispose(){}};
@@ -405,24 +487,40 @@ export function createBridgeTraffic({scene,path,frame,quality='high'}){
   const base=frame((plan.start+plan.end)*.5).position.clone();
   group.name='Longfellow Bridge road traffic';group.position.copy(base);
   const paint=new T.MeshPhysicalMaterial({roughness:near?.28:.34,metalness:near?.39:.27,clearcoat:.91,clearcoatRoughness:.14,side:T.DoubleSide,vertexColors:near});
-  const pane=new T.MeshPhysicalMaterial({color:near?'#465358':'#355054',roughness:near?.115:.181,metalness:near?.42:.27,clearcoat:1,clearcoatRoughness:.067,side:T.DoubleSide,vertexColors:near});
+  const pane=new T.MeshPhysicalMaterial({color:near?'#5e6465':'#465258',roughness:near?.14:.18,metalness:near?.50:.27,clearcoat:1,clearcoatRoughness:.092,side:T.DoubleSide,vertexColors:near});
+  if(near){detailSurface(paint,'paint');detailSurface(pane,'pane')}
+  const beamLevel={value:0};
+  const distant=near?new T.MeshStandardMaterial({vertexColors:true,roughness:.39,metalness:.20,side:T.DoubleSide}):null;
+  if(distant){
+    distant.customProgramCacheKey=()=> 'longfellow car painted proxy';
+    distant.onBeforeCompile=s=>{
+      s.uniforms.beamLevel=beamLevel;
+      s.vertexShader='attribute float carPaint, carLit; varying vec3 carProxy; varying float vehicleLight;\n'+s.vertexShader.replace('#include <color_vertex>',`#include <color_vertex>
+        carProxy=mix(vec3(1.),instanceColor,carPaint) * color;
+        vehicleLight=carLit;
+      `);
+      s.fragmentShader='uniform float beamLevel; varying vec3 carProxy; varying float vehicleLight;\n'+s.fragmentShader.replace('#include <color_fragment>','diffuseColor.rgb *= carProxy;').replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=carProxy * vehicleLight * beamLevel;');
+    };
+  }
   const walnut=new T.MeshStandardMaterial({color:'#14191b',roughness:near?.43:.67,metalness:.14,side:T.DoubleSide,vertexColors:near});
   const steel=new T.MeshStandardMaterial({color:'#aaaead',roughness:.31,metalness:.73,side:T.DoubleSide,vertexColors:near});
-  const rubber=new T.MeshStandardMaterial({color:'#1d2021',roughness:.96,metalness:0});
-  const rim=new T.MeshStandardMaterial({color:'#bfc3c4',roughness:.26,metalness:.68,side:T.DoubleSide,vertexColors:near});
+  const rubber=new T.MeshStandardMaterial({color:'#303333',roughness:.91,metalness:0});
+  const rim=new T.MeshStandardMaterial({color:'#b6b2a9',roughness:.37,metalness:.49,side:T.DoubleSide,vertexColors:near});
+  const cheapRim=new T.MeshStandardMaterial({color:'#7b7b77',roughness:.54,metalness:.37});
   const glassSilver=new T.MeshPhysicalMaterial({color:'#68777a',roughness:.19,metalness:.78,clearcoat:.83,side:T.DoubleSide,vertexColors:true});
   const white=new T.MeshBasicMaterial({color:'#f0ede2',toneMapped:false,side:T.DoubleSide});
   const head=new T.MeshBasicMaterial({color:'#d8dfe3',toneMapped:false,vertexColors:near,side:T.DoubleSide});
   const tail=new T.MeshBasicMaterial({color:'#802929',toneMapped:false,vertexColors:near,side:T.DoubleSide});
   const rearAmber=new T.MeshBasicMaterial({color:'#bc7a38',toneMapped:false});
-  const shadowTx=mask('shadow'), beamTx=near?mask('beam'):null;
-  const shadowMat=new T.MeshBasicMaterial({map:shadowTx,opacity:.87,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
+  const shadowTx=mask('shadow'), beamTx=near?mask('beam'):null, tailTx=near?mask('tail'):null;
+  const shadowMat=new T.MeshBasicMaterial({map:shadowTx,opacity:.96,transparent:true,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2});
   const beamMat=near?new T.MeshBasicMaterial({map:beamTx,opacity:0,transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false}):null;
-  const box=new T.BoxGeometry(), cylinder=new T.CylinderGeometry(.5,.5,1,12), plane=new T.PlaneGeometry();
-  const floorQ=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2);
+  const tailMat=near?new T.MeshBasicMaterial({map:tailTx,opacity:0,transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false}):null;
+  const box=new T.BoxGeometry(), cylinder=new T.CylinderGeometry(.5,.5,1,12), tyre=near?roundedTyre():cylinder, plane=new T.PlaneGeometry();
+const floorQ=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2),tailFloorQ=floorQ.clone().premultiply(Y180);
   const tireAxis=new T.Vector3(0,1,0), spin=new T.Quaternion();
   const active=[], meshes=[];
-  const geomSet=new Set([box,cylinder,plane]), materials=[paint,pane,walnut,steel,rubber,rim,white,head,tail,rearAmber,glassSilver,shadowMat,beamMat].filter(Boolean);
+  const geomSet=new Set([box,cylinder,tyre,plane]), materials=[paint,pane,walnut,steel,rubber,rim,cheapRim,white,head,tail,rearAmber,glassSilver,shadowMat,beamMat,tailMat,distant].filter(Boolean);
   const off=new T.Matrix4().makeScale(0,0,0);
   const local=new T.Matrix4(), root=new T.Matrix4(), matrix=new T.Matrix4();
   const unit=new T.Vector3(1,1,1), zero=new T.Vector3(), size=new T.Vector3(), reusable=new T.Color();
@@ -445,7 +543,10 @@ export function createBridgeTraffic({scene,path,frame,quality='high'}){
   }
   const shadow=batch(plane,shadowMat,N,{priority:2,name:'road contact shadows'});
   const beams=near?batch(plane,beamMat,N,{priority:3,name:'near-field headlamp pools'}):null;
-  const tires=batch(cylinder,rubber,N*4,{name:'rolling tires'});
+  const tailCast=near?batch(plane,tailMat,N,{priority:3,name:'wet tail lamp reflections'}):null;
+  const tires=batch(tyre,rubber,N*4,{name:'rolling tires'});
+  const distantTyres=near?batch(cylinder,rubber,N*4,{name:'distance tire silhouettes'}):null;
+  const distantHubs=near?batch(cylinder,cheapRim,N*4,{name:'distance wheel faces'}):null;
   const alloy=near?wheelAlloy():cylinder;geomSet.add(alloy);
   const rotor=near?new T.CircleGeometry(.5,12).rotateX(-Math.PI/2):null;
   if(rotor)geomSet.add(rotor);
@@ -471,7 +572,11 @@ export function createBridgeTraffic({scene,path,frame,quality='high'}){
       };
       rootPart('dark',walnut);rootPart('metal',steel);rootPart('white',head);rootPart('redlight',tail);
       rootPart('reflect',glassSilver);rootPart('mirrors',paint,true);
-      packs.set(id,{windows,carBody,all,seen:0});
+      const proxy=distanceCar(profile);geomSet.add(proxy);
+      const far=batch(proxy,distant,cars.length,{name:id+' distant proxy'});
+      // Initialize the instanced color attribute before the shader is compiled.
+      for(let i=0;i<cars.length;i++)far.setColorAt(i,reusable.setHex(cars[i].paint));
+      packs.set(id,{windows,carBody,all,far,seen:0,nearCount:0,farCount:0});
       continue;
     }
     const lampY=profile.hood-.172;
@@ -493,60 +598,97 @@ export function createBridgeTraffic({scene,path,frame,quality='high'}){
     active.push({car,index,pack,i});
   }
   scene.add(group);
-  let disposed=false,cachedTime=NaN,count=0;
+  let disposed=false,cachedTime=NaN,cachedD=Infinity,count=0;
   const pose=(inst,i,root,x,y,z,w,h,l,q)=>{
     local.compose(zero.set(x,y,z),q,size.set(w,h,l));matrix.multiplyMatrices(root,local);
     inst.setMatrixAt(i,matrix);
   };
   root.identity();
   const identity=new T.Quaternion();
-  function update({d=(plan.start+plan.end)*.5,night=0,wet=0,time=0}={}){
+  function update({d=(plan.start+plan.end)*.5,night=0,wet=0,time=0,occluded=false}={}){
     if(disposed)return;
     const was=group.visible;
-    group.visible=d>plan.start-1250&&d<plan.end+1380;
+    group.visible=!occluded&&d>plan.start-1250&&d<plan.end+1380;
     if(!group.visible)return;
     const n=clamp(night,0,1),w=clamp(wet,0,1);
     paint.roughness=mix(near?.29:.34,near?.225:.245,w);paint.clearcoatRoughness=mix(near?.145:.18,.10,w);
     pane.roughness=mix(near?.118:.181,near?.086:.13,w);
     head.color.setRGB(.63+.37*n,.68+.31*n,.74+.26*n);
     tail.color.setRGB(.51+.46*n,.035+.048*n,.025+.047*n);
-    if(beams){beams.visible=n>.12;beamMat.opacity=smooth(.09,.85,n)*mix(.18,.48,w);}
-    if(cachedTime===time&&was)return;
-    cachedTime=time;count=0;
+    beamLevel.value=.11+n*.66;
+    if(beams){beams.visible=n>.095;beamMat.opacity=smooth(.07,.85,n)*mix(.24,.68,w);}
+    if(tailCast){tailCast.visible=n>.14&&w>.025;tailMat.opacity=smooth(.13,.89,n)*w*.63;}
+    if(cachedTime===time&&Math.abs(cachedD-d)<2&&was)return;
+    cachedTime=time;cachedD=d;count=0;
+    let nearWheels=0,farWheels=0;
+    for(const pack of packs.values()){pack.nearCount=0;pack.farCount=0;}
     for(const {car,index,pack,i} of active){
       const st=bridgeTrafficSample(plan,car,frame,time,w),p=car.model;
       if(st.live)root.compose(st.position.sub(base),st.orientation,unit);
       else root.copy(off);
-      pack.carBody.setMatrixAt(index,root);pack.windows.setMatrixAt(index,root);
-      for(const {inst,matrices} of pack.all)for(let k=0;k<matrices.length;k++){
-        matrix.multiplyMatrices(root,matrices[k]);
-        inst.setMatrixAt(index*matrices.length+k,matrix);
+      const highDetail=near&&Math.abs(st.d-d)<123;
+      if(near){
+        if(st.live&&highDetail){
+          const modelIndex=pack.nearCount++,tone=reusable.setHex(car.paint);
+          pack.carBody.setMatrixAt(modelIndex,root);pack.carBody.setColorAt(modelIndex,tone);
+          pack.windows.setMatrixAt(modelIndex,root);
+          for(const {inst,matrices,colored} of pack.all)for(let k=0;k<matrices.length;k++){
+            matrix.multiplyMatrices(root,matrices[k]);
+            inst.setMatrixAt(modelIndex*matrices.length+k,matrix);
+            if(colored)inst.setColorAt(modelIndex*matrices.length+k,tone);
+          }
+        }else if(st.live){
+          const modelIndex=pack.farCount++;pack.far.setMatrixAt(modelIndex,root);
+          pack.far.setColorAt(modelIndex,reusable.setHex(car.paint));
+        }
+      }else{
+        pack.carBody.setMatrixAt(index,root);pack.windows.setMatrixAt(index,root);
+        for(const {inst,matrices} of pack.all)for(let k=0;k<matrices.length;k++){
+          matrix.multiplyMatrices(root,matrices[k]);
+          inst.setMatrixAt(index*matrices.length+k,matrix);
+        }
       }
       if(taxiTop){
-        if(car.taxi)pose(taxiTop,i,root,0,p.height+.074,-.20,.362,.142,.177,identity);
+        if(car.taxi&&highDetail)pose(taxiTop,i,root,0,p.height+.074,-.20,.362,.142,.177,identity);
         else taxiTop.setMatrixAt(i,off);
       }
-      pose(shadow,i,root,0,.008,0,p.width*1.16,p.length*1.17,1,floorQ);
-      if(beams)pose(beams,i,root,0,.018,-p.length*.5-3.33,p.width*1.60,6.22,1,floorQ);
+      pose(shadow,i,root,0,.014,0,p.width*1.37,p.length*1.21,1,floorQ);
+      if(beams){
+        pose(beams,i,highDetail?root:off,0,.019,-p.length*.5-3.71,p.width*1.76,6.93,1,floorQ);
+        pose(tailCast,i,highDetail?root:off,0,.019,p.length*.5+1.33,p.width*1.25,3.11,1,tailFloorQ);
+      }
       const wheelWidth=p.id==='van'?.219:.194;
-      spin.setFromAxisAngle(tireAxis,st.axle).premultiply(tireQ);
-      let k=0;
-      for(const j of [-1,1])for(const s of [-1,1]){
-        const x=s*(p.width*.5-wheelWidth*.383), y=p.wheel, z=j*(p.length*.286)+(j>0?.118:-.036);
-        pose(tires,i*4+k,root,x,y,z,p.wheel*2,wheelWidth,p.wheel*2,spin);
-        if(near){
-          // Cylinder axis turns negative X; flip one side so the spokes are outward.
-          if(s<0)spin.setFromAxisAngle(tireAxis,st.axle).premultiply(tireQ);
-          else spin.setFromAxisAngle(tireAxis,-st.axle).premultiply(tireQ).premultiply(Y180);
-          pose(alloyBack,i*4+k,root,x+s*(wheelWidth*.302),y,z,p.hub*2,.022,p.hub*2,spin);
-          pose(hubs,i*4+k,root,x+s*(wheelWidth*.508),y,z,p.hub*2,.025,p.hub*2,spin);
-        }else pose(hubs,i*4+k,root,x+s*(wheelWidth*.48),y,z,p.hub*2,.024,p.hub*2,spin);
-        k++;
+      if(!near||st.live)for(const j of [-1,1])for(const s of [-1,1]){
+        const x=s*(p.width*.5-wheelWidth*.383), y=p.wheel-.008, z=j*(p.length*.286)+(j>0?.118:-.036);
+        spin.setFromAxisAngle(tireAxis,st.axle).premultiply(tireQ);
+        if(highDetail){
+          const k=nearWheels++;
+          pose(tires,k,root,x,y,z,p.wheel*2,wheelWidth,p.wheel*2,spin);
+          // Cylinder axis turns negative X; flip each hub so its machined face is outward.
+          if(s>0)spin.setFromAxisAngle(tireAxis,-st.axle).premultiply(tireQ).premultiply(Y180);
+          pose(alloyBack,k,root,x+s*(wheelWidth*.495),y,z,p.hub*2,.021,p.hub*2,spin);
+          pose(hubs,k,root,x+s*(wheelWidth*.519),y,z,p.hub*2,.045,p.hub*2,spin);
+        }else{
+          const k=farWheels++;
+          pose(distantTyres||tires,k,root,x,y,z,p.wheel*2,wheelWidth,p.wheel*2,spin);
+          pose(distantHubs||hubs,k,root,x+s*(wheelWidth*.51),y,z,p.hub*2,.024,p.hub*2,spin);
+        }
       }
       if(st.live)count++;
     }
-    group.userData.visibleCars=count;
-    for(const instance of meshes)instance.instanceMatrix.needsUpdate=true;
+    group.userData.visibleCars=count;group.userData.nearCars=nearWheels/4;
+    if(near){
+      for(const pack of packs.values()){
+        pack.carBody.count=pack.windows.count=pack.nearCount;pack.far.count=pack.farCount;
+        for(const {inst,matrices} of pack.all)inst.count=pack.nearCount*matrices.length;
+      }
+      tires.count=hubs.count=alloyBack.count=nearWheels;
+      distantTyres.count=distantHubs.count=farWheels;
+    }
+    for(const instance of meshes){
+      instance.instanceMatrix.needsUpdate=true;
+      if(instance.instanceColor)instance.instanceColor.needsUpdate=true;
+    }
   }
   function dispose(){
     if(disposed)return;
@@ -555,9 +697,13 @@ export function createBridgeTraffic({scene,path,frame,quality='high'}){
     meshes.forEach(mesh=>mesh.dispose());
     materials.forEach(m=>m.dispose());
     for(const g of geomSet)g.dispose();
-    shadowTx.dispose();beamTx?.dispose();
+    shadowTx.dispose();beamTx?.dispose();tailTx?.dispose();
     group.clear();
   }
   update();
   return {update,dispose};
+}
+
+export function localRoadShapes(){
+ return [models[0],models[1],models[3]].map(profile=>({profile,...loft(profile)}));
 }

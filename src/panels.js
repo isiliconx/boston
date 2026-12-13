@@ -1,19 +1,11 @@
 import {$,icon,esc,badge,time4,hourOf,localClock,weatherIcon,weatherNames,panel,linkBtn,miniLink,options,previews} from './common.js';
 import {lineOf,routeName,formatDistance} from './service.js';
+import {visualCredits,voiceCredits} from './assets-credit.js';
 import foley from '../assets/audio/foley.json';
 
 const attribution=ATTRIBUTION;
-export const tours=[
- {id:'Red-3-0',d:8440,view:'exterior',speed:14.8,cam:{orbitYaw:-.68,orbitPitch:.12,orbitRadius:17},name:'Across the Charles',desc:'Longfellow Bridge · Charles/MGH',hour:15.3,weather:'clear'},
- {id:'Green-C-832-0',d:577,view:'passenger',speed:6.2,cam:{pan:.72,tilt:.02},name:'The Boylston curve',desc:'Green Line C · Turn up the sound',hour:14,weather:'clear',fleet:'type7'},
- {id:'Blue-6-0',at:'Aquarium',view:'exterior',name:'Under the harbor',desc:'Blue Line · Aquarium to State',hour:11.75,weather:'clear'},
- {id:'Orange-3-0',at:'North Station',view:'cab',name:'North Station at rush hour',desc:'Orange Line · Downtown subway',hour:17.25,weather:'rain'},
- {id:'Green-E-C1-0',at:'Brigham Circle',view:'cab',name:'On Huntington Avenue',desc:'Green Line E · Street running',hour:14.4,weather:'clouds',fleet:'type8'},
- {id:'Mattapan-_-0',at:'Milton',view:'exterior',name:'A ride on the PCC',desc:'Neponset Valley · Heritage trolley',hour:14.2,weather:'clear'},
- {id:'Green-B-812-0',at:'Boston University Central',view:'exterior',name:'Commonwealth Avenue',desc:'Green Line B · Evening light',hour:15.78,weather:'clear',fleet:'type9'},
- {id:'Green-D-855-0',at:'Brookline Hills',view:'passenger',name:'Out toward Riverside',desc:'Green Line D · Snow on the branch',hour:12.2,weather:'snow'},
- {id:'Red-1-0',at:'Kendall/MIT',view:'exterior',name:'The older Red Line',desc:'01800 series · To Ashmont',hour:18.3,weather:'rain',fleet:'red18'}
-];
+import {tours} from './tours.js';
+export {tours};
 export const driverOptions={
  Red:{red:'CRRC 1900',red18:'Bombardier 01800',red17:'UTDC 01700',red16:'Pullman 01600',red15:'Pullman 01500'},
  Orange:{orange:'CRRC 1400'},Blue:{blue:'Siemens 0700'},Green:{type7:'Type 7 + 8',type8:'Type 8 + 7',type9:'Type 9 pair'},Mattapan:{pcc:'Pullman PCC'}
@@ -59,9 +51,13 @@ export function helpPanel(intro=false){
  panel('help',intro?'Headway · Boston':'How to play',
  '<p>Choose a moving marker to board a train, or select a station and destination to start there. Search includes all lines, trains and 124 station locations.</p>'+
  '<div class="row">'+link('Scenic rides','explore')+link('Sources','credits')+'</div>'+
- '<h3>In the cab</h3><p>Close doors before departure. Add power one notch at a time. Start braking before the next-stop distance reaches the estimated brake distance. Stop at the platform marker and open the doors. The number beside your speed is a modeled advisory, not a real signal indication.</p>'+
+ '<h3>On foot</h3><p>In Passenger, select <b>Walk</b> or press G. Drag to look around. Walk with the thumbstick, WASD or arrow keys. Hold Shift for a brisk walk. Select Sit or press Y next to a vacant seat. Press Y again to stand. G returns to the passenger camera. The doors between cars stay locked.</p>'+
+ '<p>At a stop, use <b>Step off</b> or E to walk to a door and onto the platform. You can also walk straight through an open doorway. Trains leave without you. Walk up to the next stopped train and use <b>Board</b> or E. R faces the track. At Assembly and Malden Center, I walks you across the island to the other track. For other changes use the map.</p>'+
+ '<p>In Live, trains keep moving while you wait. Boarding requires a fresh stop report. The MBTA does not transmit individual door positions, so the game estimates the open window. In a simulated ride, <b>Skip to approach</b> shortens the wait.</p>'+
+ '<h3>In the cab</h3><p>Select <b>Controls</b> or press Z to inspect the desk. Tap a switch, press a pedal on the Mattapan trolley, or drag the controller on other trains. Tap the display to change pages.</p>'+
+ '<p>Close doors before departure. Add power one notch at a time. Start braking before the next-stop distance reaches the estimated brake distance. Stop at the platform marker and open the doors. The number beside your speed is a modeled advisory, not a real signal indication.</p>'+
  '<table class="controls"><tbody>'+[
-  ['W / S','Add power / apply brake'],['X','Coast'],['Space','Emergency brake'],['D','Open or close doors'],['A','Ride automatically / drive'],['C or 1–4','Switch cameras'],['V','Switch window seats'],['Q / E','Move along the aisle or the exterior'],['P / M','Pause / mute'],['H / F','Hide controls / fullscreen'],['Esc','Close a panel or return to map']
+  ['Z','Inspect desk / look up'],['W / S','Add power / brake while driving'],['X','Coast'],['Space','Emergency brake / reset when stopped'],['D','Open or close doors'],['[ / ]','Left / right doors'],['B','Horn or bell'],['N','Announce stop'],['L / K','Headlamps / cab light'],['J','Wipers: auto, on, off'],['T','Traction / neutral'],['A','Auto / drive when not walking'],['C or 1–4','Switch cameras'],['V','Switch window seats'],['G / E','Walk or ride / step off or board'],['Y','Sit nearby / stand'],['I / R','Cross an island / face the track'],['P / M','Pause / mute'],['H / F','Hide controls / fullscreen'],['O / Enter','Viewfinder / save image'],['Esc','Close a panel or return to map']
  ].map(([key,act])=>'<tr><td><kbd>'+key+'</kbd></td><td>'+act+'</td></tr>').join('')+'</tbody></table>'+
  '<h3>Looking around</h3><p>Drag to turn, pinch or scroll to zoom. Double-click to reset the camera. Choose Trackside for a passing view, or Exterior to orbit. In tunnels the camera stays close to the track.</p>'+
  '<h3>Live and simulated service</h3><p>The crosshair follows the selected train on the map. Drag to stop following. The ride camera follows a smoothed version of the latest position. Taking control, pausing or changing playback speed detaches your copy from live traffic. To rejoin, select the train again on the map.</p>'+
@@ -80,7 +76,8 @@ export function creditPanel(network){
  '<div class="fine"><details open><summary>Geography &amp; sky</summary><ul>'+
  attribution.gis.map(([n,url])=>'<li>'+miniLink(n,url)+'</li>').join('')+
  '<li>Rapid transit grade classification: MassGIS / CTPS</li><li>'+miniLink('National Weather Service · Logan observations','https://api.weather.gov/stations/KBOS/observations/latest')+' · '+miniLink('NOAA solar position equations','https://www.gml.noaa.gov/grad/solcalc/solareqns.PDF')+'</li><li>'+miniLink('Cloud Layers','https://polyhaven.com/a/cloud_layers')+' · Greg Zaal · CC0, Poly Haven</li><li>'+miniLink('Asphalt 04','https://polyhaven.com/a/asphalt_04')+' · Jenelle van Heerden, Sergej Majboroda</li><li>'+miniLink('Concrete Wall 008','https://polyhaven.com/a/concrete_wall_008')+' · Dario Barresi, Charlotte Baglioni</li><li>'+miniLink('Gravel Floor 03','https://polyhaven.com/a/gravel_floor_03')+' · Charlotte Baglioni. All three material scans: '+miniLink('CC0, Poly Haven','https://polyhaven.com/license')+'.</li></ul></details>'+
- '<details open><summary>Sound recordings</summary><p>Field recordings were trimmed, filtered, faded, layered and looped. Adaptations of the PCC recording retain its CC BY-SA 4.0 license. Other recordings retain their respective licenses. PA voices are generated offline, not official recordings. Traction, braking and some door sounds are synthesized.</p><ul>'+links+'</ul></details>'+
+ visualCredits()+voiceCredits()+
+ '<details open><summary>Sound recordings</summary><p>Field recordings were trimmed, filtered, faded, layered and looped. Adaptations of every recording marked CC BY-SA 4.0 retain that license. All other recordings retain the licenses shown. PA voices are generated offline, not official recordings. Traction, braking and some door sounds are synthesized.</p><ul>'+links+'</ul></details>'+
  Object.entries(attribution.licenses).map(([key,text])=>'<details><summary>'+esc(key)+'</summary><pre>'+esc(text)+'</pre></details>').join('')+'</div>');
 }
 export function alertPanel(traffic){
@@ -90,9 +87,9 @@ export function alertPanel(traffic){
  panel('alerts','MBTA service notices','<p>'+state+' Notices refer to real service, not the weekday simulation. '+miniLink('All official alerts','https://www.mbta.com/alerts')+'.</p><div class="introBand">Free runs keep the full network available, including stops with temporary service changes.</div>'+data.map(row).join(''));
 }
 export function explorePanel(paths){
- panel('explore','Scenic rides','<p>Start a simulated ride at a chosen spot. These scenes set their own lighting, weather and camera.</p>'+tours.map((tour,i)=>{
+ panel('explore','Scenic rides','<p>Pick a starting point. Each trip sets its own time, weather and camera. These trips use simulated service, not live trains.</p>'+tours.map((tour,i)=>{
   const p=paths.get(tour.id),line=lineOf(p.route);
-  return '<button class="listRow demoRow" data-do="tour" data-id="'+i+'"><img alt="" src="'+previews[line]+'"><span><b>'+esc(tour.name)+'</b><small class="listMinor">'+esc(tour.desc)+'</small></span>'+icon('next',15)+'</button>';
+  return '<button class="listRow demoRow" data-do="tour" data-id="'+i+'"><img alt="" src="'+(previews[tour.poster]||previews[line])+'"><span><b>'+esc(tour.name)+'</b><small class="listMinor">'+esc(tour.desc)+'</small></span>'+icon('next',15)+'</button>';
  }).join(''));
 }
 export function stopPanel(p,next,active=false){

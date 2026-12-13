@@ -1,6 +1,7 @@
 // Off-screen capture harness. Every output frame is a fresh engine draw.
 // The trace is consumed by tools/audio/from-trace.mjs.
 import {prepareLayers} from '../src/materials.js';
+import {preparePeople} from '../src/people-assets.js';
 import {World} from '../src/world.js';
 import {createMetricFrame,nearestStop,sectionAt} from '../src/geometry.js';
 import {Run,scenario} from '../src/service.js';
@@ -16,7 +17,9 @@ const decode=async id=>{
 const canvas=document.querySelector('canvas');
 async function init(){
  const [city,sky]=await Promise.all([decode('city').then(r=>r.json()),decode('hdr').then(r=>r.arrayBuffer()),prepareLayers()]);
- const data={...city,terrain,alignment:rail};
+ const asset=id=>document.getElementById(id)?decode(id).then(r=>r.arrayBuffer()):Promise.resolve(undefined);
+ const [ground]=await Promise.all([asset('ground'),asset('people').then(preparePeople)]);
+ const data={...city,terrain,alignment:rail,ground};
  let world,run,shot,events=[],frameNumber=0;
  window.start=(shotInfo)=>{
   shot=shotInfo;
@@ -27,20 +30,43 @@ async function init(){
   const v=scenario(path,stop);v.fleet=fleet;
   if(d!==undefined)Object.assign(v,{d,speed,status:'IN_TRANSIT_TO',stationId:null,stopId:null});
   events=[];frameNumber=0;
-  run=new Run(path,frame,v,'ride',e=>events.push(e));
+  run=new Run(path,frame,v,shot.mode||'ride',e=>events.push(e));
   if(world)world.dispose();
-  world=new World({canvas,run,network,data,sky,quality});
+  world=new World({canvas,run,network,data,sky,quality,openingCam:view==='passenger'?shot.cam:null});
   world.setView(view);Object.assign(world,shot.cam||{});
+  if(shot.desk)world.driver.focus=true;
   for(let j=0;j<(shot.warm??6);j++){
    world.render({...shot,fleet:[],skipDraw:true});
    if(world.city.stats?.().remaining===0)break;
   }
  };
- window.drawFilm=(f)=>{
+ function advanceTo(f){
   const {fps,frames,cam,end={}}=shot;
   while(frameNumber<f){if(frameNumber<f-1||f-frameNumber>1)events.length=0;run.advance(1/fps);frameNumber++;if(frameNumber<f)events.length=0}
   const ratio=Math.min(1,f/Math.max(1,shot.endAt??(frames-1)));
   if(end)for(const [key,value]of Object.entries(end))world[key]=cam[key]+ratio*(value-cam[key]);
+ }
+ // Warm the requested pose rather than frame zero. Loading a WebP and
+ // fading it into the actual scene are separate operations on separate clocks.
+ window.preparePoster=async(f=0)=>{
+  advanceTo(f);
+  const start=performance.now();
+  let previous='',change=start;
+  do{
+   world.render({...shot,fleet:[],skipDraw:true});
+   const c=world.city.stats(),now=performance.now();
+   if(!c.visible)return c;
+   if(c.surveyFailed)throw Error('Aerial decode failed on '+shot.key);
+   const key=[c.surveyVisible,c.surveyLoaded,c.remaining,c.tiles].join(':');
+   if(key!==previous||c.remaining){change=now;previous=key}
+   if(!c.remaining&&now-change>610)return c;
+   await new Promise(a=>setTimeout(a,35));
+  }while(performance.now()-start<25000);
+  throw Error('Aerials did not settle on '+shot.key+': '+previous);
+ };
+ window.drawFilm=(f)=>{
+  const {fps}=shot;
+  advanceTo(f);
   world.render({...shot,fleet:[]});
   const {path}=run;
   const state={...world.audioInfo,speed:run.speed,acceleration:run.a,curve:run.frame.curve(run.d),door:run.door,
@@ -59,8 +85,19 @@ async function init(){
    state.waterRGB=mean.map(x=>Math.round(100*x/nx/ny)/100);
   }
   if(gl.getError()!==gl.NO_ERROR)throw Error('GL error in '+shot.key+' at '+f);
-  const src=canvas.toDataURL('image/jpeg',.976).split(',')[1];
+  const src=canvas.toDataURL(shot.format||'image/jpeg',shot.compression??.976).split(',')[1];
+  if(shot.poster){
+   const small=document.createElement('canvas');small.width=730;small.height=391;
+   const ctx=small.getContext('2d');ctx.imageSmoothingQuality='high';
+   ctx.drawImage(canvas,0,0,730,391);
+   const poster=small.toDataURL('image/webp',.87).split(',')[1];
+   return {src,poster,state,report:world.stats()};
+  }
   return {src,state,report:f===0?world.stats():null};
+ };
+ window.releaseFilm=()=>{
+  if(!world)return;
+  const r=world.renderer;world.dispose();r.forceContextLoss();world=null;
  };
  window.loaded=true;
 }

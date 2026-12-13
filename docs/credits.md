@@ -13,10 +13,16 @@ The following sources are provided by [Poly Haven under CC0](https://polyhaven.c
 
 Optional observations: [National Weather Service / KBOS](https://api.weather.gov/stations/KBOS/observations/latest). Solar position is an approximation derived from [NOAA equations](https://www.gml.noaa.gov/grad/solcalc/solareqns.PDF).
 
+## Architecture, people and city
+
+- [Station surfaces, archival art and reference studies](stations.md). The historical material inside Kendall is sourced separately from the present-day study photos.
+- [Animated riders](people.md) and [geographic layers](city.md), including the Massachusetts aerial imagery. These are not live photographs of passengers or current crowd counts.
+- [Vehicle reference studies](train.md) and [cab and platform details](platform-life.md).
+
 ## Sound
 
-[Recording sources, creators, license links, and editing details](audio.md) are part of this distribution. The sound pack includes CC0, CC BY 2.0, and CC BY-SA 4.0 recordings. The two adapted Mattapan samples retain their CC BY-SA 4.0 license. The cue manifest identifies clips and transformations; the source archive includes the individual compressed samples. Speech is locally synthesized, not a recording or clone of a specific announcer.
+[Recording sources, creators, license links, and editing details](audio.md) are part of this distribution. The sound pack includes CC0, CC BY 2.0 and CC BY-SA 4.0 recordings; see the per-clip table for attribution and terms. Share-alike adaptations retain the indicated license. The cue manifest identifies clips and transformations; the source archive includes the individual compressed samples. Speech is locally synthesized, not a recording or clone of a specific announcer.
 
 ## Browser software
 
-[Three.js](https://threejs.org/) is distributed under MIT. [Inter](https://rsms.me/inter/) and [IBM Plex Mono](https://github.com/IBM/plex) use the SIL Open Font License. See [the bundled notices](third-party.txt), which are also available in the application's Sources panel. The app embeds Latin font subsets from Fontsource. No font service or mapping SDK is loaded at runtime. Node, npm, esbuild, Playwright, Python geoprocessing utilities, FFmpeg and speech-generation tools are development tools, not required by the delivered browser file. Original simulation code and authored artwork are not a grant of rights in any third-party asset, mark or recording.
+[Three.js](https://threejs.org/) and the [meshoptimizer decoder](meshoptimizer-MIT.txt) are distributed under MIT. [Inter](https://rsms.me/inter/) and [IBM Plex Mono](https://github.com/IBM/plex) use the SIL Open Font License. See [the bundled notices](third-party.txt), which are also available in the application's Sources panel. The app embeds Latin font subsets from Fontsource. No font service or mapping SDK is loaded at runtime. Node, npm, esbuild, Playwright, Python geoprocessing utilities, FFmpeg and speech-generation tools are development tools, not required by the delivered browser file. Original simulation code and authored artwork are not a grant of rights in any third-party asset, mark or recording.

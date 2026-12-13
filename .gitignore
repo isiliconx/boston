@@ -41,3 +41,13 @@ test-results/
 !/qa/train-commuter-integration/view.js
 !/qa/transit/*.mjs
 !/qa/transit/*.py
+!/qa/people/
+!/qa/people/*.mjs
+!/qa/people/*.js
+!/qa/station/nav.test.mjs
+!/qa/city/realism/
+/qa/city/realism/*
+!/qa/city/realism/*.mjs
+!/qa/city/realism/*.js
+!/qa/city/realism/*.py
+!/qa/city/realism/*-scenes.json

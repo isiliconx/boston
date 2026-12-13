@@ -1,6 +1,6 @@
 import * as T from 'three';
-import {surface,glow,textureSign,transparentGlass,random,hash} from './station-materials.js';
-import {lineColor,lightRail} from './station-profiles.js';
+import {surface,glow,textureSign,transparentGlass,random} from './station-materials.js';
+import {lineColor} from './station-profiles.js';
 
 const double={side:T.DoubleSide};
 const liftLabel=({route,stop,headsign})=>route==='Red'?(/alewife/i.test(headsign)?'RED LINE  •  ALEWIFE':/braintree|ashmont/i.test(headsign)?'RED LINE  •  ASHMONT / BRAINTREE':'RED LINE'):route==='Mattapan'?'MATTAPAN TROLLEY':route.startsWith('Green')?'GREEN LINE  '+route.slice(6)+'  •  '+headsign.toUpperCase():route.toUpperCase()+' LINE  •  '+headsign.toUpperCase();
@@ -13,7 +13,7 @@ export function signKit(route,stop,headsign,profile,path){
     c.fillStyle=accent;c.fillRect(0,0,w,121);
     c.fillStyle='#fff';c.font='bold 77px Arial';c.textBaseline='middle';c.fillText(stopName,37,66,w-74);
     c.fillStyle=base;c.font='bold 44px Arial';c.fillText(lineTitle,37,172,w-74);
-    c.fillStyle='#546058';c.font='500 25px Arial';c.fillText('KEEP BACK FROM THE PLATFORM EDGE',37,226,w-74);
+    c.fillStyle='#46514c';c.font='500 25px Arial';c.fillText('THIS PLATFORM',37,225,w-74);
   });
   const plaque=()=>textureSign(1088,216,(c,w,h)=>{
     c.fillStyle=accent;c.fillRect(0,0,w,h);
@@ -23,7 +23,7 @@ export function signKit(route,stop,headsign,profile,path){
     c.fillStyle=base;c.fillRect(0,0,w,h);c.textBaseline='middle';
     c.fillStyle='#fff'; c.font='bold 76px Arial';c.fillText('↑ EXIT',27,h*.53);
     c.fillStyle='#8eaaa2'; c.fillRect(327,22,2,h-44);
-    c.fillStyle='#fff';c.font='bold 39px Arial';c.fillText('STREET LEVEL',368,56);
+    c.fillStyle='#fff';c.font='bold 39px Arial';c.fillText(({kendall:'MAIN STREET',charles:'ESPLANADE',atrium:'HARVARD SQUARE',north:'TD GARDEN',south:'SOUTH STATION'})[profile.kind]??'STREET LEVEL',368,56,w-400);
     c.fillStyle='#d6dcd5';c.font='500 28px Arial';c.fillText('Stairs & elevator',369,107);
   },.62);
   const display=()=>textureSign(880,160,(c,w,h)=>{
@@ -105,6 +105,30 @@ export function signKit(route,stop,headsign,profile,path){
   }
   return k;
 }
+const eastClock=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',hourCycle:'h23'});
+export function platformClock(b,x,y,d){
+  const body=surface('steel','#2e3332',.12);
+  b.box(body,x,y,d,.718,.303,.18);
+  const clock=textureSign(280,108,(c,w,h)=>{c.fillStyle='#191c1b';c.fillRect(0,0,w,h)},.68);
+  for(const side of [-1,1])b.sign(clock,x,y,d+side*.094,.672,.254,side>0?Math.PI:0);
+  const ctx=clock.map.image.getContext('2d');
+  let last='', minuteStamp=-1;
+  return ({hour}={})=>{
+    const current=Math.floor(Date.now()/60000);
+    if(!Number.isFinite(hour)&&current===minuteStamp)return;
+    minuteStamp=current;
+    const now=new Date(), virtual=Number.isFinite(hour)?
+      `${(Math.floor(hour)%24+24)%24}:${String(Math.floor((hour%1+1)%1*60)).padStart(2,'0')}`:eastClock.format(now);
+    if(virtual===last)return;
+    last=virtual;ctx.clearRect(0,0,280,108);
+    ctx.fillStyle='#161b18';ctx.fillRect(0,0,280,108);
+    ctx.fillStyle='#2a2118';ctx.font='bold 72px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('88:88',139,56,251);
+    ctx.fillStyle='#ffbd57';ctx.fillText(virtual,139,56,251);
+    ctx.fillStyle='#0a100b70';for(let y=12;y<102;y+=4)ctx.fillRect(13,y,252,1);
+    clock.map.needsUpdate=true;
+  };
+}
 export function bench(b,x,y,d,side,{modern=false,bright=.2}={}){
   const iron=surface('steel',modern?'#9ea7a6':'#4f5756',bright);
   const board=surface('plain',modern?'#576369':'#846751',bright,{roughness:.43});
@@ -116,7 +140,8 @@ export function bench(b,x,y,d,side,{modern=false,bright=.2}={}){
     b.box(iron,x+.25*side,y+.61,d+k,.06,.76,.065);
   }
   for(let i=0;i<4;i++){
-    b.box(board,x+.11*(i-1.5),y+.44,d,.102,.068,l);
+    b.box(board,x+.109*(i-1.5),y+.44,d,.1,.061,l);
+    for(const dz of [-.79,.79])b.cyl(iron,x+.109*(i-1.5),y+.473,d+dz,.024,.009);
     b.box(board,x+.27*side,y+.67+i*.07,d,.066,.06,l);
   }
   if(modern)for(const k of [-1.01,0,1.01]){
@@ -126,7 +151,11 @@ export function bench(b,x,y,d,side,{modern=false,bright=.2}={}){
 }
 export function receptacle(b,x,y,d,bright){
   const iron=surface('steel','#545c59',bright),black=surface('plain','#292c2b',bright);
-  b.cyl(iron,x,y+.44,d,.42,.86);
+  b.cyl(iron,x,y+.44,d,.412,.87);
+  for(let i=0;i<12;i++){
+    const a=i*Math.PI*2/12;
+    b.rod(black,[x+.205*Math.cos(a),y+.10,d+.205*Math.sin(a)],[x+.205*Math.cos(a),y+.77,d+.205*Math.sin(a)],.013);
+  }
   b.cyl(black,x,y+.891,d,.47,.055);
   b.cyl(iron,x,y+.925,d,.47,.018);
   b.cyl(black,x,y+.94,d,.27,.022);
@@ -189,7 +218,12 @@ export function column(b,x,y,d,roof,p,bright){
   const one=surface(p.kind==='state'?'smalltile':p.kind==='north'||p.kind==='park'?'steel':p.kind==='hv'?'brick':'plain',p.column,bright);
   const flange=surface('steel','#79817b',bright);
   const h=roof-y,lift=y+h*.5;
-  if(p.kind==='north'||p.kind==='park'){
+  if(p.columnRound){
+    // Painted circular steel on a shallow grouted foot, as at Assembly.
+    b.cyl(one,x,lift,d,.342,h,.342);
+    b.cyl(base,x,y+.021,d,.435,.042,.435);
+    b.cyl(flange,x,roof-.043,d,.417,.079,.417);
+  }else if(p.kind==='north'||p.kind==='park'){
     const w=p.kind==='park'?.58:.54,z=.55;
     b.box(one,x,lift,d,w,h,z);
     b.box(flange,x,y+.065,d,w+.025,.128,z+.025);
@@ -220,40 +254,4 @@ export function kendallBand(b,x,y,d,bright){
     if(i%3===0)b.orb(copper,x+.11,y+1.13,z,.17,.15,.17);
   }
   b.rod(frame,[x,y+.87,d-4],[x,y+.87,d+4],.052);
-}
-const clothes=['#333b42','#635c50','#445d5e','#4a493e','#674a3e','#314352','#554358','#9b8868','#624e50'];
-const pants=['#33383f','#594f43','#435461','#332f2a','#787c73'];
-const hair=['#2e2a25','#4b342a','#5d4f37','#1e1b16','#9a7144'];
-const skin=['#e4b39c','#c39270','#a8795b','#896650','#714b35','#e1bd9e'];
-const tilt=(pitch,roll)=>new T.Quaternion().setFromEuler(new T.Euler(pitch,0,roll));
-export function commuter(b,x,y,d,n,bright,side){
-  const rng=random(hash(String(n))), ht=1.50+rng()*.37;
-  const coat=surface('plain',clothes[(rng()*clothes.length)|0],bright);
-  const denim=surface('plain',pants[(rng()*pants.length)|0],bright);
-  const bare=surface('plain',skin[(rng()*skin.length)|0],bright);
-  const scalp=surface('plain',hair[(rng()*hair.length)|0],bright);
-  const shoe=surface('plain','#272a2a',bright),fabric=surface('plain','#404146',bright);
-  const pose=rng(), face=side*(rng()>.27?1:-1),fwd=-face, dx=(rng()-.5)*.12;
-  b.orb(bare,x,y+ht-.112,d,.190,.231,.178);
-  b.orb(scalp,x+face*.018,y+ht-.048,d,.197,.148,.191,tilt(0,face*.13));
-  b.orb(bare,x+fwd*.092,y+ht-.126,d,.054,.063,.047);
-  b.cyl(bare,x,y+ht-.244,d,.102,.134);
-  b.capsule(coat,x+dx*.25,y+ht*.670,d,.255,ht*.363,.42,tilt(.02,dx*.8));
-  for(const k of [-1,1]){
-    const footX=x+dx+k*.051, footZ=d+k*(.086+rng()*.035), hipZ=d+k*.082;
-    b.rod(denim,[x,y+ht*.48,hipZ],[footX,y+ht*.25,footZ],.126);
-    b.rod(denim,[footX,y+ht*.25,footZ],[footX-.015,y+.08,footZ],.103);
-    b.orb(shoe,footX+fwd*.065,y+.055,footZ,.245,.109,.113);
-    const elbowX=x+(pose>.5&&k===1?fwd*.10:face*.035), elbowY=y+ht*.65;
-    const wristX=pose>.5&&k===1?x+fwd*.24:elbowX+fwd*.01;
-    const wristY=pose>.5&&k===1?elbowY+.053:y+ht*.506;
-    b.rod(coat,[x,y+ht*.765,d+k*.18],[elbowX,elbowY,d+k*.232],.103);
-    b.rod(coat,[elbowX,elbowY,d+k*.232],[wristX,wristY,d+k*.224],.093);
-    b.orb(bare,wristX,wristY-.025,d+k*.22,.078,.092,.066);
-    if(pose>.76&&k===1){
-      b.box(fabric,wristX+fwd*.033,wristY+.016,d+k*.22,.034,.10,.064);
-      b.box(glow('#779996',.60),wristX+fwd*.049,wristY+.019,d+k*.22,.017,.074,.049);
-    }
-  }
-  if(pose<.52)b.capsule(fabric,x+face*.164,y+ht*.652,d,.15,.38,.311);
 }

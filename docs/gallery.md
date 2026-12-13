@@ -1,6 +1,6 @@
 # Headway | Field notes
 
-These are browser renders of the simulator. The 3D screenshots use **High detail** with the HUD hidden at 1920 × 1080. Click an image for the original. The [gallery ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Gallery.zip) includes all nine captures and a plain-text guide.
+These nine browser renders show the original edition. For Platform Life, see [Charles/MGH in daylight](../media/platform-charles.jpg) and [Esplanade after dark](../media/platform-esplanade.jpg). The 3D screenshots use **High detail** with the HUD hidden at 1920 × 1080. Click an image for the original. The [gallery ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Gallery.zip) includes all nine captures and a plain-text guide.
 
 [Watch the 19-second preview with audio](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4) · [Download the printable A2 atlas](https://github.com/isiliconx/boston/raw/refs/heads/main/media/atlas.pdf) · [Back to the simulator](../README.md)
 
@@ -57,6 +57,19 @@ One PCC with the doors open in the Neponset Valley. The fleet selector includes 
 A Red Line marker selected in **Timetable** mode. The vehicle count belongs to this simulated time, not a live feed snapshot.
 
 [![Headway's interactive map of Boston with a selected Braintree-bound train](../media/09-Boston-Map.jpg)](../media/09-Boston-Map.jpg)
+
+## Film the Kendall walk-off
+
+Platform Life includes a separate reproducible camera test. This one uses the actual passenger path rather than an orbit or an exterior camera rail. A scripted **E** at four seconds walks the passenger to an available door. A short forward input carries them onto the platform. The camera then looks back at the car as the train closes up and leaves. The train never receives a wait or departure instruction from the capture. This is simulated service, with unrelated cross-traffic isolated for the sound check. It isn't video of the real station or of a live V3 vehicle.
+
+```sh
+node tools/build.mjs --qa
+node tools/doorway-film.mjs --probe
+W=1280 node tools/doorway-film.mjs --film
+python3 tools/doorway-export.py
+```
+
+Use `CHROMIUM` to point to Chromium, or set `HEADWAY_CPU=1` to use software WebGL when there is no GPU. Each stage records the simulator build hash, camera positions, door commands, PA events, crowd clearance and frame-locked audio inputs. `--probe` runs the complete 408-step movement but saves only keyframes. `--film` renders every frame separately. The exporter accepts only a complete render, checks images, motion and stream lengths, renders the game’s sound at 48 kHz stereo, and writes `qa/motion/doorway-film/Headway-Kendall-Departure.mp4`. Use the same `STAGE` environment variable for both film and export to give a fresh render its own output directory. The 24 fps film is rendered offline, not a hardware benchmark.
 
 ## Rebuild the media
 

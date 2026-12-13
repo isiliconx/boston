@@ -1,3 +1,7 @@
+import {tulipPccMaterials} from './pcc-saloon.js';
+import {routeRibbon,poster,ventLabel} from './saloon.js';
+import {finishStock} from './train-finish.js';
+import {fitGlazing} from './rail-glass.js';
 import * as T from 'three';
 function random(seed=24097) {
   return ()=>{seed=(1664525*seed+1013904223)>>>0;return seed/4294967296;};
@@ -31,18 +35,31 @@ function getPatterns() {
         c.beginPath();c.moveTo(x,y);c.lineTo(x+15+r()*240,y+(r()-.5)*.8);c.stroke();
       }
     }),
-    deck:canvas(512,512,(c,w,h)=>{
-      const r=random(8761), pix=c.createImageData(w,h);
-      for(let j=0;j<w*h;j++){
-        const f=40+Math.floor(r()*88), fleck=r()<.085?r()*90:0,i=j*4;
-        pix.data[i]=f+fleck;pix.data[i+1]=f+fleck;pix.data[i+2]=f+fleck+3;pix.data[i+3]=255;
+    deck:canvas(1024,1024,(c,w,h)=>{
+      // Flecked transit rubber, granular filler, dull shoe marks and small
+      // hairlines. No dark tile grid: the seams are in the actual deck.
+      const r=random(8761),pix=c.createImageData(w,h);
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+        const chip=r()<.035?r()*68:0,i=(x+w*y)*4;
+        const grain=101+(r()-.5)*48+chip+Math.sin(y*.093+Math.sin(x*.032))*3.4;
+        pix.data[i]=grain;pix.data[i+1]=grain;pix.data[i+2]=grain+.45;pix.data[i+3]=255;
       }
       c.putImageData(pix,0,0);
-      for(let j=0;j<2200;j++){
-        c.fillStyle=j%3?'rgba(207,201,198,.36)':'rgba(19,20,21,.66)';
-        c.fillRect(r()*w,r()*h,.7+r()*2.0,.5+r()*1.5);
+      for(let j=0;j<13500;j++){
+        c.fillStyle=j%5===0?'#ebe6d267':j%2?'#d0cfcf3c':'#17151369';
+        c.fillRect(r()*w,r()*h,.45+r()*1.9,.37+r()*2.4);
       }
-      c.strokeStyle='rgba(1,1,1,.13)';c.lineWidth=2;c.strokeRect(1,1,w-2,h-2);
+      c.lineCap='round';c.globalCompositeOperation='source-over';
+      for(let j=0;j<1700;j++){
+        const x=r()*w,y=r()*h,len=2+Math.pow(r(),3)*42,az=r()*Math.PI*2;
+        c.lineWidth=.3+r()*1.1;c.strokeStyle=j%4?'#22202517':'#ddd7c725';
+        c.beginPath();c.moveTo(x,y);c.lineTo(x+Math.cos(az)*len,y+Math.sin(az)*len);c.stroke();
+      }
+      for(let j=0;j<101;j++){
+        const x=r()*w,y=r()*h;
+        c.lineWidth=.9+r()*2.8;c.strokeStyle=j%4?'#10121810':'#c4c1b41b';
+        c.beginPath();c.arc(x,y,47+r()*155,r()*6.05,r()*Math.PI*.88);c.stroke();
+      }
     }),
     grunge:canvas(512,256,(c,w,h)=>{
       const r=random(13431), pix=c.createImageData(w,h);
@@ -83,12 +100,18 @@ export function trainMaterials(p) {
     face:phys('cab face',p.face,.31,p.metal?.2:.06,{clearcoat:.37,clearcoatRoughness:.39}),
     paint:phys('satin line color',p.paint,.43,.09,{map:t.grunge,clearcoat:.37,clearcoatRoughness:.36,bumpMap:t.grunge,bumpScale:.0018}),
     glass:phys('glass',new T.Color(p.glass).multiplyScalar(.48),.16,.10,{envMapIntensity:1.28,transparent:true,opacity:.25,depthWrite:false,forceSinglePass:true,clearcoat:1,clearcoatRoughness:.17}),
-    deck:st('anti-slip floor',p.deck,.87,.12,{map:t.deck,emissive:0x33322f,emissiveIntensity:.21}),
-    ivory:st('interior wall liners',p.wall,.48,.02,{emissive:p.wall,emissiveIntensity:.20}),
+    deck:st('anti-slip floor',p.deck,.63,.05,{map:t.deck,bumpMap:t.deck,bumpScale:.00063,emissive:0x474543,emissiveIntensity:.056}),
+    ceiling:st('enamel ceiling',p.id==='red'||p.id==='orange'?0xb8afa1:p.wall,.385,.17,{map:t.grunge}),
+    leaf:st('etched inner door leaf',0xbdc0bc,.39,.28,{map:t.steel,bumpMap:t.grunge,bumpScale:.0009}),
+    ivory:st('interior wall liners',p.wall,.48,.02,{emissive:p.wall,emissiveIntensity:.115}),
+    vent:st('satin brushed steel fascia',0x9fa29d,.386,.39,{map:t.steel,envMapIntensity:1.06}),
+    endCap:st('powder-coated yellow end wall',0xe7aa29,.415,.046,{emissive:0xb76b1b,emissiveIntensity:.13}),
+    threshold:st('abrasive door threshold',0xf2bb3d,.66,.01,{map:t.grunge}),
+    grip:st('silicone hand loops',0x313032,.61,.028),
     polymer:st('interior fixtures',p.polymer??0x667474,.6,.02,{emissive:p.polymer??0x667474,emissiveIntensity:.10}),
-    seat:phys('seat inserts',p.seats,.51,.02,{clearcoat:.14,clearcoatRoughness:.4,emissive:p.seats,emissiveIntensity:.14}),
-    rail:st('passenger handrails',p.rail,.32,p.rail===0xd6dad9?.56:.08,{emissive:p.rail,emissiveIntensity:.11}),
-    lamps:e('interior light diffusers',p.lamps??0xfff2d7,1.7),
+    seat:phys('seat inserts',p.seats,.40,.03,{clearcoat:.14,clearcoatRoughness:.4,emissive:p.seats,emissiveIntensity:.14}),
+    rail:st('passenger handrails',p.rail,.265,p.rail===0xd6dad9?.56:.08,{emissive:p.rail,emissiveIntensity:.11}),
+    lamps:e('interior light diffusers',p.lamps??0xfff7e8,3.65),
     indicator:e('red control indications',0xd12509,.6),
     portDoor:e('port door interlock marker',0x962811,.01),
     starDoor:e('starboard door interlock marker',0x962811,.01),
@@ -97,33 +120,8 @@ export function trainMaterials(p) {
     amber:e('annotation and markers',0xeaa018,1.35),
     dial:st('driver display surfaces',0x253641,.52,.03,{emissive:0x356575,emissiveIntensity:.37}),
   };
-  const wet={value:0}, time={value:0};
-  palette.glass.userData.wet=wet;
-  palette.glass.userData.time=time;
-  palette.glass.onBeforeCompile=shader=>{
-    shader.uniforms.trainWet=wet;shader.uniforms.trainSeconds=time;
-    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vTrainPane;')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\nvTrainPane=uv;');
-    shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
-      varying vec2 vTrainPane;
-      uniform float trainWet;
-      uniform float trainSeconds;
-      float trainDrop(vec2 v) {return fract(sin(dot(v,vec2(78.233,19.31)))*2395.889);}`)
-      .replace('#include <color_fragment>',`#include <color_fragment>
-        float glassAngle=abs(dot(normalize(vNormal),normalize(vViewPosition)));
-        diffuseColor.a=mix(diffuseColor.a,.65,pow(1.0-glassAngle,3.0));
-        if(trainWet>.003){
-          vec2 grid=vTrainPane*vec2(39.,24.);
-          grid.y+=trainSeconds*(.41+trainDrop(vec2(floor(grid.x),1.))*.74);
-          vec2 cell=floor(grid), f=fract(grid)-.5;
-          f.x+=(trainDrop(cell+1.)-.5)*.66;
-          f.y+=(trainDrop(cell+4.)-.5)*.53;
-          float area=1.-smoothstep(.084,.139,length(f*vec2(1.7,.58)));
-          float streak=area*step(.57,trainDrop(cell+.3))*trainWet;
-          diffuseColor.a=max(diffuseColor.a,streak*.58);
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.52,.56),streak*.48);
-        }`);
-  };
+  fitGlazing(palette.glass,p);finishStock(palette,p);
+  if(p.id==='pcc')Object.assign(palette,tulipPccMaterials());
   return palette;
 }
 function fit(c,txt,x,y,w,fontsize,font='600 sans-serif',colour='white') {
@@ -131,12 +129,12 @@ function fit(c,txt,x,y,w,fontsize,font='600 sans-serif',colour='white') {
   while(c.measureText(txt).width > w && f>6) {f--;c.font=font.replace(/ (\S+)$/, ' '+f+'px $1');}
   c.textAlign='center';c.textBaseline='middle';c.fillStyle=colour;c.fillText(txt,x,y);
 }
-export function trainAtlas(p,serial,headsign,branch='') {
+export function trainAtlas(p,serial,headsign,branch='',scale=1,path) {
   const rects={};
   let tex=null;
   if(typeof document!=='undefined'){
     const canvas=document.createElement('canvas');
-    const w=2048,h=1024;canvas.width=w;canvas.height=h;const c=canvas.getContext('2d');
+    const w=2048,h=1024;canvas.width=w*scale;canvas.height=h*scale;const c=canvas.getContext('2d');c.scale(scale,scale);
     const tile=(key,x,y,w0,h0,draw)=>{
       c.save();c.translate(x,y);c.beginPath();c.rect(0,0,w0,h0);c.clip();draw(w0,h0);c.restore();
       rects[key]=[(x+.55)/w,1-(y+h0-.55)/h,(x+w0-.55)/w,1-(y+.55)/h];
@@ -175,35 +173,10 @@ export function trainAtlas(p,serial,headsign,branch='') {
       fit(c,'PRIORITY SEATING',w/2,h*.34,w-22,37,'800 sans-serif');
       fit(c,'Please offer this seat to those who need it',w/2,h*.73,w-18,23,'500 sans-serif');
     });
-    tile('map',739,121,1160,110,(w,h)=>{
-      c.fillStyle='#e5e5dc';c.fillRect(0,0,w,h);c.fillStyle='#253139';c.fillRect(0,0,140,h);
-      fit(c,p.routeName.toUpperCase(),70,52,122,20,'800 sans-serif');
-      let color='#'+p.paint.toString(16).padStart(6,'0');
-      c.fillStyle=color;c.fillRect(156,48,980,9);
-      const stops=p.map, stp=980/(Math.max(stops.length-1,1));
-      for(let i=0;i<stops.length;i++){
-        const x=156+i*stp;c.beginPath();c.arc(x,52.5,9,0,7);c.fillStyle=color;c.fill();c.beginPath();c.arc(x,52.5,5,0,7);c.fillStyle='#fbfaf1';c.fill();
-        c.textAlign='center';c.textBaseline='middle';c.font='700 18px sans-serif';c.fillStyle='#252d30';c.fillText(stops[i],x,i%2?81:22);
-      }
-    });
-    tile('cabScreen',2,253,512,350,(w,h)=>{
-      c.fillStyle='#142128';c.fillRect(0,0,w,h);
-      c.fillStyle='#263943';c.fillRect(10,10,w-20,52);c.fillRect(10,278,w-20,64);
-      fit(c,'TRAIN STATUS',w/2,36,w-22,30,'700 monospace','#dbeff1');
-      c.font='700 26px monospace';c.textAlign='left';c.fillStyle='#95d8df';
-      for(const [i,k] of ['CIRCUIT','BRAKE PIPE','TRACTION','DOOR LOOP'].entries())c.fillText(k,29,101+i*43);
-      for(let i=0;i<4;i++){c.fillStyle=i===1?'#d7aa4e':'#638f76';c.fillRect(306,91+i*43,162,17);}
-      fit(c,serial+'  //  LEAD',w/2,311,w-30,26,'700 monospace','#9cbfcb');
-    });
-    tile('dial',519,254,272,272,(w,h)=>{
-      const x=w/2,y=h/2; c.beginPath();c.arc(x,y,x-1,0,7);c.fillStyle='#101918';c.fill();c.strokeStyle='#7c958f';c.lineWidth=7;c.stroke();
-      c.strokeStyle='#d6e7dc';c.lineWidth=3;
-      for(let i=0;i<=14;i++){
-        const a=(135+i*270/14)*Math.PI/180;c.beginPath();c.moveTo(x+Math.cos(a)*111,y+Math.sin(a)*111);c.lineTo(x+Math.cos(a)*(i%2?99:87),y+Math.sin(a)*(i%2?99:87));c.stroke();
-        if(i%2===0)fit(c,String(i*5),x+Math.cos(a)*69,y+Math.sin(a)*69,35,21,'650 monospace','#e5eada');
-      }
-      fit(c,'mph',x,y+54,70,19,'650 monospace','#c2d4cb');
-    });
+    tile('map',2,811,2034,207,(w,h)=>routeRibbon(c,w,h,p,branch,path));
+    tile('harbor',2,252,650,223,(w,h)=>poster(c,w,h,0));
+    tile('music',2,482,650,223,(w,h)=>poster(c,w,h,1));
+    tile('placard',745,123,386,116,(w,h)=>ventLabel(c,w,h));
     tile('notice',795,254,498,252,(w,h)=>{
       c.fillStyle='#e5e3d9';c.fillRect(0,0,w,h);
       c.fillStyle='#253748';c.fillRect(0,0,w,59);fit(c,'SERVICE INFORMATION',w/2,30,w-20,26,'750 sans-serif');
@@ -211,42 +184,29 @@ export function trainAtlas(p,serial,headsign,branch='') {
       fit(c,'for connections and accessibility.',w/2,137,w-36,25,'600 sans-serif','#323d41');
       fit(c,'See something? Say something.',w/2,202,w-36,24,'750 sans-serif','#16394b');
     });
-    tile('speedScreen',2,614,480,372,(w,h)=>{
-      c.fillStyle='#101c22';c.fillRect(0,0,w,h);
-      const x=w*.50,y=h*.48,R=130;
-      c.strokeStyle='#314754';c.lineWidth=7;
-      c.beginPath();c.arc(x,y,R,Math.PI*.735,Math.PI*2.23);c.stroke();
-      for(let j=0;j<=14;j++) {
-        const a=(135+j*19.2857)*Math.PI/180;
-        c.strokeStyle=j===14?'#e78d58':'#dae5d9';c.lineWidth=j%2?2:3.5;
-        c.beginPath();c.moveTo(x+Math.cos(a)*R,y+Math.sin(a)*R);c.lineTo(x+Math.cos(a)*(R-(j%2?12:24)),y+Math.sin(a)*(R-(j%2?12:24)));c.stroke();
-        if(j%2===0)fit(c,String(j*5),x+Math.cos(a)*91,y+Math.sin(a)*91,38,22,'650 monospace','#c3d8dc');
+    tile('verticalCaution',1903,124,57,482,(w,h)=>{
+      c.fillStyle='#e8e6de';c.fillRect(0,0,w,h);c.fillStyle='#f0bc28';c.fillRect(0,0,w,h*.62);
+      for(const [j,t] of Array.from('CAUTION').entries())fit(c,t,w*.5,27+j*40,w-6,36,'900 sans-serif','#211f19');
+      for(const [j,t]of Array.from('STEP').entries())fit(c,t,w*.5,323+j*43,w-6,28,'700 sans-serif','#181815');
+    });
+    tile('endNotice',1323,255,292,341,(w,h)=>{
+      c.fillStyle='#d4e7da';c.fillRect(0,0,w,h);c.fillStyle='#426355';c.fillRect(0,0,w,60);
+      fit(c,'EMERGENCY',w*.5,20,w-22,22,'800 sans-serif','#fafafa');
+      fit(c,'INSTRUCTIONS',w*.5,43,w-22,22,'800 sans-serif','#fafafa');
+      for(const [i,t]of ['Stay on the train.','Follow instructions','from the train crew.','','For assistance, use','the passenger intercom.'].entries()){
+        fit(c,t,w*.5,91+i*34,w-34,19,'650 sans-serif','#183730');
       }
-      c.fillStyle='#36434a';c.fillRect(x-39,y+28,78,25);
-      fit(c,'MPH',x,y+40,73,20,'750 monospace','#f2efd6');
-      for(let j=0;j<4;j++){c.fillStyle=j%3?'#324955':'#509774';c.fillRect(22+j*111,h-52,106,27);}
-      fit(c,'CAB SIGNAL / SPEED',w*.5,27,w-22,21,'700 monospace','#a6c6d4');
+      fit(c,'KEEP DOOR CLOSED',w*.5,306,w-20,20,'800 sans-serif','#295545');
     });
-    tile('auxScreen',488,614,297,361,(w,h)=>{
-      c.fillStyle='#1f2728';c.fillRect(0,0,w,h);c.fillStyle='#12191b';c.fillRect(w*.12,h*.27,w*.77,h*.407);
-      c.fillStyle='#395658';c.fillRect(w*.20,h*.31,w*.52,h*.09);
-      c.fillStyle='#35584d';c.fillRect(w*.20,h*.44,w*.41,h*.022);
-      c.fillStyle='#87784e';c.fillRect(w*.20,h*.51,w*.39,h*.027);
-      fit(c,'RADIO / INTERCOM',w*.5,h*.17,w-17,25,'700 monospace','#b7c8c0');
-      for(let j=0;j<4;j++){c.fillStyle=j===2?'#511f19':'#52615f';c.fillRect(33+j*58,h*.77,43,35);}
-    });
-    tile('pressure',790,613,239,239,(w,h)=>{
-      const x=w*.5,y=h*.5;
-      c.fillStyle='#0f1514';c.beginPath();c.arc(x,y,w*.497,0,7);c.fill();
-      c.strokeStyle='#b2c8ba';c.lineWidth=2;
-      for(let j=0;j<=10;j++){const a=(135+j*27)*Math.PI/180;c.beginPath();c.moveTo(x+Math.cos(a)*99,y+Math.sin(a)*99);c.lineTo(x+Math.cos(a)*85,y+Math.sin(a)*85);c.stroke();}
-      fit(c,'AIR / PSI',x,y+52,120,19,'700 sans-serif','#d6dcd3');
-      c.strokeStyle='#d4a253';c.lineWidth=4;c.beginPath();c.moveTo(x,y);c.lineTo(x+54,y-50);c.stroke();
+    tile('saloonBoard',1040,620,990,106,(w,h)=>{
+      c.fillStyle='#121211';c.fillRect(0,0,w,h);
+      fit(c,(branch?branch+'  ':'')+String(headsign||p.fallback).toUpperCase(),w*.5,h*.51,w-48,57,'600 monospace','#f4b65f');
+      c.fillStyle='#121211af';for(let i=0;i<h;i+=5)c.fillRect(0,i,w,2);for(let i=0;i<w;i+=5)c.fillRect(i,0,1,h);
     });
     tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;
   } else {
-    for(const k of ['destination','serial','sideSerial','accessible','exit','warning','door','priority','map','cabScreen','dial','notice','speedScreen','auxScreen','pressure'])rects[k]=[0,0,1,1];
+    for(const k of ['destination','serial','sideSerial','accessible','exit','warning','door','priority','map','placard','music','harbor','notice','verticalCaution','endNotice','saloonBoard'])rects[k]=[0,0,1,1];
   }
   const material=new T.MeshBasicMaterial({name:'vehicle lettering',map:tex,color:tex?0xffffff:0x656768,side:T.DoubleSide,transparent:false,alphaTest:tex?.56:0,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
-  return {rects,material,texture:tex};
+  return {rects,material,texture:tex,signs:[],dynamic:!!path&&!!tex};
 }

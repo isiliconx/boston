@@ -6,6 +6,8 @@ const SOURCE = 'MBTA V3 Vehicle Positions';
 export const LIVE_ROUTES = ['Red', 'Orange', 'Blue', 'Green-B', 'Green-C', 'Green-D', 'Green-E', 'Mattapan'];
 export const LIVE_REFRESH_MS = 15_000;
 export const LIVE_MAX_AGE_SECONDS = 120;
+// A position can remain on the map after it loses permission to open a door.
+export const LIVE_BOARDING_MAX_AGE = 45;
 const V3 = new URL('https://api-v3.mbta.com/vehicles');
 V3.searchParams.set('filter[route]', LIVE_ROUTES.join(','));
 V3.searchParams.set('include', 'trip,stop');
@@ -133,6 +135,7 @@ export function decodeFleet(network, payload, {now = Date.now() / 1000, previous
       d:match.d, speed, speedSource, status:a.current_status ?? null, updated,
       route:rel(entity,'route'), direction:a.direction_id, bearing:a.bearing ?? null, raw:[a.longitude,a.latitude],
       stopId:match.stopId, stationId:match.stationId, snapError:match.distance, tripId:rel(entity,'trip'),
+      stopSequence:Number.isFinite(a.current_stop_sequence)?a.current_stop_sequence:null,
       headsign:trip?.attributes?.headsign ?? null, carriages:(Array.isArray(a.carriages)?a.carriages:[]).map(c=>c?.label).filter(Boolean)
     });
   }
@@ -167,45 +170,103 @@ function serviceActive(s, day) {
   return s.exceptions[String(ymd)] ?? (ymd >= s.start && ymd <= s.end && Boolean(s.days & (1 << weekday)));
 }
 
-// Schedule snapshots are deliberately non-live. GTFS HH>=24 remains on the
-// previous service date. The archived feed stops matching after its end date.
-export function scheduledFleet(network, timetable, unix = Date.now()/1000) {
-  const {utc} = serviceDateParts(unix);
-  const map = new Map(network.paths.map(p=>[p.id,p]));
-  const vehicles = [];
-  for (const day of [utc,utc-86_400_000,utc+86_400_000]) {
-    // GTFS hours are measured from twelve elapsed hours before local noon.
-    // Fall/spring clock-change mornings must not repeat/skip trips based on wall time alone.
+
+const scheduleIndex=new WeakMap();
+function unrolledServiceDays(unix){
+  const {utc}=serviceDateParts(unix);
+  return [utc-86_400_000,utc,utc+86_400_000].map(day=>{
+    // GTFS hours are elapsed from twelve hours before local noon, even across DST.
     const middayReference=day/1000+43_200;
-    const midnight=middayReference-serviceDateParts(middayReference).secs;
+    return {day,midnight:middayReference-serviceDateParts(middayReference).secs};
+  });
+}
+function scheduleEntry(path,schedule,stop,d=stop.d,speed=0,status='STOPPED_AT',sampledAt=schedule.origin){
+  const {day,group,index}=schedule;
+  return {id:`schedule-${day}-${group}-${index}`,label:`Scheduled ${path.route}`,pathId:path.id,d,speed,status,
+    updated:null,route:path.route,direction:path.direction,stationId:stop.parentId,stopId:stop.id,tripId:null,
+    headsign:path.headsign,isScheduled:true,schedule,sampledAt};
+}
+// Draw nominal dwell visibly around a GTFS arrival minute when the operator
+// publishes identical arrival and departure. Motion can start at departure.
+export function scheduledStopWindow(schedule,path,index){
+  const a=schedule.origin+schedule.times[index*2];
+  const publishedDeparture=schedule.origin+schedule.times[index*2+1];
+  const sameNext=schedule.times[index*2+3]===schedule.times[index*2+1];
+  const samePrev=index>0&&schedule.times[index*2-1]===schedule.times[index*2+1];
+  // A few E schedules publish two consecutive stops at the same rounded
+  // minute. Give the earlier stop a modeled berth inside the same minute.
+  const departure=publishedDeparture-(sameNext?20:0);
+  const light=path.route.startsWith('Green')||path.route==='Mattapan';
+  const prev=index?schedule.origin+schedule.times[index*2-1]-(samePrev?20:0):-Infinity;
+  const requested=index===0?19:light?12:16;
+  const arrival=Math.min(departure,Math.max(prev+3,Math.min(a,departure-requested)));
+  return {arrival,departure,publishedArrival:a,publishedDeparture,closeAt:departure-1/.56};
+}
+
+// Schedule snapshots are deliberately non-live. Hours >=24 belong to the
+// preceding service day. The archive cannot imply service beyond its dates.
+export function scheduledFleet(network,timetable,unix=Date.now()/1000){
+  const map=new Map(network.paths.map(p=>[p.id,p]));
+  const vehicles=[];
+  for(const {day,midnight} of unrolledServiceDays(unix)){
     const clock=unix-midnight;
-    if (clock < -35) continue;
-    for (let gi=0;gi<timetable.groups.length;gi++) {
-      const group=timetable.groups[gi], path=map.get(group.pathId);
-      if (!path || !serviceActive(timetable.services[group.serviceId], day)) continue;
-      const tt = group.times;
-      for (let i=0;i<group.departures.length;i++) {
-        const start=group.departures[i], t = clock-start;
-        if (t < tt[0]-35 || t > tt[tt.length-2]+35) continue;
+    if(clock < -35)continue;
+    for(let gi=0;gi<timetable.groups.length;gi++){
+      const g=timetable.groups[gi],path=map.get(g.pathId);
+      if(!path||!serviceActive(timetable.services[g.serviceId],day))continue;
+      const tt=g.times;
+      for(let i=0;i<g.departures.length;i++){
+        const start=g.departures[i],t=clock-start;
+        if(t<tt[0]-35||t>tt[tt.length-2]+35)continue;
+        const schedule={day,group:gi,index:i,origin:midnight+start,times:tt};
         let p=0;
-        while (p+1<path.stops.length && t >= tt[2*(p+1)]) p++;
-        const a=path.stops[p], b=path.stops[p+1];
-        const stop = !b || t <= tt[2*p+1];
-        let d=a.d, speed=0;
-        if (!stop) {
-          const delta=tt[2*p+2]-tt[2*p+1], x = Math.min(1, Math.max(0,(t-tt[2*p+1])/Math.max(1,delta)));
-          // Smooth surrogate, not a persisted vehicle trajectory or run log.
-          const f = x*x*(3-2*x);
-          d += (b.d-a.d)*f;
-          speed = (b.d-a.d) * 6 * x * (1-x) / Math.max(1,delta);
+        while(p+1<path.stops.length&&unix>=scheduledStopWindow(schedule,path,p+1).arrival)p++;
+        const a=path.stops[p],b=path.stops[p+1];
+        const depart=scheduledStopWindow(schedule,path,p).departure;
+        const stop=!b||unix<=depart;
+        let d=a.d,speed=0;
+        if(!stop){
+          const delta=scheduledStopWindow(schedule,path,p+1).arrival-depart;
+          const x=Math.min(1,Math.max(0,(unix-depart)/Math.max(1,delta)));
+          d+=(b.d-a.d)*x*x*(3-2*x);
+          speed=(b.d-a.d)*6*x*(1-x)/Math.max(1,delta);
         }
-        vehicles.push({id:`schedule-${day}-${gi}-${i}`,label:`Scheduled ${path.route}`,pathId:path.id,d,speed,
-          status:stop?'STOPPED_AT':'IN_TRANSIT_TO',updated:null,route:path.route,direction:path.direction,
-          stationId:stop?a.parentId:b.parentId,stopId:stop?a.id:b.id,tripId:null,headsign:path.headsign,isScheduled:true});
+        vehicles.push(scheduleEntry(path,schedule,stop?a:b,d,speed,stop?'STOPPED_AT':'IN_TRANSIT_TO',unix));
       }
     }
   }
   return {vehicles,source:'MBTA GTFS schedule (simulation)',fetchedAt:unix,isScheduled:true};
+}
+
+// The first published call is available before its train enters the map's
+// immediate render window. Use platform IDs resolved against actual paths.
+export function scheduledPlatformCalls(timetable,matches,unix,{lookAhead=43_200,limit=5}={}){
+  let index=scheduleIndex.get(timetable);
+  if(!index){
+    index=new Map();
+    timetable.groups.forEach((g,i)=>{
+      if(!index.has(g.pathId))index.set(g.pathId,[]);
+      index.get(g.pathId).push([i,g]);
+    });
+    scheduleIndex.set(timetable,index);
+  }
+  const calls=[];
+  for(const {day,midnight} of unrolledServiceDays(unix)){
+    for(const match of matches){
+      const {path,stop,index:at}=match;
+      if(at<0||at>=path.stops.length-1)continue;
+      for(const [gi,g] of index.get(path.id)??[]){
+        if(!serviceActive(timetable.services[g.serviceId],day))continue;
+        for(let i=0;i<g.departures.length;i++){
+          const schedule={day,group:gi,index:i,origin:midnight+g.departures[i],times:g.times};
+          const window=scheduledStopWindow(schedule,path,at);
+          if(window.departure<unix-32||window.arrival>unix+lookAhead)continue;
+          calls.push({...match,...window,vehicle:scheduleEntry(path,schedule,stop,stop.d,0,'STOPPED_AT',unix)});
+        }
+      }
+    }
+  }
+  return calls.sort((a,b)=>a.departure-b.departure||a.arrival-b.arrival||a.vehicle.id.localeCompare(b.vehicle.id)).slice(0,limit);
 }
 
 const ALERTS = new URL('https://api-v3.mbta.com/alerts');

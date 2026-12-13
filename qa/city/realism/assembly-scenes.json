@@ -1,0 +1,7 @@
+[
+ {"id":"Orange-3-0","name":"Assembly","d":5027.551,"view":"passenger","sightline":[-4.1,2.76,0.28,6,55],"quality":"low","clean":true,"hour":13,"tag":"assembly-east-verified","warm":68},
+ {"view":"passenger","d":5027.551,"sightline":[-4.1,2.76,-2.86,1,58],"clean":true,"hour":13,"tag":"assembly-west-verified","warm":17},
+ {"view":"passenger","d":5027.551,"sightline":[-5.82,2.76,0.04,-42,64],"clean":true,"hour":13,"tag":"assembly-east-track-verified","warm":12},
+ {"name":"Assembly","followId":"Orange-3-1","view":"passenger","cameraGeo":[-71.0772,42.392333,3.47,0.28,-15,55],"clean":true,"hour":13,"tag":"assembly-first-opposite-frame","requireWarmReuse":true},
+ {"view":"passenger","d":12744.322,"cameraGeo":[-71.0772,42.392333,3.47,0.28,-15,55],"clean":true,"hour":13,"tag":"assembly-opposite-settled","warm":36}
+]

@@ -21,6 +21,10 @@ function readTrace(text){
     if(!f||typeof f!=='object'||Array.isArray(f)||f.events!=null&&!Array.isArray(f.events)) {
       throw new Error(`Invalid telemetry at video frame ${i}.`);
     }
+    if(f.controls!=null&&!Array.isArray(f.controls))throw new Error(`Invalid controls at video frame ${i}.`);
+    for(const e of f.controls||[]){
+      if(!e||typeof e.kind!=='string')throw new Error(`Invalid audio control at video frame ${i}.`);
+    }
     for(const e of f.events||[]){
       if(!e||typeof e.kind!=='string')throw new Error(`Invalid PA event at video frame ${i}.`);
     }
@@ -52,7 +56,8 @@ async function render(){
   }
   const text=await readFile(input,'utf8');
   const {fps,frames}=readTrace(text),sampleCount=Math.round(frames.length/fps*sampleRate);
-  const asset=await build({stdin:{contents:"import {createAudio} from './src/audio.js'; window.createTrainAudio=createAudio;",resolveDir:root},bundle:true,write:false,minify:true,format:'iife'});
+  const engine=process.env.HEADWAY_AUDIO_ENTRY?pathResolve(root,process.env.HEADWAY_AUDIO_ENTRY):'./src/audio.js';
+  const asset=await build({stdin:{contents:`import {createAudio} from ${JSON.stringify(engine)}; window.createTrainAudio=createAudio;`,resolveDir:root},bundle:true,write:false,minify:true,format:'iife'});
   const browser=await chromium.launch({executablePath:await browserPath(),args:['--no-sandbox','--disable-dev-shm-usage']});
   try{
     const page=await browser.newPage({offline:true});
@@ -67,12 +72,16 @@ async function render(){
       const audio=window.createTrainAudio({context:ctx});
       audio.update({...frames[0],time:0});
       if(!await audio.resume()||!await audio.preload())throw new Error('The MBTA audio engine could not preload its field assets.');
-      const events=[];
+      const events=[],controls=[];
       let maxFrameError=0;
       async function step(i){
         const expected=i/fps,current=ctx.currentTime,state=frames[i];
         maxFrameError=Math.max(maxFrameError,Math.abs(current-expected));
         audio.update({...state,time:expected});
+        for(const evt of state.controls||[]){
+          const e={route:state.route,...evt},accepted=audio.control?.(e)===true;
+          controls.push({frame:i,videoTime:expected,audioTime:current,kind:e.kind,route:e.route,accepted});
+        }
         // Preloaded field-sample Promise callbacks must run before the engine proceeds.
         await Promise.resolve();
         for(const evt of state.events||[]){
@@ -111,7 +120,7 @@ async function render(){
       const db=x=>20*Math.log10(Math.max(1e-12,x));
       return{pcm:btoa(chunks.join('')),duration:buf.length/sampleRate,channels:2,frames:frames.length,sampleCount:buf.length,sampleRate,
         maxFrameErrorMs:maxFrameError*1000, peakDbFS:db(peak*gain), rmsDbFS:db(Math.sqrt(rms/a.length)*gain), sourceStereoDifferenceDb:db(Math.sqrt(side/a.length)),
-        exportGain:gain,events};
+        exportGain:gain,events,controls};
     },{fps,frames,sampleRate,sampleCount});
     if(report.maxFrameErrorMs>128/sampleRate*1000+0.0001)throw new Error(`Audio clock drift: ${report.maxFrameErrorMs} ms.`);
     if(requests.length||errors.length)throw new Error(JSON.stringify({requests,errors}));

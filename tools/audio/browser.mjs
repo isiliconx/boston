@@ -37,7 +37,7 @@ await page.evaluate(()=>{
      const t=ctx.currentTime-start;
      if(t>=39){done();return}
      let route='Orange',view='passenger',door=0,speed=0,acceleration=0,curve=0,tunnel=1,wet=0,doorCommand,side=1,nearby,station,variant,muted=t>=36.8;
-     if(t<5.2){door=Math.min(1,Math.max(0,(t-.18)*3.7)); station='North Station'}
+     if(t<5.2){door=Math.min(1,Math.max(0,(t-.82)*3.7)); station='North Station'}
      else if(t<6.8){door=Math.max(0,1-(t-5.55)*2.2);doorCommand='close'}
      else if(t<11){speed=(t-6.8)*3.0;acceleration=1.08;station='Community College'}
      else if(t<21.6){
@@ -60,7 +60,7 @@ await page.evaluate(()=>{
      }
      audio.update({route,variant,station,view,door,doorCommand,side,speed,acceleration,curve,tunnel,wet,nearby,muted,time:t,
       trainId:'qa-'+route,section:tunnel?'tunnel':route==='Mattapan'?'surface':'surface'});
-     if(stage<0&&t>.60){stage=0;event('arrive','North Station','Oak Grove','Orange',1)}
+     if(stage<0&&t>1.84){stage=0;event('arrive','North Station','Oak Grove','Orange',1)}
      if(stage<1&&t>7.0){stage=1;event('depart','Community College','Oak Grove','Orange',-1)}
      if(stage<2&&t>14.25){stage=2;event('approach','Boylston','Riverside','Green-D',1)}
      if(stage<3&&t>24.16){stage=3;event('depart','Suffolk Downs','Wonderland','Blue',1)}

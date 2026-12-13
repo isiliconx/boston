@@ -1,7 +1,18 @@
 import {photoLayer} from './materials.js';
 import * as T from 'three';
 
-const ctex = new Map(), mats = new Map();
+const ctex = new Map(), mats = new Map(), scanMaps=new Map();
+export function stationScan(role){
+  if(scanMaps.has(role))return scanMaps.get(role);
+  const asset=photoLayer('station_'+role);
+  if(!asset)return null;
+  const map=asset.clone();map.colorSpace=T.SRGBColorSpace;map.needsUpdate=true;
+  const packed=photoLayer('station_'+role+'_arm');
+  const normalMap=photoLayer('station_'+role+'_n');
+  const out={map,...(normalMap?{normalMap,normalScale:new T.Vector2(.69,.69)}:{}),
+    ...(packed?{roughnessMap:packed,aoMap:packed,aoMapIntensity:.46}:{})};
+  scanMaps.set(role,out);return out;
+}
 export function random(seed) {
   return () => {
     seed |= 0; seed = seed + 0x6D2B79F5 | 0;
@@ -29,7 +40,13 @@ function texture(c,{repeat=false,linear=false}={}) {
 }
 function makeSurface(name) {
   if(ctex.has(name)) return ctex.get(name);
+  const pbr=stationScan(({paver:'floor',smalltile:'wall',timber:'timber',iron:'iron'})[name]);
+  if(pbr)return pbr;
   const photographed=photoLayer(name==='tar'?'asphalt':name);
+  if(photographed&&name==='concrete'){
+    const color=photographed.clone();color.colorSpace=T.SRGBColorSpace;color.needsUpdate=true;
+    return {map:color,bumpMap:photographed};
+  }
   if(photographed)return {map:photographed,bumpMap:photographed};
   const n=1024, [c,ctx]=canvas(n,n), [b,bctx]=canvas(n,n);
   const diffuse=ctx.createImageData(n,n), bump=bctx.createImageData(n,n);
@@ -42,20 +59,64 @@ function makeSurface(name) {
     const idx=(a,b)=>cellsNoise[(a%div)+cells*(b%div)];
     return T.MathUtils.lerp(T.MathUtils.lerp(idx(ix,iy),idx(ix+1,iy),ux),T.MathUtils.lerp(idx(ix,iy+1),idx(ix+1,iy+1),ux),uy);
   };
+  const tunnel=name.startsWith('tunnel');
   const tile = name==='glaze' ? [8,4] : name==='brick' ? [8,13] : name==='paver' ? [5,5] : name==='smalltile' ? [12,12] : null;
   for(let y=0;y<n;y++) for(let x=0;x<n;x++) {
     const j=(y*n+x)*4, r=rng(), coarse=sample(x,y,4), grain=sample(x,y,16);
     let d=203+(coarse-.5)*47+(grain-.5)*20+(r-.5)*22;
     let v=128+(grain-.5)*40+(r-.5)*28;
-    if(name==='steel'){
-      d=204+(grain-.5)*26+(rng()-.5)*15+(Math.sin(y*.61)*5)+(Math.sin(y*1.9)*5);
-      v=140+(r-.5)*13+Math.sin(y*.71)*4;
+    if(name==='deckcast'){
+      const chalk=sample(x,y,4)*.59+sample(x,y,8)*.41;
+      const cluster=sample(x,y,16);
+      const pit=r<.027?18+34*rng():0;
+      const flow=Math.sin((x*.31+y)*1.18+coarse*6)*1.55;
+      const grit=(r-.5)*22;
+      // Ground mineral grains embedded in broomed Portland cement / terrazzo.
+      // A broad cloudy variation remains visible beyond individual pixels.
+      d=220+(chalk-.5)*62+(cluster-.5)*27+grit+flow-pit+(r>.985?16:0);
+      v=135+(cluster-.5)*24+(r-.5)*27-pit*.73+flow*1.9;
+    }else if(tunnel){
+      const u=x/n,vv=y/n, board=name==='tunnelboard',stone=name==='tunnelblock';
+      const bay=stone?11:board?5:7,courses=stone?12:board?9:5;
+      const row=vv*courses+(stone?.027*Math.sin(u*29+vv*41)+.017*Math.sin(u*61):0), cy=Math.floor(row);
+      const jitter=stone&&cy%2?.488:0;
+      const col=u*bay+jitter+(stone?.027*Math.sin(vv*74+u*8)+.031*Math.sin(vv*37):0),cx=Math.floor(col);
+      const xEdge=Math.min(col-cx,1-col+cx)*n/bay;
+      const yEdge=Math.min(row-cy,1-row+cy)*n/courses;
+      const joint=(stone?Math.min(xEdge,yEdge):Math.min(xEdge*1.87,yEdge))< (stone?3.1:board?1.3:1.68);
+      const faceOffset=Math.sin(cx*15.7+cy*87.02)*(stone?12.5:10.5);
+      const vertical=sample(x,n*.13,16);
+      const wash=Math.pow(Math.max(0,sample(x,n*.17,4)*.61+vertical*.39),2.15);
+      const stain=(sample(x,y,4)*.59+sample(x,y,8)*.41-.5)*93;
+      const streak=wash*(53+46*Math.sin(vv*5+x*.015)**2);
+      const mineral=Math.max(0,vertical-.82)*187*(.41+.59*Math.sin(y*.051+u*8)**2);
+      const grit=(r-.5)*25-((r<.014)?38:0);
+      d=206+stain+faceOffset+grit-streak+(grain-.5)*15+mineral;
+      v=136+(grain-.5)*21+grit*.62;
+      if(joint){d-=stone?24:20;v-=stone?26:15}
+      if(!stone&&yEdge<3.0&&!joint){d+=9;v+=11}
+      if(board){
+        const imprint=Math.sin(y*.94+sample(x,y,4)*1.85)*3.9;
+        d+=imprint;v+=imprint*.65;
+        const xPlug=(u*16+.5)%1-.5,yPlug=(vv*8+.5)%1-.5;
+        const p=Math.hypot(xPlug,yPlug*1.7);
+        if(p<.024){d-=47;v-=33}
+        if(p>.030&&p<.041)d+=14;
+      }
+    }else if(name==='steel'){
+      const wiped=Math.sin(.45*y+coarse*.64)*2.7+Math.sin(y*2.83)*(1.3+(grain-.5)*1.8);
+      d=212+(grain-.5)*25+(rng()-.5)*11+wiped-(r>.994?24:0);
+      v=140+(r-.5)*11+Math.sin(y*.71)*3;
     } else if(name==='tar'){
       d=133+(grain-.5)*47+(r-.5)*57;
       v=130+(grain-.5)*38+(r-.5)*50;
     } else if(name==='concrete'){
       if(r<.012){d-=55; v-=35}
       if(r>.994){d+=32; v+=19}
+    }else if(name==='perforated'){
+      const dx=(x/n*44+.5*(Math.floor(y/n*44)&1)+.5)%1-.5,dy=(y/n*44+.5)%1-.5;
+      const dist=Math.hypot(dx,dy),dark=1-T.MathUtils.smoothstep(dist,.128,.205);
+      d=226-138*dark+(coarse-.5)*10+(r-.5)*6;v=150-67*dark;
     } else if(name==='tactile'){
       const dx=(x/n*7+.5)%1-.5,dy=(y/n*7+.5)%1-.5,dist=Math.hypot(dx,dy);
       const dome=T.MathUtils.clamp((.27-dist)/.09,0,1);
@@ -65,10 +126,10 @@ function makeSurface(name) {
       const brick=name==='brick', shiny=name==='glaze'||name==='smalltile';
       const u=y/n*tile[1],t=x/n*tile[0]+(brick&&Math.floor(u)%2?.5:0);
       const px=Math.min(t%1,1-t%1)*n/tile[0],py=Math.min(u%1,1-u%1)*n/tile[1];
-      const edge=Math.min(px,py), mortar=brick?5:shiny?3:3.7;
+      const edge=Math.min(px,py), mortar=brick?4.1:shiny?2.3:3.7;
       const tileOffset=(Math.sin(Math.floor(t%tile[0])*12.787+Math.floor(u)*78.249)*.5+.5)-.5;
       if(edge<mortar){
-        d=111+(coarse-.5)*25+(r-.5)*16; v=75+(r-.5)*18;
+        d=(shiny?145:113)+(coarse-.5)*25+(r-.5)*16; v=75+(r-.5)*18;
       }else if(edge<mortar+2.8){
         const bevel=T.MathUtils.clamp((edge-mortar)/2.8,0,1);
         d=168+bevel*48+(r-.5)*14; v=83+bevel*68;
@@ -89,6 +150,15 @@ function makeSurface(name) {
       ctx.stroke();
     }
   }
+  if(name==='deckcast'){
+    // Faint pressure-wash swirls, small ghosted marks, and pigment islands.
+    for(let i=0;i<79;i++){
+      const x=rng()*n,y=rng()*n,r=8+rng()*95;
+      const g=ctx.createRadialGradient(x,y,0,x,y,r);
+      g.addColorStop(0,i%3===0?'rgba(68,58,48,.11)':'rgba(97,86,68,.047)');
+      g.addColorStop(1,'rgba(89,80,62,0)');ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2);
+    }
+  }
   const a={map:texture(c,{repeat:true}),bumpMap:texture(b,{repeat:true,linear:true})};
   ctex.set(name,a);
   return a;
@@ -97,16 +167,28 @@ export function surface(name,color,light=0,opts={}) {
   const key=[name,color,light,JSON.stringify(opts)].join('|');
   if(mats.has(key))return mats.get(key);
   const [metal,rough,depth]=({
-    glaze:[.08,.33,.007], smalltile:[.04,.38,.007], brick:[.015,.86,.021],
-    paver:[.025,.76,.012], concrete:[.025,.81,.024], tar:[0,.91,.025],
-    steel:[.54,.36,.007], tactile:[.02,.65,.013], plain:[.04,.63,0]
+    glaze:[.055,.295,.0055], smalltile:[.036,.39,.0055], brick:[.012,.88,.014],
+    paver:[.018,.74,.010], concrete:[.018,.86,.015], tar:[.018,.91,.013],
+    steel:[.62,.32,.0037], tactile:[.025,.63,.008], iron:[.47,.69,.008],
+    timber:[.018,.92,.012], perforated:[.55,.42,.004], plain:[.035,.67,0],
+    deckcast:[.016,.91,.012], tunnelboard:[.02,.88,.026], tunnelblock:[.026,.85,.037], tunnelcast:[.021,.79,.030]
   })[name];
   const tex=name==='plain'?{}:makeSurface(name);
-  const m=new T.MeshStandardMaterial({
+  const physical=!!opts.clearcoat||name==='glaze'||name==='steel'||name==='smalltile'||name==='perforated';
+  const M=physical?T.MeshPhysicalMaterial:T.MeshStandardMaterial;
+  const m=new M({
     color, ...tex, bumpScale:depth, roughness:rough, metalness:metal,
+    ...(physical?{clearcoat:name==='steel'?.34:.53,clearcoatRoughness:name==='steel'?.19:.28}:{}),
     emissive:color, emissiveMap:tex.map??null, emissiveIntensity:light,
     vertexColors:opts.vertexColors??false, side:opts.side??T.FrontSide, ...opts
   });
+  if(m.vertexColors&&light>0){
+    m.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )\n totalEmissiveRadiance *= vColor.rgb;\n#endif');
+    };
+    m.customProgramCacheKey=()=> 'station-vertex-irradiance-v1';
+  }
   mats.set(key,m); return m;
 }
 export function glow(color,intensity=1.4) {
@@ -122,12 +204,13 @@ export function transparentGlass(tint) {
   }));
   return mats.get(k);
 }
-export function textureSign(w,h,paint,light=.48) {
+export function textureSign(w,h,paint,light=.48,opts={}) {
   const [c,ctx]=canvas(w,h);
   paint(ctx,w,h);
   const map=texture(c);
-  return new T.MeshStandardMaterial({
+  const M=opts.clearcoat?T.MeshPhysicalMaterial:T.MeshStandardMaterial;
+  return new M({
     map, emissive:'white', emissiveMap:map, emissiveIntensity:light, roughness:.53, metalness:.03,
-    polygonOffset:true,polygonOffsetFactor:-.5,polygonOffsetUnits:-1
+    polygonOffset:true,polygonOffsetFactor:-.5,polygonOffsetUnits:-1,...opts
   });
 }

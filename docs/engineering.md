@@ -16,11 +16,21 @@ Automatic operation tracks the modeled speed and stop curves. A live ride applie
 
 The sound engine consumes the same velocity, acceleration, curve, train type, door state, tunnel blend, wetness and camera state as the renderer. Short stationary recordings and speech chunks decode inside the browser. The in-engine preview harness writes a per-frame trace and can reproduce the sound on an OfflineAudioContext, without recording the computer microphone or depending on real-time video capture.
 
+## Passengers and independent service
+
+`journey.js` coordinates the traveller, camera, doors and platform world. See [walkable paths](player-crossing.md), [seating](passenger-seats.md) and [island transfers](islands.md). The physics clock never waits on the camera or the passenger. A live platform has a wall-clock deadline and never silently converts a stale approach into a confirmed stop. [Service contracts](platform-service.md)
+
+## Delivery
+
+`tools/binary-packs.mjs` indexes the original encoded clips and surface maps. In the web build, the map, graphics, audio and announcement banks use relative URLs; [hosting](hosting.md) describes the server contract. `src/packs.js` coalesces requests and discards failed work so a later attempt can retry. The standalone file carries the same compressed packs as inert data instead. No cloud voice service or texture CDN is required.
+
 ## Rendering
 
 All raster UI assets are locally embedded, including two fonts and WebGL scene previews. The geographic map is a Canvas 2D renderer that caches projected roads, water, open space and route geometry. It remains usable without 3D graphics hardware. The city, sky and rail-world assets are decompressed on demand. The GPU renderer requests WebGL 2 and streams the visible neighborhood.
 
 The high- and medium-quality paths combine linear HDR lighting with depth-based contact shading, glare, sun shadows and a reflective skyline proxy where supported. Performance mode omits those expensive passes. A device without float render-target support falls back to the base renderer. Scene density is established when boarding. The adaptive render scale is not a guarantee of frame rate. WebGL software rasterizers are particularly slow.
+
+On High, the car uses an oblique mirrored view for side glazing. An interior ray shows the opposite seats, riders and light strips; an exterior ray picks up the surroundings on glass and, more diffusely, body panels. The floor pass samples the visible scene in screen space, so it cannot recover objects out of frame. The water pass is separate. Prepass call and triangle counters are distinct from the main view; neither is a presented frame rate.
 
 ## Source map
 

@@ -15,7 +15,7 @@ const green={
 };
 export const FLEET=Object.freeze({
   red:{...heavy, id:'red', series:'1900-series CRRC', base:1900, width:3.048, length:21.279, H:3.753, shoulder:3.49, floor:1.245, minPlatform:1.232, wheelbase:7.7725,
-       paint:0xcd1823, seats:0xb74b45, routeName:'Red Line', fallback:'ALEWIFE', doors:[-6.75,-2.25,2.25,6.75], map:['Alewife','Harvard','Kendall/MIT','Park St','South Station','JFK/UMass']},
+       paint:0xcd1823, seats:0xc83232, routeName:'Red Line', fallback:'ALEWIFE', doors:[-6.75,-2.25,2.25,6.75], map:['Alewife','Harvard','Kendall/MIT','Park St','South Station','JFK/UMass']},
   red15:{...heavy,id:'red15',series:'01500-series Pullman-Standard',base:1500,width:3.048,length:21.20,H:3.76,shoulder:3.48,floor:1.245,minPlatform:1.232,wheelbase:7.72,
        paint:0xb12a32,face:0xd2c5a9,metal:false,shell:0xdfdbca,roof:0x9c9b91,rail:0xd6dad9,seats:0x624e63,nose:.145,heavyOld:true,routeName:'Red Line',fallback:'ASHMONT',
        doors:[-6.78,-2.26,2.26,6.78],map:['Alewife','Harvard','Kendall/MIT','Park St','South Station','JFK/UMass']},
@@ -28,7 +28,7 @@ export const FLEET=Object.freeze({
   red18:{...heavy, id:'red18', series:'01800-series Bombardier', base:1800, width:3.048, length:21.279, H:3.753, shoulder:3.51, floor:1.245, minPlatform:1.232, wheelbase:7.77,
        paint:0xbe2431, face:0xafbbbd, rail:0xd6dad9, seats:0x716e82, nose:.19, routeName:'Red Line', fallback:'ALEWIFE', doors:[-6.75,-2.25,2.25,6.75], map:['Alewife','Harvard','Kendall/MIT','Park St','South Station','JFK/UMass']},
   orange:{...heavy, id:'orange',series:'1400-series CRRC',base:1400,width:2.819,length:19.914,H:3.651,shoulder:3.4,floor:1.137,minPlatform:1.118,threshold:1.118,sill:.86,
-       windowBottom:2.00,windowTop:2.88,wheelbase:7.0865,paint:0xe78424,seats:0xde7221,routeName:'Orange Line',fallback:'FOREST HILLS', doors:[-5.96,0,5.96], map:['Oak Grove','Malden Ctr','Wellington','North Station','Downtown Crossing','Back Bay','Forest Hills']},
+       windowBottom:2.00,windowTop:2.88,wheelbase:7.0865,paint:0xe78424,seats:0xe55e1b,routeName:'Orange Line',fallback:'FOREST HILLS', doors:[-5.96,0,5.96], map:['Oak Grove','Malden Ctr','Wellington','North Station','Downtown Crossing','Back Bay','Forest Hills']},
   blue:{...heavy,id:'blue',series:'0700-series Siemens',base:700,width:2.819,length:14.884,H:3.899,shoulder:3.56,floor:1.128,minPlatform:1.12,threshold:1.12,sill:.93,
        windowBottom:1.99,windowTop:2.95,wheel:.335,wheelbase:5.23,bogieAxle:1.83,nose:.36,doorW:1.34,doorH:1.92,paint:0x2580b4,face:0xaab8bc,wall:0xb5c5cb,
        rail:0xd6dad9,seats:0x243849,polymer:0x758e9c,deck:0x626b82,pantograph:true,routeName:'Blue Line',fallback:'WONDERLAND',doors:[-3.65,3.65],map:['Bowdoin','State','Aquarium','Airport','Orient Heights','Revere Beach','Wonderland']},

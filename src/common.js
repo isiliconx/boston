@@ -21,34 +21,7 @@ export const localClock=seconds=>bostonClock.format(seconds*1000);
 export const hourOf=seconds=>{const [h,m]=military.format(seconds*1000).split(':').map(Number);return h+m/60};
 export const weatherNames={clear:'Clear',clouds:'Cloudy',rain:'Rain',mist:'Fog',snow:'Snow'};
 export const weatherIcon=name=>name==='clear'?'sunny':name;
-const waiting=new Map();
-export const loadAsset=async (name,raw=false)=>{
- if(waiting.has(name))return waiting.get(name);
- const job=(async()=>{
-  const tag=document.getElementById('bin-'+name);
-  let bytes;
-  if(tag){
-   if(Uint8Array.fromBase64)bytes=Uint8Array.fromBase64(tag.textContent);
-   else{
-    const binary=atob(tag.textContent);bytes=new Uint8Array(binary.length);
-    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
-   }
-   tag.remove();
-  }else{
-   const response=await fetch('./assets/'+name+'.bin');
-   if(!response.ok)throw new Error('Could not load '+name+' (HTTP '+response.status+'). Try reloading this page.');
-   bytes=new Uint8Array(await response.arrayBuffer());
-  }
-  if(raw&&(bytes[0]!==31||bytes[1]!==139))return bytes.buffer;
-  if(bytes[0]!==31||bytes[1]!==139)throw new Error('Missing data for '+name+'. Please reload.');
-  if(!window.DecompressionStream)throw new Error('A current version of Safari, Chrome, Firefox, or Edge is needed to load the geographic data.');
-  const zip=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const response=new Response(zip);
-  return raw?response.arrayBuffer():response.json();
- })();
- waiting.set(name,job);
- try{return await job}catch(e){waiting.delete(name);throw e}
-};
+export {optionalAsset,loadAsset} from './packs.js';
 let toastTimer;
 export function toast(message,ms=3300){
  const el=$('toast');el.textContent=message;el.hidden=false;

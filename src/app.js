@@ -81,7 +81,7 @@ const atlas=new Atlas($('atlas'),network,stations,{
  scale:(px,label)=>{setText('scaleText',label);$('scaleLine').style.width=px+'px'}
 });
 atlas.reduced=settings.reduced;
-const game=new Experience({network,paths,settings,getFleet:()=>traffic.current,now:()=>traffic.time,
+const game=new Experience({network,paths,settings,timetable,platformInputs:()=>traffic.platformInputs(),resumeService:()=>traffic.resumeService(),getFleet:()=>traffic.current,now:()=>traffic.time,
  onExit:()=>{
    atlas.resize();show('home');traffic.refresh(false,true);
    if(selected)atlas.locator(selected,false);
@@ -295,7 +295,7 @@ function launchTour(index){
  if(t.d!=null)v={...v,d:t.d,speed:t.speed,status:'IN_TRANSIT_TO',stationId:null,stopId:null};
  if(t.fleet)v.fleet=t.fleet;
  manualWeather();settings.hour=t.hour;settings.sun='normal';settings.weather=t.weather;
- closeSearch();select(v);game.start(v,'ride',t);
+ closeSearch();select(v);game.start(v,t.mode||'ride',t);
 }
 function command(b){
  const d=b.dataset,id=d.do;
@@ -390,7 +390,7 @@ document.addEventListener('keydown',e=>{
  if(e.key==='/'){e.preventDefault();$('finder').focus()}
  else if(e.key==='?')helpPanel();
 });
-window.addEventListener('pagehide',()=>{if(game.active)game.freeze(true)});
+window.addEventListener('pagehide',()=>{if(game.active&&!game.journey?.live)game.freeze(true)});
 window.addEventListener('resize',()=>{if(game.active)game.dirty=true});
 renderLines();
 traffic.init();

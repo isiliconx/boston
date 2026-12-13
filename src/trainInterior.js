@@ -1,12 +1,15 @@
-import * as T from 'three';
-import {Batch,clamp,frame,mix,rrect,silk} from './trainGeo.js';
+import {pccSaloon} from './pcc-saloon.js';
+import {isCRRC,carriageLiner,formedSeat,glazedGuard,bulkhead} from './appointments.js';
+import {clamp,frame,mix,rrect,silk} from './trainGeo.js';
 import {bodyHalf,cabOffset} from './trainBody.js';
 import {carSideX,insideFloor,sideDoors} from './trainSpec.js';
 import {frontOffset} from './trainFace.js';
+import {trainStair} from './train-stairs.js';
 
 const xFloorUv=(x,y,z)=>[x*.78,z*.78];
 function seat(b,m,p,x,s,z,w,y,transverse=false,detail=true){
   const S=(...a)=>detail?b.round(...a):b.box(...a.slice(0,7));
+  if(isCRRC(p)&&!transverse)return formedSeat(b,m,p,x,s,z,w,y,detail);
   const y0=y+.375;
   if(transverse){
     S(m.silver,x,y0-.04,z,w,.125,.439,.031);
@@ -31,13 +34,14 @@ function pole(b,m,p,s,z,floor,H){
     b.tube(m.rail,[[x,floor+.044,z],[x,floor+.62,z],[x,H-.58,z],[x+s*.049,H-.24,z],[x+s*.124,H-.115,z]],.022,7);
   }
 }
-function doorInterior(b,m,p,at,s,z,H) {
+function doorInterior(b,m,p,at,s,z,H,detail) {
   const floor=insideFloor(p,z), top=Math.min(p.shoulder-.12,floor+p.doorH);
   const x=s*(p.width*.5-.19);
   const w=p.doorW*.5;
   for(const dir of [-1,1]){
     const a=z+dir*(w+.095);
-    if(p.heritage||p.articulated) {
+    if(isCRRC(p))glazedGuard(b,m,p,s,a,dir,floor,detail);
+    else if(p.heritage||p.articulated) {
       b.tube(m.rail,[[x,floor+.38,a],[x-s*.05,floor+.552,a],[x-s*.06,floor+1.20,a],[x-s*.021,floor+1.42,a]],.020,7);
     } else {
       b.rod(m.rail,[x,floor+.414,a],[x-s*.056,top-.104,a],.023,8);
@@ -60,10 +64,21 @@ export function sectionInterior({b,m,p,atlas,lo,hi,cabFront=false,cabBack=false,
   const L=hi-lo;
   const zstart=lo+(cabFront?cabOffset(p)+.03:.091),zend=hi-(cabBack?cabOffset(p)+.03:.091);
   if(zend<=zstart)return;
+  if(p.id==='pcc')return pccSaloon({b,m,p,atlas,start:zstart,end:zend,detail});
   const mid=(zstart+zend)*.5,span=zend-zstart;
-  b.box(m.ivory,0,crown+.02,mid,p.width*.76,.083,span);
+  b.box(m.ceiling,0,crown+.02,mid,p.width*.76,.083,span);
+  if(isCRRC(p)){
+    const W=width*.46;
+    for(const s of [-1,1]){
+      b.box(m.vent,s*W,crown-.037,mid,.033,.033,span);
+      b.box(m.chrome,s*(W-.018),crown-.041,mid,.006,.019,span);
+      b.box(m.grip,s*(W-.006),crown-.056,mid,.008,.007,span);
+    }
+    for(let zz=zstart+1.28;zz<zend-.2;zz+=1.36)b.box(m.polymer,0,crown-.022,zz,W*2,.003,.003);
+  }
   for(const s of [-1,1]){
     b.box(m.ivory,s*width*.771,crown-.043,mid,width*.474,.068,span,0,0,-s*.246);
+    if(isCRRC(p))continue;
     if(!p.heritage) {
       b.box(m.chrome,s*width*.525,crown-.082,mid,.103,.033,span-.058);
       b.box(m.lamps,s*width*.525,crown-.101,mid,.069,.026,span-.078);
@@ -75,8 +90,9 @@ export function sectionInterior({b,m,p,atlas,lo,hi,cabFront=false,cabBack=false,
       }
     }
   }
-  if(detail) {
-    const n=Math.floor(L/.60);
+  if(!p.heritage)carriageLiner(b,m,p,atlas,zstart,zend,detail);
+  if(detail||!p.heritage) {
+    const n=!detail||isCRRC(p)?0:Math.floor(L/.60);
     for(let i=0;i<n;i++){
       const z=mix(zstart,zend,(i+.5)/n);
       b.box(m.polymer,0,crown-.027,z,.271,.006,.024);
@@ -87,14 +103,19 @@ export function sectionInterior({b,m,p,atlas,lo,hi,cabFront=false,cabBack=false,
       for(let q=0;q<6;q++)b.box(m.rubber,0,crown-.062,z+(q-2.5)*.027,.236,.008,.009);
     }
     for(const s of [-1,1]){
-      const atx=s*width*.663;
-      b.rod(m.rail,[atx,crown-.21,zstart+.12],[atx,crown-.21,zend-.14],.021,8);
+      const atx=s*width*.640;
+      b.rod(m.rail,[atx,crown-.21,zstart+.12],[atx,crown-.21,zend-.14],.0205,12);
       // Eyelets are shaded as a single mesh; the straps are different lengths.
-      if(!p.heritage)for(let z=zstart+.73;z<zend-.46;z+=.76){
+      if(!p.heritage)for(let z=zstart+.73;z<zend-.46;z+=isCRRC(p)?.975:.76){
         const y=crown-.205,h=.213+(Math.floor((z-zstart)/.57)%2)*.035;
-        const x=atx+s*.024;
-        b.box(m.rubber,x,y-.043,z,.041,.091,.028,0,0,.105);
-        b.tube(m.polymer,[[x,y-.071,z-.029],[x,y-h*.63,z-.071],[x,y-h,z-.041],[x,y-h,z+.048],[x,y-h*.67,z+.072],[x,y-.075,z+.026]],.009,4);
+        const x=atx;
+        if(detail){
+         b.rod(m.chrome,[x,y-.005,z-.022],[x,y-.005,z+.022],.0247,11);
+         b.rod(m.grip,[x,y-.005,z-.017],[x,y-.005,z+.017],.025,11);
+         b.rod(m.chrome,[x-.014,y-.045,z],[x+.014,y-.045,z],.005,8);
+        }
+        b.box(m.grip,x,y-.042,z,.022,.078,.039);
+        b.tube(m.grip,[[x,y-.061,z-.011],[x,y-h*.54,z-.047],[x,y-h*.84,z-.063],[x,y-h,z-.037],[x,y-h,z+.037],[x,y-h*.84,z+.063],[x,y-h*.54,z+.047],[x,y-.061,z+.011]],.0075,detail?6:4);
       }
     }
   }
@@ -105,7 +126,7 @@ export function sectionInterior({b,m,p,atlas,lo,hi,cabFront=false,cabBack=false,
     for(const z of D){
       if(z-p.doorW*.5>zlast)gaps.push([zlast,z-p.doorW*.5-.10]);
       zlast=Math.max(zlast,z+p.doorW*.5+.1);
-      doorInterior(b,m,p,atlas,s,z,crown);
+      doorInterior(b,m,p,atlas,s,z,crown,detail);
     }
     if(zend>=zlast)gaps.push([zlast,zend]);
     const modern=p.id==='red'||p.id==='orange'||p.id==='type9'||p.id==='type8';
@@ -133,7 +154,7 @@ export function sectionInterior({b,m,p,atlas,lo,hi,cabFront=false,cabBack=false,
         } else {
           for(let j=0;j<seats;j++){
             const z=mix(a,c,(j+.5)/seats);
-            seat(b,m,p,s*(width-.326),s,z,len/seats-.026,insideFloor(p,z),false,detail);
+            seat(b,m,p,s*(width-.326),s,z,len/seats-(isCRRC(p)?0:.026),insideFloor(p,z),false,detail);
           }
         }
       } else {
@@ -144,13 +165,30 @@ export function sectionInterior({b,m,p,atlas,lo,hi,cabFront=false,cabBack=false,
           if(p.heritage && s===-1 && width>1.20)seat(b,m,p,s*(width-.86),-1,z,.39,insideFloor(p,z),true,detail);
         }
       }
-      if(detail){
+      if(detail&&!isCRRC(p)){
         if(len>1.17)pole(b,m,p,s,a+.19,insideFloor(p,a+.19),crown);
         if(len>2.13)pole(b,m,p,s,c-.19,insideFloor(p,c-.19),crown);
       }
-      if(len>1.79&&modern){
-        const spot=clamp(p.windowTop+.127,p.windowTop+.07,crown-.093);
-        silk(b,atlas,'map',[s*(carSideX(p,spot)-.112),spot,center],Math.min(len-.26,1.94),.125,[0,0,s]);
+      if(len>1.58&&!p.heritage){
+        const cr=isCRRC(p),spot=clamp(p.windowTop+.123,p.windowTop+.081,crown-.122);
+        const W=Math.min(len-.23,cr?1.914:1.802);
+        const a=cr?.089:.156,X=cr?width-.254:carSideX(p,spot)-.169;
+        b.round(m.ivory,s*X,spot,center,.024,.183,W+.033,.009,0,0,s*a);
+        silk(b,atlas,'map',[s*(X-.0145),spot,center],W,.166,[0,0,s],[-s*Math.sin(a),Math.cos(a),0]);
+        if(cr&&len>2.20){
+         const atY=insideFloor(p,center)+.985,atZ=center-s*len*.301;
+         const xx=s*(width-.129);
+         b.round(m.ivory,xx,atY,atZ,.027,.179,.42,.013);
+         silk(b,atlas,'placard',[xx-s*.016,atY,atZ],.324,.102,[0,0,s]);
+        }
+        if(!cr&&detail&&len>2.46){
+         const xx=s*(width-.116),atY=p.windowTop-.268,atZ=center-s*(len*.5-.248);
+         b.round(m.vent,xx,atY,atZ,.029,.488,.305,.013);
+         b.box(m.ivory,xx-s*.018,atY,atZ,.009,.464,.292);
+         silk(b,atlas,center*s>0?'music':'harbor',[xx-s*.027,atY,atZ],.271,.147,[0,0,s]);
+         silk(b,atlas,'notice',[xx-s*.027,atY-.149,atZ],.271,.125,[0,0,s]);
+         silk(b,atlas,'placard',[xx-s*.027,atY+.147,atZ],.271,.086,[0,0,s]);
+        }
       }
       if(detail&&len>2.45&&Math.abs(center-left)<4.42) {
         const atY=p.windowBottom-.18;
@@ -158,7 +196,7 @@ export function sectionInterior({b,m,p,atlas,lo,hi,cabFront=false,cabBack=false,
       }
     }
   }
-  if(detail&&span>.65){
+  if(detail&&span>.65&&!isCRRC(p)){
     for(let j=0;j<Math.ceil(span/1.55);j++) {
       const z=zstart+.49+j*1.55;
       if(z>zend)break;
@@ -206,81 +244,6 @@ export function articulationInterior(b,m,p){
   b.box(m.lamps,0,T-.067,0,.42,.031,.073);
 }
 
-function crrcPanel(b,m,atlas,B,H,atX,sign,z,detail) {
-  const X=x=>atX+x*(sign<0?1:-1);
-  const yc=B+.937;
-  const tilt=-sign*.109, cor=Math.cos(tilt), si=Math.sin(tilt);
-  const up=[0,cor,si];
-  const right=[-sign,0,0];
-  const panelZ=z(.520);
-  b.round(m.polymer,atX,B+.483,z(.536),1.22,.858,.489,.049);
-  b.round(m.primer,atX,yc,panelZ,1.25,.452,.165,.029,tilt);
-  b.round(m.rubber,atX,yc,z(.617),1.194,.400,.066,.024,tilt);
-  b.round(m.polymer,atX,yc+.221,z(.537),1.267,.066,.174,.026,tilt);
-  b.round(m.polymer,atX,B+.760,z(.812),1.29,.122,.465,.041,sign*.064);
-  b.round(m.rubber,X(-.12),B+.831,z(.866),.709,.018,.362,.020,sign*.064);
-  b.round(m.rubber,X(.492),B+.839,z(.836),.247,.018,.373,.020,sign*.064);
-  b.box(m.chrome,X(.598),B+.665,z(.962),.027,.026,.213);
-  if(!detail)return null;
-  for(const [dx,dy,W,D,key] of [[-.103,.027,.400,.322,'cabScreen'],[.327,.029,.313,.317,'speedScreen'],[-.451,.014,.178,.312,'auxScreen']]) {
-    const x=X(dx),y=yc+dy,zz=z(.660)+dy*si;
-    b.round(m.wheel,x,y,zz,W+.018,D+.017,.029,.012,tilt);
-    silk(b,atlas,key,[x,y,zz-sign*.016],W,D,right,up);
-  }
-  const dialX=X(.327), dialY=yc+.036, dialZ=z(.686);
-  const needle=new T.Group();
-  const n=new Batch();
-  n.rod(m.amber,[0,0,0],[.101,0,0],.0027,6);
-  n.rod(m.chrome,[0,0,sign*.004],[0,0,-sign*.005],.0063,10);
-  n.finish(needle);
-  needle.position.set(dialX,dialY,dialZ);
-  for(let j=0;j<8;j++)for(const s of [0,1]) {
-    const dx=.523+s*.048,dy=.151-j*.040, y=yc+dy;
-    const lamp=j<3&&s===0?m.amber:j===0&&s===1?m.indicator:j===5&&s===1?m.rail:m.dial;
-    b.round(m.silver,X(dx),y,z(.651)+dy*si,.038,.031,.018,.005,tilt);
-    b.round(lamp,X(dx),y,z(.666)+dy*si,.028,.023,.014,.004,tilt);
-  }
-  for(let row=0;row<3;row++)for(let j=0;j<4;j++){
-    const x=X(-.342+j*.139),atZ=z(.74+row*.094);
-    b.round(m.chrome,x,B+.849,atZ,.094,.018,.070,.007);
-    b.round(m.ivory,x,B+.861,atZ,.074,.022,.054,.007,sign*.083);
-  }
-  for(const [x0,k] of [[-.441,m.rail],[-.31,m.indicator],[.214,m.dial]]) {
-    const z0=z(.982),x=X(x0);
-    b.rod(m.rubber,[x,B+.843,z0],[x,B+.856,z0],.035,10);
-    b.rod(k,[x,B+.852,z0],[x,B+.888,z0],.028,10);
-  }
-  for(let j=0;j<4;j++){
-    const x=X(-.25+j*.139),z0=z(1.000);
-    b.rod(m.silver,[x,B+.851,z0],[x,B+.863,z0],.039,12);
-    b.rod(m.rubber,[x,B+.861,z0],[x,B+.889,z0],.031,10);
-    b.box(m.polymer,x,B+.889,z0,.057,.012,.019);
-  }
-  const dx=X(.492),dy=B+.863,dz=z(.862);
-  b.rod(m.chrome,[dx,dy-.03,dz],[dx,dy,dz],.116,12);
-  b.round(m.rubber,dx,dy+.001,dz,.214,.035,.198,.016);
-  const lever=new T.Group();const ctr=new Batch();
-  ctr.rod(m.chrome,[0,0,0],[0,.123,.018],.014,10);
-  ctr.round(m.rubber,0,.125,.022,.128,.043,.059,.017);
-  ctr.finish(lever);lever.position.set(dx,dy+.023,dz);
-  const sx=X(-.543);
-  b.round(m.rubber,sx,B+1.367,z(.605),.081,.158,.038,.014);
-  b.tube(m.rubber,[[sx,B+1.31,z(.623)],[sx-.034,B+1.255,z(.706)],[sx-.023,B+1.239,z(.761)],
-    [sx+.012,B+1.196,z(.741)],[sx+.041,B+1.146,z(.708)]],.010,6);
-  const jx=X(.597);
-  b.round(m.primer,jx,B+1.570,z(.395),.164,.408,.086,.016);
-  for(const cy of [B+1.475,B+1.648]){
-    b.rod(m.chrome,[jx,cy,z(.446)],[jx,cy,z(.463)],.065,16);
-    silk(b,atlas,'pressure',[jx,cy,z(.465)],.118,.118,right);
-  }
-  const chairZ=z(1.73);
-  b.rod(m.primer,[atX,B+.10,chairZ],[atX,B+.43,chairZ],.084,12);
-  b.round(m.rubber,atX,B+.51,chairZ,.43,.144,.42,.042);
-  b.round(m.rubber,atX,B+.793,z(1.91),.44,.512,.126,.045,sign*.077);
-  b.round(m.primer,atX,B+1.107,z(1.936),.23,.153,.119,.044);
-  for(const s of [-1,1])b.round(m.rubber,atX+s*.249,B+.708,chairZ,.061,.049,.286,.022);
-  return {needle,lever,sign};
-}
 export function cabin({b,m,p,atlas,front=true,detail=true}) {
   const sign=front?-1:1, A=bodyHalf(p), P=cabOffset(p);
   const z=d=>sign*(A-d);
@@ -289,13 +252,44 @@ export function cabin({b,m,p,atlas,front=true,detail=true}) {
   const centerline=p.heritage?-.18:p.articulated?-.26:.72;
   const q=front?1:-1, X=x=>q*x;
   const w=half-.092;
+  const cabinStairs=[-1,1].flatMap(side=>sideDoors(p,side).map(at=>trainStair(p,at,side)).filter(Boolean));
   const shave=(mat,y,xOuter,bias)=>{
-    const w=carSideX(p,y)-xOuter;const ends=14;
-    for(let j=0;j<ends;j++){
-      const x=mix(-w,w,j/ends), x2=mix(-w,w,(j+1)/ends);
-      const a=z(frontOffset(p,x,y)+bias), aa=z(frontOffset(p,x2,y)+bias);
-      const k=z(P+.057);
-      b.quad(mat,[x,y,a],[x2,y,aa],[x2,y,k],[x,y,k],[[x*.78,a*.78],[x2*.78,aa*.78],[x2*.78,k*.78],[x*.78,k*.78]]);
+    const w=carSideX(p,y)-xOuter;
+    const notches=mat===m.deck?cabinStairs:[];
+    const seam=Array.from({length:15},(_,j)=>mix(-w,w,j/14));
+    for(const stair of notches)if(stair.inner<w)seam.push(stair.side*stair.inner);
+    seam.sort((a,b)=>a-b);
+    const cut=(poly,at,sgn)=>{
+      if(!Number.isFinite(at))return poly;
+      const out=[];
+      for(let i=0;i<poly.length;i++){
+        const A=poly[i],C=poly[(i+1)%poly.length],a=(A[1]-at)*sgn,c=(C[1]-at)*sgn;
+        if(a>=0)out.push(A);
+        if((a<0&&c>0)||(a>0&&c<0))out.push([mix(A[0],C[0],a/(a-c)),at]);
+      }
+      return out;
+    };
+    for(let j=1;j<seam.length;j++){
+      const x=seam[j-1],x2=seam[j],mid=(x+x2)*.5;
+      if(x2-x<.0001)continue;
+      const a=z(frontOffset(p,x,y)+bias),aa=z(frontOffset(p,x2,y)+bias),k=z(P+.057);
+      const apertures=notches.filter(stair=>mid*stair.side>stair.inner&&stair.maxZ>Math.min(a,aa,k)&&stair.minZ<Math.max(a,aa,k))
+        .sort((u,v)=>u.minZ-v.minZ);
+      if(!apertures.length){
+        b.quad(mat,[x,y,a],[x2,y,aa],[x2,y,k],[x,y,k],[[x*.78,a*.78],[x2*.78,aa*.78],[x2*.78,k*.78],[x*.78,k*.78]]);
+      }else{
+        const poly=[[x,a],[x2,aa],[x2,k],[x,k]];
+        let cursor=-Infinity;
+        const floor=(lo,hi)=>{
+          const chunk=cut(cut(poly,lo,1),hi,-1);
+          if(chunk.length>2)b.shape(mat,chunk.map(([x,z])=>[x*.78,z*.78]),[],(x,z)=>[x/.78,y,z/.78]);
+        };
+        for(const stair of apertures){
+          if(cursor<stair.minZ)floor(cursor,stair.minZ);
+          cursor=Math.max(cursor,stair.maxZ);
+        }
+        floor(cursor,Infinity);
+      }
     }
   };
   shave(m.deck,B+.003,.084,.099);
@@ -303,85 +297,40 @@ export function cabin({b,m,p,atlas,front=true,detail=true}) {
   b.box(m.lamps,0,H-.014,z(P*.85),.437,.029,.12);
   if(!p.heritage){
     if(p.articulated) {
-      const panel=(x,y)=>[X(x),y,z(P+.005)];
+      const nominal=z(P+.005);
+      const entry=cabinStairs.find(t=>t.side===q&&nominal>t.minZ&&nominal<t.maxZ);
+      // Put the partition behind the whole boarding bay on stepped trams,
+      // not down the middle of the front door. The driver position is unchanged.
+      const panelZ=entry?(sign<0?entry.maxZ:entry.minZ)-sign*.113:nominal;
+      const panel=(x,y)=>[X(x),y,panelZ];
       const hull=rrect(-.079,B+.00,w,H,.035);
       const hole=rrect(.082,B+.96,w-.10,H-.13,.074);
       b.shape(m.ivory,hull,[hole],panel);
-      b.shape(m.glass,hole,[],(x,y)=>[X(x),y,z(P+.015)]);
+      b.shape(m.glass,hole,[],(x,y)=>[X(x),y,panelZ-sign*.010]);
       frame(b,m.rubber,.074,B+.95,w-.088,H-.121,.079,.034,panel);
-      b.rod(m.rail,[X(.035),B+.08,z(P+.036)],[X(.035),B+1.4,z(P+.036)],.022,7);
+      b.rod(m.rail,[X(.035),B+.08,panelZ-sign*.031],[X(.035),B+1.4,panelZ-sign*.031],.022,7);
     } else {
-      const panel=(x,y)=>[X(x),y,z(P+.025)];
-      const hole=rrect(-.26,B+.931,.27,H-.19,.067);
-      b.shape(m.polymer,rrect(-w,B,w,H,.020),[hole],panel);
-      b.shape(m.glass,hole,[],(x,y)=>[X(x),y,z(P+.015)]);
-      frame(b,m.rubber,-.267,B+.921,.279,H-.181,.075,.041,panel);
-      b.box(m.silver,X(.331),B+.94,z(P+.053),.069,.235,.021);
-      silk(b,atlas,'warning',[0,B+.819,z(P+.047)],.37,.073,[-q,0,0]);
-      silk(b,atlas,'exit',[0,H-.077,z(P+.047)],.19,.061,[-q,0,0]);
+      bulkhead(b,m,p,atlas,B,H,w,z,P,q,detail);
     }
   }
-  if(p.id==='red'||p.id==='orange')return crrcPanel(b,m,atlas,B,H,X(centerline),sign,z,detail);
-  const dc=B+.852, cw=p.heritage?.79:p.articulated?1.10:1.28;
-  const controlZ=z(p.heritage?.477:p.articulated?.45:.41), atZ=z(p.heritage?.642:p.articulated?.601:.582), atX=X(centerline);
-  b.round(m.polymer,atX,dc-.081,controlZ,cw,.326,.602,.074);
-  b.round(m.rubber,atX,dc+.081,atZ,cw+.037,.125,.476,.061,sign*.124);
-  b.box(m.chrome,atX,dc+.053,z(.82),cw*.902,.022,.078,sign*.099);
-  if(!p.heritage){
-    b.round(m.silver,X(-.76),B+.718,z(.465),.412,.157,.521,.053);
-    b.round(m.polymer,X(-.735),B+.798,z(.489),.372,.041,.453,.032);
-  } else {
-    b.round(m.polymer,X(-.59),B+.778,z(.57),.25,.140,.32,.04);
-    b.round(m.chrome,X(-.647),B+.86,z(.592),.152,.027,.226,.016);
+  const atX=X(centerline);
+  // The operating end has its own animated desk. Unattended cab ends only
+  // need the outer cabinet and fabric seat visible through their glass.
+  if(!detail){
+    const W=p.heritage?.79:p.articulated?1.01:1.13;
+    b.round(m.polymer,atX,B+.65,z(.48),W,.57,.36,.037);
+    b.round(m.rubber,atX,B+.944,z(.52),W,.244,.124,.024,sign*.093);
+    b.round(m.vent,atX,B+.754,z(.68),W,.102,.36,.035);
+    b.box(m.dial,atX,B+.956,z(.591),W*.42,.167,.007,sign*.093);
   }
-  b.box(m.rubber,atX,B+.212,z(.878),.496,.399,.061);
-  for(const s of [-1,1]) for(let j=0;j<4;j++)
-    b.box(m.primer,atX+s*.10,B+.328,z(.917)+(j*.011),.133,.012,.017);
-  if(detail){
-    const chairZ=z(P-.27);
-    b.rod(m.primer,[atX,B+.12,chairZ],[atX,B+.45,chairZ],.085,10);
-    b.round(m.seat,atX,B+.513,chairZ,.438,.103,.429,.048);
-    b.round(m.seat,atX,B+.793,z(P-.098),.457,.528,.132,.053,sign*.09);
-    b.round(m.rubber,atX,B+1.133,z(P-.069),.254,.163,.117,.047);
-    b.round(m.rubber,atX-.252,B+.699,chairZ,.062,.061,.299,.022);
-    if(!p.heritage) {
-      const monitorW=p.id==='blue'?.272:.344;
-      b.round(m.rubber,atX-q*.081,dc+.28,z(.326),monitorW+.048,.206,.107,.018,sign*.073);
-      silk(b,atlas,'cabScreen',[atX-q*.081,dc+.28,z(.392)],monitorW,.169,[q,0,0]);
-    }
-    const radius=p.heritage?.103:.081;
-    const dialX=atX+q*.295,dialY=dc+(p.heritage?.188:.241),dialZ=z(.401);
-    b.rod(m.chrome,[dialX,dialY,z(.333)],[dialX,dialY,dialZ],radius*1.05,18);
-    silk(b,atlas,'dial',[dialX,dialY,dialZ-sign*.001],radius*2,radius*2,[q,0,0]);
-    const dx=atX-q*.352,dy=dc+.155,dz=z(.629);
-    b.rod(m.rubber,[dx,dy-.055,dz],[dx,dy,dz],.126,8);
-    b.rod(m.silver,[dx,dy,dz],[dx,dy+.034,dz],.095,10);
-    for(let row=0;row<2;row++)for(let j=0;j<4;j++) {
-      const bx=atX+q*(.139+j*.061), bz=z(.648+row*.076);
-      b.round(m.chrome,bx,dc+.149,bz,.049,.018,.048,.008);
-      b.round((j+row)%4===3?m.indicator:(j+row)%3===0?m.amber:j===2?m.dial:m.polymer,bx,dc+.162,bz,.034,.016,.035,.006);
-    }
-    const ex=atX+q*.519,ez=z(.576);
-    b.rod(m.indicator,[ex,dc+.143,ez],[ex,dc+.177,ez],.047,12);
-    b.rod(m.indicator,[ex,dc+.173,ez],[ex,dc+.189,ez],.065,14);
-    b.rod(m.primer,[ex,dc+.153,z(.707)],[ex,dc+.194,z(.707)],.045,12);
-    b.tube(m.rubber,[[X(-.56),H-.242,z(.392)],[X(-.51),H-.407,z(.471)],[X(-.632),H-.505,z(.522)],[X(-.743),dc+.175,atZ]],.014,7);
-    b.round(m.rubber,X(-.57),H-.206,z(.35),.098,.189,.059,.025);
-    for(let j=0;j<5;j++)b.box(m.rail,X(-.62),H-.15-j*.039,z(.393),.023,.020,.007);
-    const g=new T.Group();
-    const n=radius*.76;
-    const needle=new Batch();
-    needle.rod(m.indicator,[0,0,0],[n,0,0],.005,5);
-    needle.rod(m.silver,[0,0,sign*.004],[0,0,-sign*.008],.012,10);
-    needle.finish(g);
-    g.position.set(dialX,dialY,dialZ-sign*.009);
-    const lever=new T.Group();
-    const lb=new Batch();
-    lb.rod(m.chrome,[0,0,0],[0,.168,.048],.018,8);
-    lb.round(m.rubber,0,.174,.053,.190,.058,.071,.025);
-    lb.finish(lever);
-    lever.position.set(dx,dy+.034,dz);
-    return {needle:g,lever,sign};
+  const seatZ=z(P-.29);
+  b.rod(m.primer,[atX,B+.025,seatZ],[atX,B+.468,seatZ],.088,12);
+  b.rod(m.chrome,[atX,B+.32,seatZ],[atX,B+.465,seatZ],.061,12);
+  b.round(m.rubber,atX,B+.492,seatZ,.437,.144,.421,.054);
+  b.round(m.rubber,atX,B+.79,z(P-.10),.454,.512,.131,.052,sign*.077);
+  b.round(m.primer,atX,B+1.107,z(P-.073),.233,.155,.118,.047);
+  for(const s of [-1,1]){
+    b.round(m.rubber,atX+s*.246,B+.706,seatZ,.057,.047,.295,.022);
+    b.rod(m.primer,[atX+s*.229,B+.47,z(P-.20)],[atX+s*.246,B+.708,z(P-.20)],.023,6);
   }
-  return null;
 }

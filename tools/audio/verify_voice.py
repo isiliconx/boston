@@ -13,6 +13,7 @@ def main():
     opts.add_argument("--model",required=True,type=Path)
     opts.add_argument("--assets",type=Path,default=Path("assets/audio"))
     opts.add_argument("--out",type=Path,default=Path("qa/audio/pa-recognition.json"))
+    opts.add_argument("--banks",nargs="+",choices=["rapid","light","pcc","platform"])
     args=opts.parse_args()
     matrix={
         "rapid":[
@@ -25,12 +26,14 @@ def main():
             "next:Waban","approach:Chiswick Road","next:Magoun Square","next:Science Park/West End",
             "arrive:Copley","approach:Longwood Medical Area","approach:Beaconsfield","approach:Hawes Street"
         ],
-        "pcc":["arrive:Milton","arrive:Ashmont","arrive:Cedar Grove","arrive:Capen Street","to:Mattapan"]
+        "pcc":["arrive:Milton","arrive:Ashmont","arrive:Cedar Grove","arrive:Capen Street","to:Mattapan"],
+        "platform":["platformApproach:Orange:Oak Grove","platformArrive:Red:Alewife","platformArrive:Green-E:Medford/Tufts","platformApproach:Mattapan:Ashmont","platformNotice"]
     }
     model=WhisperModel(str(args.model),device="cpu",compute_type="int8",cpu_threads=2)
     rate=16000
     report={}
     for bank,keys in matrix.items():
+        if args.banks and bank not in args.banks:continue
         index=json.loads((args.assets/(bank+".json")).read_text())
         chunks={}
         for key in keys:
@@ -40,7 +43,7 @@ def main():
                buf=subprocess.check_output(["ffmpeg","-nostdin","-v","error","-i",str(mp3),"-ac","1","-ar",str(rate),"-f","f32le","pipe:"])
                chunks[i]=np.frombuffer(buf,np.float32)
             sound=chunks[i][int(s*rate):int((s+d)*rate)]
-            trans, _ = model.transcribe(sound,beam_size=4,condition_on_previous_text=False,temperature=0,language='en')
+            trans, _ = model.transcribe(sound,beam_size=3,condition_on_previous_text=False,temperature=0,language='en')
             text=' '.join(x.text.strip() for x in trans)
             report[f"{bank}/{key}"]=text
             print(bank,key,text,flush=True)

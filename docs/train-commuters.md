@@ -1,4 +1,6 @@
-# Procedural riders
+# Procedural riders · earlier implementation
+
+This page describes the initial release. For the animated, rigged riders now in use see [People](people.md) and [Platform Life](platform-life.md).
 
 `src/commuters.js` adds simulated ambience, **not actual passenger count, identities, or occupancy data**. Appearance and seat assignment are deterministic for a train/route, based on original geometric anatomy and cloth fibers. No downloaded photographs, faces, models, or other assets are used.
 

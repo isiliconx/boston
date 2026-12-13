@@ -1,0 +1,8 @@
+[
+  {"id":"Green-E-C1-0","name":"Fenwood Road","view":"cab","d":12780,"hour":13.0,"tag":"city-pass2-fenwood","warm":54,"t":20},
+  {"view":"exterior","d":12765,"hour":17.4,"weather":"rain","tag":"city-pass2-fenwood-rain","warm":19,"t":26},
+  {"view":"exterior","d":13400,"hour":21,"weather":"clouds","tag":"city-pass2-riverway-night","warm":27,"t":29},
+  {"view":"passenger","d":12650,"hour":14,"cameraGeo":[-71.100234,42.332492,2.3,-1.49,276,61],"clean":true,"tag":"city-pass2-mission","warm":24,"t":34},
+  {"id":"Red-3-0","view":"exterior","d":8355,"hour":13.6,"weather":"clouds","tag":"city-pass2-longfellow","warm":45,"t":19},
+  {"view":"passenger","d":8420,"hour":21.7,"sightline":[5.3,3.82,1.91,8.5,43],"clean":true,"tag":"city-pass2-bay-night","warm":18,"t":23}
+]
