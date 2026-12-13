@@ -75,6 +75,146 @@ dialog{background:white;margin:auto;padding:0;max-width:min(92vw,480px);width:10
  #bottomHUD.compactRide #control svg{display:none}
  #bottomHUD.compactRide .monitor .detail{font-size:9px}
 }
+/* Walk controls share the same edge rhythm as the ride HUD. */
+#walk i,#quickOff i,#endWalk i,#skipWait i,#lineEnd i{display:flex}
+#quickOff,#useDoor.available{color:#0b312a;background:#9ce7cb}
+#quickOff:hover,#useDoor.available:hover{background:#c3ffe9}
+#movePad{position:absolute;left:calc(var(--hu) + 5px);bottom:calc(max(var(--hu),env(safe-area-inset-bottom)) + 5px);width:112px;aspect-ratio:1;border-radius:50%;pointer-events:auto;touch-action:none;display:grid;place-items:center;cursor:move;box-shadow:inset 0 0 0 1px #ffffff4f,inset 0 0 0 8px #09132019,0 6px 26px #0003;background:#14202b69;backdrop-filter:blur(6px);user-select:none;-webkit-user-select:none}
+#movePad::before,#movePad::after{content:'';position:absolute;width:4px;height:4px;background:#eef5ff96;border-radius:50%;box-shadow:0 46px #eef5ff81,0 -46px #eef5ff81}
+#movePad::after{transform:rotate(90deg)}
+#moveKnob{position:relative;z-index:1;width:43%;aspect-ratio:1;border-radius:50%;background:radial-gradient(ellipse at top,#f2f7f965,#edf6f82e);box-shadow:inset 0 0 0 1px #fff8,0 1px 11px #0316245e;backdrop-filter:blur(12px)}
+#movePad:active #moveKnob{background-color:#d4f6ed26}
+#onFoot{display:flex;align-items:center;justify-content:flex-end;gap:5px}
+#ride #seatRide{border:1px solid #d6f1f341;color:#e1f6fb;background:#ffffff14}
+#ride #seatRide:not(:disabled):hover{color:#13222e;background:#e3f3f6}
+#ride #seatRide:disabled{opacity:.72}
+@media(max-width:475px){
+ #ride #onFoot:has(#seatRide:not([hidden])) button{padding:0 8px;font-size:12px;min-width:41px}
+ #ride #onFoot:has(#seatRide:not([hidden])) #endWalk i{display:none}
+}
+@media(max-width:370px){
+ #ride #onFoot:has(#seatRide:not([hidden])) button{padding:0 5px;font-size:11px}
+ #ride #onFoot:has(#seatRide:not([hidden])) #useDoor svg{display:none}
+}
+#walkingDetail{padding:0 10px;font-size:11px;line-height:1.22;color:#d8e1e8}
+#ride.onFoot .gauges{display:none}
+#ride.onFoot #bottomHUD{left:auto;max-width:calc(100vw - 155px);align-items:flex-end}
+#ride.onFoot #guide{bottom:calc(max(var(--hu),env(safe-area-inset-bottom)) + 77px)}
+#nextTrain{font-size:11px;color:#c5d3df;border-top:1px solid #d9eaf635;margin-top:11px;padding-top:10px;line-height:1.45}
+#nextTrain button{display:flex;gap:7px;width:100%;height:34px;margin-top:10px;font-size:11.5px;border-radius:7px;justify-content:center;background:#ffffff14;color:#eff8ff}
+#nextTrain button:hover{background:#ffffff24}
+#ride.onPlatform #stationHUD{width:260px}
+#ride.onPlatform #nextName{font-size:23px}
+#ride.onPlatform #nextCaption{letter-spacing:.14em}
+#ride.onPlatform #distance{font:500 12px/1.3 var(--mono);color:#a5edce}
+#ride.onPlatform #simTime{white-space:nowrap}
+#ride.onPlatform #roadway{max-width:145px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (min-width:761px) and (max-width:940px){
+ .driving button{padding:0 9px;min-width:38px;font-size:12px}
+ #sightsee button span{display:none}
+ #bottomHUD .gauges{width:296px}
+}
+@media (max-width:760px){
+ #ride.onPlatform #stationHUD{width:min(68vw,238px)}
+ #ride.onPlatform #nextName{font-size:19px}
+ #ride.onFoot #bottomHUD{max-width:calc(100vw - 140px)}
+ #ride.onFoot #guide{left:auto;width:min(310px,calc(100vw - 140px));bottom:calc(max(var(--hu),env(safe-area-inset-bottom)) + 99px)}
+ #onFoot{flex-wrap:wrap}
+ #walkingDetail{flex:0 0 100%;padding:3px 4px 4px;text-align:center;font-size:11px}
+ #sightsee{flex:0!important}
+ #sightsee button span{display:none}
+ .driving button#quickOff{min-width:80px}
+ #ride.onFoot #caption{bottom:calc(max(var(--hu),env(safe-area-inset-bottom)) + 196px)}
+}
+@media (max-width:370px){
+ #quickOff i,#walk i,#endWalk i{display:none}
+ .driving button#control{min-width:46px}
+ #ride.onFoot #useDoor{padding:0 6px;font-size:11px}
+ #ride.onFoot #endWalk{padding:0 5px;font-size:11px}
+}
+@media (max-height:520px){
+ #movePad{width:88px}
+ #movePad::before,#movePad::after{box-shadow:0 35px #eef5ff81,0 -35px #eef5ff81}
+ #ride.onFoot #guide{display:none}
+ #ride.onPlatform #stationHUD{width:220px}
+ #ride.onPlatform #nextName{font-size:17px}
+ #ride.onPlatform #nextTrain{margin-top:5px;padding-top:5px;font-size:10px}
+ #ride.onPlatform #skipWait{height:29px;margin-top:5px}
+}
+
+/* Separate the tactile cab view from the train-position and speed displays. */
+#cabHUD{position:absolute;right:var(--hu);top:calc(var(--huTop) + 108px);display:flex;align-items:center;gap:4px;padding:5px;border-radius:13px}
+#cabHUD button{font-size:12px;height:36px;padding:0 13px;color:#fff;background:#ffffff0b;border-radius:9px;gap:7px}
+#cabHUD button:hover{background:#ffffff20}
+#cabHUD #desk[aria-pressed=true]{color:#112b32;background:#e2eef0}
+#cabHUD #cabSignal{touch-action:none;user-select:none;-webkit-touch-callout:none}
+#cabHUD #cabSignal:active{background:#dcbf68;color:#222b38}
+#cabTouch{display:none}
+@media(max-width:560px) and (min-height:740px) and (max-aspect-ratio:6/11){
+ #ride.atDesk #cabTouch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;
+  position:absolute;bottom:calc(max(var(--hu),env(safe-area-inset-bottom)) + 142px);
+  left:var(--hu);right:var(--hu);border-radius:14px;padding:6px}
+ #cabTouch button{min-width:0;padding:0;height:41px;font-size:clamp(10px,2.85vw,13px);
+  font-weight:550;border-radius:9px;background:#ffffff0f;color:#eef2f7;touch-action:manipulation}
+ #cabTouch button[aria-pressed=true]{background:#b4e0e6;color:#152834}
+ #cabTouch button:active{background:#dcbf68;color:#222b38}
+ #ride.atDesk #hud #caption{top:calc(var(--huTop) + 167px);bottom:auto;max-width:72vw}
+}
+#cabTooltip{position:fixed;z-index:14;pointer-events:none;border:1px solid #abb8cd3a;border-radius:7px;background:#0d192af2;
+ color:#f5f6fa;font-size:12px;line-height:1.3;font-weight:550;box-shadow:0 4px 16px #0004;max-width:min(310px,92vw);padding:7px 11px}
+#ride.atDesk #guide,#ride.atDesk #weatherHUD{display:none}
+#ride.atDesk #cabHUD{top:calc(var(--huTop) + 63px)}
+#ride.atDesk #stationHUD{width:196px;padding:11px 14px}
+#ride.atDesk #stationHUD .detail{display:none}
+#ride.atDesk #nextName{font-size:18px}
+#ride.atDesk #caption{bottom:calc(max(var(--hu),env(safe-area-inset-bottom)) + 90px)}
+#ride #eb.latched{background:#ab3322;color:white;box-shadow:inset 0 0 0 1px #fcad8b}
+@media(max-width:760px){
+ #cabHUD,#ride.atDesk #cabHUD{top:calc(var(--huTop) + 54px);right:calc(var(--hu) + 50px);padding:4px;gap:2px}
+ #cabHUD button{padding:0 8px;font-size:11px;height:35px}
+ #cabHUD #desk svg{display:none}
+ #ride.atDesk #stationHUD{width:min(47vw,186px)}
+ #ride.atDesk #nextName{font-size:16px}
+ #ride.atDesk #caption{bottom:calc(max(var(--hu),env(safe-area-inset-bottom)) + 155px)}
+}
+@media(max-width:445px) and (min-height:521px){
+ #cabHUD,#ride.atDesk #cabHUD{flex-direction:column;align-items:stretch;min-width:80px}
+}
+@media(max-height:520px){
+ #cabHUD,#ride.atDesk #cabHUD{top:calc(var(--huTop) + 47px);right:var(--hu)}
+ #ride.atDesk #stationHUD{display:none}
+ #ride.atDesk #caption{bottom:60px}
+ #ride.atDesk .gauges{padding:5px 11px}
+}
+
+/* In-engine camera: controls are DOM overlays, never in the saved image. */
+#lensStub{position:absolute;right:calc(var(--hu) + 58px);bottom:var(--hu);width:48px;height:51px;opacity:.26}
+#lensStub:hover,#lensStub:focus-visible{opacity:1}
+#viewfinder{position:absolute;left:50%;bottom:max(15px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;width:max-content;max-width:calc(100% - 16px)}
+#photoTools,#photoTools button,#photoTools .exposure{display:flex;align-items:center;justify-content:center}
+#photoTools{pointer-events:auto;padding:5px;gap:4px;max-width:100%;font-size:13px;line-height:1.25;white-space:nowrap}
+#photoTools button{min-width:40px;height:43px;border-radius:10px;background:transparent;padding:0 10px;gap:7px;color:#fff;font-size:inherit;font-weight:600;touch-action:manipulation}
+#photoTools button:hover,#photoTools button:focus-visible{background:#ffffff23}
+#photoTools button:disabled{opacity:.5}
+#photoTools .exposure{background:#0003;border-radius:10px}
+#photoTools .exposure button{font-size:20px;min-width:36px}
+#photoEV{font:500 12px/1 var(--mono,monospace);text-align:center;min-width:59px}
+#photoTools #focal{width:93px}
+#photoTools #focal[aria-pressed=true]{color:#ffcf61}
+#photoTools #shutter{background:#fff;color:#162030;padding:0 15px;border-radius:10px}
+#photoTools #shutter:hover{background:#f8e0ad}
+#lensNote{color:white;font-size:12px;line-height:1.25;text-align:center;font-weight:500;letter-spacing:.01em;text-shadow:0 1px 4px #000,0 0 7px #000;padding:3px 8px;background:#08131f63;border-radius:7px}
+#meter{position:absolute;width:46px;height:46px;transform:translate(-50%,-50%);border:1.5px solid #ffd169;box-shadow:0 0 1px #191308,inset 0 0 2px #181101;border-radius:7px;pointer-events:none;opacity:.85}
+@media(max-width:1159px){#ride .photoWide{display:none}}
+@media(max-width:470px){
+ #photoTools{font-size:12px;padding:4px;gap:2px}
+ #photoTools #shutter{padding:0 11px}#photoTools #shutter span{display:none}
+ #photoTools #focal{width:77px;padding:0}
+ #photoTools .exposure button{min-width:34px;padding:0}
+ #photoEV{font-size:11px;min-width:51px}
+ #photoTools #closePhoto{min-width:36px;padding:0}
+ #lensNote{font-size:11px}
+}
 </style>
 </head>
 <body>
@@ -135,6 +275,7 @@ dialog{background:white;margin:auto;padding:0;max-width:min(92vw,480px);width:10
        <button class="full" data-do="full" data-icon="full" aria-label="Fullscreen"></button>
        <button data-do="settings" data-icon="settings" aria-label="Settings"></button>
        <button class="wide" data-do="help" data-icon="info" aria-label="Guide"></button>
+       <button class="photoWide" data-do="photo" data-icon="snapshot" title="Viewfinder (O)" aria-label="Open viewfinder"></button>
        <button data-do="hud" data-icon="eye" aria-label="Hide controls"></button>
      </div>
    </div>
@@ -144,10 +285,31 @@ dialog{background:white;margin:auto;padding:0;max-width:min(92vw,480px);width:10
      </div>
      <strong id="nextName"></strong><div id="stopLine"><i></i></div>
      <div class="row detail"><span id="roadway"></span><span id="simTime"></span></div>
+     <div id="nextTrain" hidden><span id="serviceStatus"></span>
+        <button id="skipWait" data-do="skipWait" hidden><i data-icon="advance"></i>Skip to approach</button>
+        <button id="islandTrack" data-do="crossIsland" title="Walk to the other side of the same platform (I)" hidden></button>
+        <button id="lineEnd" data-do="map" hidden><i data-icon="map"></i>Choose a train</button>
+      </div>
    </div>
    <div id="weatherHUD"></div>
+   <div class="dark" id="cabHUD" hidden>
+    <button id="desk" data-do="desk" title="Inspect controls or look up (Z)" aria-pressed="false">Controls</button>
+    <button id="cabSignal" title="Horn (B)">Horn</button>
+   </div>
+   <div class="dark" id="cabTouch" role="group" aria-label="Cab switches">
+     <button data-cab="left">Doors L</button>
+     <button data-cab="right">Doors R</button>
+     <button data-cab="shut">Close</button>
+     <button data-cab="announce">PA</button>
+     <button data-cab="headlamps">Lights</button>
+     <button data-cab="wipers">Wipers</button>
+     <button data-cab="cabLamp">Cab light</button>
+     <button data-cab="enable">Traction</button>
+   </div>
+   <span id="cabTooltip" role="tooltip" hidden></span>
    <div id="guide" class="dark" hidden></div>
    <div id="caption" role="status" hidden></div>
+   <div id="movePad" aria-label="Drag to walk. Use W A S D with a keyboard." hidden><i id="moveKnob"></i></div>
    <div id="bottomHUD">
      <div class="dark gauges">
        <div class="speedRing"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" pathLength="100"/><circle id="dial" cx="50" cy="50" r="44" pathLength="100"/></svg><div><span id="mph"></span><small>MPH</small></div></div>
@@ -155,18 +317,40 @@ dialog{background:white;margin:auto;padding:0;max-width:min(92vw,480px);width:10
      </div>
      <div class="dark driving" id="driving">
        <div id="manual">
-        <button class="emergency" data-do="emergency" title="Emergency brake (Space)">EB</button>
+        <button id="eb" class="emergency" data-do="emergency" title="Emergency brake (Space)">EB</button>
         <button data-do="brake" title="Less power / more brake (S)" aria-label="More brake" data-icon="minus"></button>
         <button data-do="coast" title="Coast (X)" id="notch">N</button>
         <button data-do="power" title="More power / less brake (W)" aria-label="More power" data-icon="plus"></button>
         <button id="doors" data-do="door" title="Doors (D)" aria-label="Toggle doors"></button>
        </div>
        <div id="sightsee"><button data-do="window" title="Look out the window"></button></div>
-       <button id="control" data-do="control"></button>
+       <button id="walk" data-do="walk" title="Walk freely (G)" hidden><i data-icon="walk"></i>Walk</button>
+       <button id="quickOff" data-do="through" title="Walk to the door and step off (E)" hidden><i data-icon="door"></i>Step off</button>
+       <div id="onFoot" hidden><small id="walkingDetail"></small>
+         <button id="seatRide" data-do="seat" title="Take an empty seat (Y)" hidden>Sit</button>
+         <button id="endWalk" data-do="walk" title="Return to the passenger view (G)"><i data-icon="seat"></i><span>Ride</span></button>
+         <button id="useDoor" data-do="through" title="Use the nearest open door (E)"></button>
+       </div>
+       <button id="control"  data-do="control"></button>
      </div>
    </div>
  </div>
  <button class="dark square" id="unhide" data-do="hud" data-icon="eye" aria-label="Show controls" hidden></button>
+ <button class="dark square" id="lensStub" data-do="photo" data-icon="snapshot" title="Viewfinder (O)" aria-label="Open viewfinder" hidden></button>
+ <div id="meter" hidden></div>
+ <div id="viewfinder" hidden>
+   <div class="dark" id="photoTools" role="group" aria-label="Viewfinder controls">
+     <button id="focal" data-do="focus" title="Switch between all sharp and spot focus">All sharp</button>
+     <div class="exposure">
+       <button id="darker" data-do="darker" aria-label="Decrease exposure">−</button>
+       <span id="photoEV" aria-live="polite">0.0 EV</span>
+       <button id="lighter" data-do="lighter" aria-label="Increase exposure">+</button>
+     </div>
+     <button id="shutter" data-do="photoSave" title="Save PNG (Enter)" aria-label="Save photo as PNG"><i data-icon="snapshot"></i><span>Save PNG</span></button>
+     <button id="closePhoto" data-do="photo" data-icon="close" title="Close (O)" aria-label="Close viewfinder"></button>
+   </div>
+   <div id="lensNote"></div>
+ </div>
  <div id="pauseSign" class="dark" hidden>Paused</div>
 </main>
 <div id="loading" hidden>
@@ -175,7 +359,7 @@ dialog{background:white;margin:auto;padding:0;max-width:min(92vw,480px);width:10
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="modal" aria-labelledby="modalTitle"><div id="dialogHeader"><h2 id="modalTitle"></h2><button class="icon" data-icon="close" data-do="dismiss" aria-label="Close"></button></div><div id="dialogBody"></div></dialog>
 
-
+<script type="application/json" id="optional-packs">["people","ground"]</script>
 <script src="./assets/sim.js"></script>
 </body>
 </html>
