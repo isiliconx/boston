@@ -157,7 +157,18 @@ function makeImpulse(c,rand){
   return b;
 }
 
+// With a short dwell the next-stop cue can arrive halfway through the
+// destination's final syllable. Wait for the end of this car's current PA,
+// without letting platform announcements or old calls form a queue.
+export function paContinuation(previous,event,now){
+ if(!previous||!['boarding','arrive'].includes(previous.kind)||!['depart','next'].includes(event.kind))return 0;
+ if(previous.route!==event.route||previous.headsign!==event.headsign)return 0;
+ const gap=previous.until-now;
+ return gap>0&&gap<1.65?previous.until:0;
+}
+
 export function createAudio({context=null,destination=null}={}){
+  let previousPA=null;
   let c=context, graph, initializing, disposed=false, targetVolume=.75, muted=false, eventId=0, speakers=new Set();
   let lastState,lastTime,lastRoute='',lastTrain,doorMotion=0,locator=0,distance=0,lastTick=0,squelch=0,latch=false;
   let activeRoll='',loopA,recordedKey='',recordedMotor,voiceDuckUntil=0,previousGear='',previousNotch=null,controlAt=-9,pressure=.82,compressorOn=false,compressorUntil=0,signalHold=null,selectedDoppler=1;
@@ -709,7 +720,7 @@ export function createAudio({context=null,destination=null}={}){
     if(usable())param(graph.master.gain,muted?0:targetVolume,c.currentTime,.075);
   }
   function cancelVoice(){
-    eventId++;voiceDuckUntil=0;
+    eventId++;voiceDuckUntil=0;previousPA=null;
     for(const source of speakers) { try{source.stop()}catch{} }
     speakers.clear();
   }
@@ -844,7 +855,8 @@ export function createAudio({context=null,destination=null}={}){
     if(!keys.length)return false;
     const bank=voices[voice]||voices[voice==='pcc'?'light':voice];
     if(!bank)return false;
-    cancelVoice();
+    const after=paContinuation(previousPA,event,c.currentTime);
+    if(after)eventId++;else cancelVoice();
     const sequence=eventId;
     const talkKeys=keys.slice();
     if(talkKeys.length>1&&/^next:|^approach:/.test(talkKeys[0])&&/^(left|right|both)$/.test(talkKeys[1])){
@@ -858,7 +870,7 @@ export function createAudio({context=null,destination=null}={}){
     }));
     if(sequence!==eventId||!usable()||muted)return false;
     const platformVoice=voice==='platform';
-    let t=c.currentTime+.027,count=0;
+    let t=Math.max(c.currentTime+.027,after),count=0;
     if(!platformVoice&&parts.length&&event.route==='Orange'&&event.kind!=='close'){
       playField('orange-pa-tone',t,.39,.04,{bus:graph.pa});t+=.47;
     }
@@ -870,7 +882,10 @@ export function createAudio({context=null,destination=null}={}){
       if(hit){speakers.add(hit);count++}
       t+=(dur+.011)/rate + .129;
     }
-    if(count)voiceDuckUntil=t+.13;
+    if(count){
+      voiceDuckUntil=t+.13;
+      previousPA={kind:event.kind,route:event.route,headsign:event.headsign,until:t+.055};
+    }
     return count>0;
   }
   function dispose(){

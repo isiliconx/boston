@@ -36,7 +36,7 @@ function floorContact(p,deck,b,d,x,begin,end) {
 export function outdoorDeckMaterial(p,bright){
   // Lighter cast concrete before light transport; wall concrete and floor
   // retain separate maps so damp wall albedo cannot turn the deck charcoal.
-  if(p.kind==='charles')return surface('deckcast','#c2bdae',.35,{...vertex,name:'Charles · backlit platform concrete'});
+  if(p.kind==='charles')return surface('deckcast','#c2bdae',.35,{...vertex,name:'Exposed platform cast surface'});
   const color=p.outdoorPaving==='assembly'?'#c3c2b8':new T.Color(p.floor).lerp(new T.Color('#c4bfb4'),.72).getStyle();
   return surface('deckcast',color,Math.max(.043,bright*.72),{...vertex,name:'Exposed platform cast surface'});
 }

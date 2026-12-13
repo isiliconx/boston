@@ -97,3 +97,13 @@ Use `node tools/audio/from-trace.mjs input.json output.wav` to render the same e
 The CLI suspends Chromium's offline renderer at frame boundaries, feeds the production state and PA methods, and resumes it to the next boundary. Web Audio automation stays locked to within one 128-sample quantum (2.667 ms at 48 kHz). Intrinsic in-engine sound offsets like the PA speaker lead remain in place. Output is stereo 24-bit PCM at 48 kHz; sample count is the nearest integer to `frames.length / fps * 48000`. JSON on stdout reports actual timing, PA acceptance, frame and sample counts, SHA-256 hashes for the exact files, and whether global peak attenuation was applied. The browser is offline throughout. No microphone or real-time recorder is used.
 
 `node tools/audio/verify-trace.mjs` exercises the CLI with a 15-second generated trace. Set `CHROMIUM` if your Chromium executable is not at a standard path.
+
+For a very short dwell, the next-stop announcement can be triggered before
+the recorded destination has finished playing. The PA mixer now grants the
+current boarding or arrival cue up to 1.65 seconds to finish, only on the
+same line and for the same destination. A train change, mute, different
+destination or platform announcement cancels it instead of queuing stale
+information. Reproduction: the Park Street B boarding event at frame 44
+and Boylston departure at frame 109 of a 24 fps capture overlap by a
+fraction of a second. The second announcement should start after the
+final syllable of “Boston College.”
