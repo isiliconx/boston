@@ -95,6 +95,17 @@ dialog{background:white;margin:auto;padding:0;max-width:min(92vw,480px);width:10
 @media(max-height:555px){#loadingArt{display:none}.loaderFrame .progress{margin-top:16px}.loaderFrame button{margin-top:10px}}
 @media(max-width:421px){#loadingIntro{gap:12px}#loadingLine{font-size:10px}.loaderFrame .badge{width:45px;height:45px;font-size:25px}}
 @media(prefers-reduced-motion:reduce){.loaderFrame .progress i{animation:none;width:100%;background:linear-gradient(90deg,var(--route),#d4e1ef,#344756)}}
+
+/* Walk cards feature frames from the running city, not destination photos. */
+.cityCards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:13px 0 22px}
+.cityCard{display:block;position:relative;isolation:isolate;border-radius:11px;width:100%;padding:0;overflow:hidden;text-align:left;background:#1b2c38;color:#fff;aspect-ratio:1.35;min-height:119px}
+.cityCard img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .48s ease}
+.cityCardInk{display:flex;position:absolute;inset:0;flex-direction:column;justify-content:space-between;padding:11px;background:linear-gradient(0deg,#081016db 0%,#10202750 31%,transparent 65%)}
+.cityCard b{font-size:clamp(15px,4vw,19px);font-weight:650;letter-spacing:-.034em;line-height:1.08;text-shadow:0 1px 3px #0005}
+.cityStation{width:fit-content;background:#111b23d6;border:1px solid #ffffff36;color:#fff;border-radius:14px;display:flex;align-items:center;gap:4px;font-size:11px;font-weight:620;line-height:1;padding:4px 9px 4px 6px;white-space:nowrap}
+#dialogBody>.cityCard{aspect-ratio:2.85;margin:3px 0 11px}
+@media (hover:hover) and (prefers-reduced-motion:no-preference){.cityCard:hover img{transform:scale(1.048)}}
+@media(max-width:420px){.cityCardInk{padding:9px}.cityCards{gap:7px}.cityStation{font-size:10px}}
 /* Walk controls share the same edge rhythm as the ride HUD. */
 #walk i,#quickOff i,#endWalk i,#skipWait i,#lineEnd i{display:flex}
 #quickOff,#useDoor.available{color:#0b312a;background:#9ce7cb}
@@ -234,6 +245,33 @@ dialog{background:white;margin:auto;padding:0;max-width:min(92vw,480px);width:10
  #photoEV{font-size:11px;min-width:51px}
  #photoTools #closePhoto{min-width:36px;padding:0}
  #lensNote{font-size:11px}
+}
+
+#streetGlass{display:flex;align-items:center;gap:2px;padding:4px;pointer-events:auto;background:#101b28ed;font:600 12px/1 var(--mono,monospace);max-width:100%}
+#streetGlass button{flex:1;min-width:39px;height:39px;padding:0 10px;border-radius:9px;background:none;color:#fdfdfd;font:inherit;font-variant-numeric:tabular-nums;touch-action:manipulation}
+#streetGlass button:hover,#streetGlass button:focus-visible{background:#ffffff27}
+#streetGlass button[aria-pressed="true"]{color:#202933;background:#ffcd64}
+#streetMM{padding:0 9px;color:#eef4fb;font-size:11px}
+@media(max-width:365px){#streetGlass button{padding:0 7px}#streetMM{padding:0 6px}}
+
+/* Street views keep the next train readable, without the second copy
+   of the walk progress bar. Put the camera within reach on phones. */
+#ride.inCity #stopLine{display:none}
+#ride.inCity #stationHUD{padding:10px 14px;width:min(210px,64vw)}
+#ride.inCity #stationHUD .detail{margin-top:5px}
+#ride.inCity #nextName{font-size:18px;margin-top:4px}
+#ride.inCity #nextCaption{letter-spacing:.085em}
+@media(max-width:1159px){
+ #ride.inCity .photoWide{display:inline-flex;align-items:center;justify-content:center}
+}
+@media(max-width:420px){
+ #ride.inCity #stationHUD{padding:9px 11px;width:192px}
+ #ride.inCity #nextName{font-size:16px}
+}
+@media(max-width:369px){
+ #ride.inCity #routeBox{min-width:0}
+ #ride.inCity .actions button{width:24px}
+ #ride.inCity #routeBox small{display:none}
 }
 #ride #transferTrigger{
  color:#d6fff0;background:#94dfbb18;box-shadow:0 0 0 1px #9eedc844 inset;
@@ -621,6 +659,14 @@ dialog[data-topic=stationPlatforms] .quiet{font-size:13px;color:#235944;font-wei
  <button class="dark square" id="lensStub" data-do="photo" data-icon="snapshot" title="Viewfinder (O)" aria-label="Open viewfinder" hidden></button>
  <div id="meter" hidden></div>
  <div id="viewfinder" hidden>
+   <div class="dark" id="streetGlass" role="group" aria-label="Street photo focal length" hidden>
+     <button data-do="glass0" aria-pressed="true">Free</button>
+     <button data-do="glass24" aria-pressed="false">24</button>
+     <button data-do="glass35" aria-pressed="false">35</button>
+     <button data-do="glass50" aria-pressed="false">50</button>
+     <button data-do="glass85" aria-pressed="false">85</button>
+     <span id="streetMM" aria-live="polite">mm</span>
+   </div>
    <div class="dark" id="photoTools" role="group" aria-label="Viewfinder controls">
      <button id="focal" data-do="focus" title="Switch between all sharp and spot focus">All sharp</button>
      <div class="exposure">
