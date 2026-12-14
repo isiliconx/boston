@@ -78,3 +78,18 @@ test('Wipers follow rain in Auto, sweep under On and return to rest under Off. L
  for(const k of ['cabLamp','desk','display'])d.command(k);
  assert.ok(d.cabLamp&&d.focus&&d.page);d.resetAuto();assert.ok(!d.focus);
 });
+
+test('a rain sweep clears only the path already covered, holds on the return stroke and slowly wets at rest',()=>{
+ const {d,tick}=setup();
+ tick(.25,1);
+ assert(d.motion>0&&d.motion<.5&&d.wipeExtent===d.motion&&d.swept===1);
+ tick(.68,1);
+ assert(d.motion<1&&d.wipeExtent===1);
+ d.command('wipers');d.command('wipers');
+ tick(1.2,1);
+ assert(d.motion===0&&d.wipeExtent===1&&d.swept>0&&d.swept<1);
+ tick(5,1);
+ assert(d.wipeExtent===0&&d.swept===0);
+ d.command('wipers');tick(.15,1);
+ assert(d.wipeExtent>0&&d.wipeExtent<.5);
+});

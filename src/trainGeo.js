@@ -21,6 +21,8 @@ export class Batch {
       g.setAttribute('pocketLimit',new T.Float32BufferAttribute(
         new Float32Array(g.getAttribute('position').count).fill(this.pocketLimit),1));
     }
+    if(m.userData.trainSeatAccent&&!g.hasAttribute('seatAmber'))
+      g.setAttribute('seatAmber',new T.Float32BufferAttribute(new Float32Array(g.attributes.position.count),1));
     if (uv) {
       const p=g.getAttribute('position'), tex=g.getAttribute('uv');
       for(let j=0;j<p.count;j++){const lookup=uv(p.getX(j),p.getY(j),p.getZ(j));tex.setXY(j,...lookup);}

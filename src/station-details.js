@@ -1,8 +1,14 @@
 import * as T from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {surface,glow,textureSign,transparentGlass,random,frameSteel,polishedSteel,wornSteel,smokedSteel} from './station-materials.js';
 import {lineColor} from './station-profiles.js';
 
 const double={side:T.DoubleSide};
+const seatPlank=new RoundedBoxGeometry(1,1,.61,1,.10);
+const backPlank=new RoundedBoxGeometry(1,1,.91,1,.10);
+const binShell=new T.CylinderGeometry(.5,.5,1,14,1,true);
+const binRim=new T.RingGeometry(.305,.50,24).rotateX(-Math.PI*.5);
+
 const liftLabel=({route,stop,headsign})=>route==='Red'?(/alewife/i.test(headsign)?'RED LINE  •  ALEWIFE':/braintree|ashmont/i.test(headsign)?'RED LINE  •  ASHMONT / BRAINTREE':'RED LINE'):route==='Mattapan'?'MATTAPAN TROLLEY':route.startsWith('Green')?'GREEN LINE  '+route.slice(6)+'  •  '+headsign.toUpperCase():route.toUpperCase()+' LINE  •  '+headsign.toUpperCase();
 export function signKit(route,stop,headsign,profile,path){
   const stopName=stop.name.toUpperCase(), accent=lineColor(route);
@@ -144,10 +150,10 @@ export function bench(b,x,y,d,side,{modern=false,bright=.2}={}){
   }
   for(let i=0;i<4;i++){
     const plank=x+.109*(i-1.5);
-    b.box(board,plank,y+.44,d,.1,.061,l);
-    b.box(worn,plank-side*.041,y+.465,d+.006,.018,.012,l-.017);
+    b.rod(board,[plank,y+.44,d-l*.5],[plank,y+.44,d+l*.5],.10,seatPlank);
+    b.box(worn,plank-side*.039,y+.463,d+.006,.012,.012,l-.023);
     for(const dz of [-.79,.79])b.cyl(iron,x+.109*(i-1.5),y+.473,d+dz,.024,.009);
-    b.box(board,x+.27*side,y+.67+i*.07,d,.066,.06,l);
+    b.rod(board,[x+.27*side,y+.67+i*.070,d-l*.5],[x+.27*side,y+.67+i*.070,d+l*.5],.066,backPlank);
   }
   if(modern)for(const k of [-1.01,0,1.01]){
     b.box(iron,x,y+.60,d+k,.40,.044,.048);
@@ -155,16 +161,21 @@ export function bench(b,x,y,d,side,{modern=false,bright=.2}={}){
   }
 }
 export function receptacle(b,x,y,d,bright){
-  const iron=surface('steel','#545c59',bright),black=surface('plain','#292c2b',bright);
-  b.cyl(iron,x,y+.44,d,.412,.87);
+  const iron=surface('steel','#545c59',bright,{roughness:.57,patina:'iron'});
+  const black=surface('plain','#292c2b',bright*.67,double);
+  // Keep the same silhouette and collision footprint, but let the eye
+  // see down into the bag instead of a black disk at lid height.
+  b.rod(iron,[x,y+.025,d],[x,y+.883,d],.412,binShell);
   for(let i=0;i<12;i++){
     const a=i*Math.PI*2/12;
     b.rod(black,[x+.205*Math.cos(a),y+.10,d+.205*Math.sin(a)],[x+.205*Math.cos(a),y+.77,d+.205*Math.sin(a)],.013);
   }
-  b.cyl(black,x,y+.891,d,.47,.055);
-  b.cyl(iron,x,y+.925,d,.47,.018);
-  b.cyl(black,x,y+.94,d,.27,.022);
+  b.rod(black,[x,y+.858,d],[x,y+.926,d],.47,binShell);
+  b.rod(iron,[x,y+.883,d],[x,y+.943,d],.47,binRim);
+  b.rod(black,[x,y+.688,d],[x,y+.915,d],.286,binShell);
+  b.cyl(black,x,y+.687,d,.286,.017);
 }
+
 export function poster(b,x,y,d,side,kit,bright){
   const iron=surface('steel','#4b5452',bright);
   b.box(iron,x,y,d,.073,1.04,.79);

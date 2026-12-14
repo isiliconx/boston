@@ -71,7 +71,7 @@ test('platform scale does not add train-interior fixtures to low-detail stock',(
  for(const [route,id] of [['Blue','blue'],['Green-D','type9'],['Red','red']]){
   const small=createTrain({route,variant:{fleet:id,cars:1,detail:'low'}});
   try{
-   const ignored=['service panel powdercoat','contactless reader and request signal','dark interior kick panels'];
+   const ignored=['service panel powdercoat','contactless reader and request signal','dark interior kick panels','glazed saloon information panel','brushed steel perforated heater'];
    small.cars[0].group.traverse(o=>{if(o.isMesh) assert(!ignored.includes(o.material.name))});
   }finally{small.dispose()}
  }
@@ -94,5 +94,30 @@ test('printed notices mount on solid pillars, not across saloon glass',()=>{
    assert(cards[0].every(v=>lights.every(([a,b])=>v[2]<a||v[2]>b)));
    printedWindowCards(b,m,FLEET[id],at,-1,1.44,5.1,[[1.45,5.09]]);
    assert.equal(cards.length,1,'a continuous pane does not receive raised paper/card holders');
+ }
+});
+
+test('CRRC cassette and CAF heater dressing stay clear of the door and aisle envelopes',()=>{
+ for(const [route,id,fixture] of [
+  ['Red','red','lcdFace'],['Green-D','type9','perforated']
+ ]){
+  const train=createTrain({route,variant:{fleet:id,cars:1}});
+  try{
+   const car=train.cars[0],p=car.profile,units=[];
+   car.group.traverse(o=>{
+    if(!o.isMesh||o.material!==car.materials[fixture])return;
+    units.push(o);
+    const v=o.geometry.attributes.position;
+    for(let i=0;i<v.count;i++){
+     const x=v.getX(i),y=v.getY(i),z=v.getZ(i);
+     assert(Math.abs(x)>(id==='type9'?.53:p.width*.5-.32));
+     assert(Math.abs(x)<p.width*.5);
+     assert(sideDoors(p,Math.sign(x)).every(d=>Math.abs(d-z)>=p.doorW*.5),id+' fixture in swept door opening');
+     if(fixture==='perforated')assert(y-insideFloor(p,z)<.37);
+     else assert(y>p.windowBottom&&y<p.windowTop);
+    }
+   });
+   assert(units.length>0,id+' must have the fixture');
+  }finally{train.dispose()}
  }
 });

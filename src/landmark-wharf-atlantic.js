@@ -230,56 +230,8 @@ function markedCrossing(k,m){
   f.box(.71,3.74,.06,1.79,.327,.045,sign);
  }
 }
-function parkedStreetCar(k,m,x,z,yaw,ink){
- const {p,box:b}=fac(k,x,z,yaw),T=k.THREE;
- const dark=k.mat(0x2e3938,.72),rim=k.mat(0x8d938c,.42,.34);
- // Low rocker, smoothly changing shoulders, a windshield and separate
- // boot, not a caravan box plastered against the shop frontage.
- const body=[[-2.37,.39,.63],[-2.14,.59,.86],[-1.48,.68,.91],[-.81,.71,.94],[1.01,.69,.91],[1.64,.62,.81],[2.17,.48,.68]];
- const under=body.map(([u,y,v])=>[u,.28,v*.96]);
- const pts=[];
- function face(q){pts.push(...q[0],...q[1],...q[2],...q[0],...q[2],...q[3])}
- for(let i=1;i<body.length;i++){
-  const [a,y,A]=body[i-1],[b,Y,B]=body[i];
-  face([p(a,y,-A),p(a,y,A),p(b,Y,B),p(b,Y,-B)]);
-  for(const v of [-1,1]){
-   const f=[p(a,.28,A*v*.96),p(b,.28,B*v*.96),p(b,Y,B*v),p(a,y,A*v)];
-   face(v>0?f:f.reverse());
-  }
- }
- face([p(-2.37,.284,-.61),p(-2.37,.284,.61),p(-2.37,.39,.633),p(-2.37,.39,-.633)]);
- face([p(2.17,.28,.655),p(2.17,.28,-.655),p(2.17,.48,-.68),p(2.17,.48,.68)]);
- const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pts,3));g.computeVertexNormals();
- const shell=new T.Mesh(g,ink);shell.name='Curbside parked car';shell.castShadow=true;k.group.add(shell);
- const window=[],panes=(which,u,v)=>p(u,v,which*.67);
- for(const which of [-1,1]){
-  const q=[panes(which,-1.24,.715),panes(which,1.27,.703),panes(which,.53,1.266),panes(which,-.73,1.278)];
-  const f=which===1?q:q.reverse();window.push(...f[0],...f[1],...f[2],...f[0],...f[2],...f[3]);
- }
- const roof=[p(-.73,1.273,-.667),p(-.73,1.273,.667),p(.54,1.263,.667),p(.54,1.263,-.667)];
- const roofGeom=new T.BufferGeometry();roofGeom.setAttribute('position',new T.Float32BufferAttribute([...roof[0],...roof[1],...roof[2],...roof[0],...roof[2],...roof[3]],3));roofGeom.computeVertexNormals();
- const rooftop=new T.Mesh(roofGeom,ink);k.group.add(rooftop);
- window.push(...p(-1.24,.715,-.67),...p(-1.24,.715,.67),...p(-.73,1.278,.67),
-  ...p(-1.24,.715,-.67),...p(-.73,1.278,.67),...p(-.73,1.278,-.67),
-  ...p(1.27,.703,-.67),...p(.54,1.266,-.67),...p(.54,1.266,.67),
-  ...p(1.27,.703,-.67),...p(.54,1.266,.67),...p(1.27,.703,.67));
- const glassGeom=new T.BufferGeometry();glassGeom.setAttribute('position',new T.Float32BufferAttribute(window,3));glassGeom.computeVertexNormals();
- const glass=new T.Mesh(glassGeom,k.mat(0x53656a,.25,.31));k.group.add(glass);
- for(const side of [-1,1]){
-  b(-2.384,.392,side*.49,.041,.108,.239,m.signal);b(2.184,.438,side*.49,.046,.113,.231,m.glow);
-  b(-.690,.99,side*.693,.063,.517,.058,ink,.056);b(-.027,.985,side*.695,.048,.526,.041,dark);
-  for(const u of [-1.48,1.41]){
-   const a=p(u,.298,side*.817),c=p(u,.298,side*.904);
-   k.rod(a,c,.298,dark,16);k.rod(c,p(u,.298,side*.921),.181,rim,13);
-  }
- }
- b(2.22,.29,0,.061,.038,1.19,dark);b(-2.41,.28,0,.061,.051,1.20,dark);
- b(-2.417,.342,0,.029,.082,.207,m.finish);
-}
 export function atlanticStreet(k,m){
  office(k,m);streetPark(k,m);markedCrossing(k,m);
- parkedStreetCar(k,m,-35.1,26.4,-1.479,k.mat(0x464f55,.42,.19));
- parkedStreetCar(k,m,-47.2,-30.5,-1.67,k.mat(0x8a8472,.46,.14));
  // Brick townhouses and stone cornices flank the office. Their long
  // portico gradient keeps the near streets believable around the turn.
  lowBlock(k,m,-66.5,68.5,47.6,19.4,23.4);

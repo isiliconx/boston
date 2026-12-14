@@ -67,6 +67,11 @@ export function doorSill(b,m,{s,z,w,y,x,crrc,detail}){
   b.box(m.chrome,X(+.059),y-.003,z,.018,.020,W+.015);
   b.box(m.exteriorGrey,X(+.066),y-.017,z,.010,.016,W+.017);
   if(crrc)b.box(m.exteriorDark,X(+.044),y-.032,z,.074,.034,W+.038);
+  if(crrc&&detail)for(const u of [-.25,0,.25]){
+    const ez=z+u*W;
+    b.box(m.doorInset,X(+.065),y-.010,ez,.011,.014,.066);
+    b.box(m.exteriorDark,X(+.0708),y-.015,ez,.002,.008,.042);
+  }
   for(const d of [-1,1]){
     const zz=z+d*(W*.5-.033);
     b.box(m.vent,X(-.014),y+.007,zz,.084,.010,.026);
@@ -97,7 +102,9 @@ export function doorPortal(b,m,atlas,{s,z,lo,hi,w,sideX,doorOrdinal,detail}){
     drawStrip(m.rubber,[-.039,.006],[-.065,.018],d);
     drawStrip(m.exteriorDark,[-.065,.018],[-.080,.006],d);
     drawStrip(m.vent,[-.080,.006],[-.130,.024],d);
-    drawStrip(m.leaf,[-.130,.024],[-.135,.092],d);
+    drawStrip(m.doorInset,[-.130,.024],[-.135,.092],d);
+    drawStrip(m.wallSeam,[-.136,.092],[-.137,.101],d);
+    drawStrip(m.chrome,[-.132,.021],[-.134,.026],d);
     drawStrip(m.vent,[-.135,.092],[-.118,.113],d);
     drawStrip(m.rubber,[-.118,.113],[-.104,.121],d);
     // The liner and rolled lip turn back at the head and at the drip stop.

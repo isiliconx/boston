@@ -169,6 +169,21 @@ function makeWeather(scene){
   };
 }
 
+// Quantize only the two coordinates across the solar beam, never the sun
+// direction itself. Anchoring shadow texels to the track keeps platform
+// railings and brick ledges from shimmering on every step.
+const eastAcross=V(),upAcross=V(),worldUp=V(0,1,0);
+export function snapSolarTarget(sun,origin,solar){
+ const map=sun.shadow,step=(map.camera.right-map.camera.left)/map.mapSize.x;
+ if(Math.abs(solar.y)>.99995)eastAcross.set(1,0,0);else eastAcross.crossVectors(worldUp,solar).normalize();
+ upAcross.crossVectors(solar,eastAcross).normalize();
+ const alongX=origin.dot(eastAcross),alongY=origin.dot(upAcross);
+ const point=sun.target.position.copy(origin);
+ point.addScaledVector(eastAcross,Math.round(alongX/step)*step-alongX);
+ point.addScaledVector(upAcross,Math.round(alongY/step)*step-alongY);
+ sun.position.copy(point).addScaledVector(solar,(map.camera.near+map.camera.far)*.5);
+}
+
 export class Atmosphere{
   constructor(scene,renderer,hdrBuffer,quality,shared=null){
     this.scene=scene;this.renderer=renderer;
@@ -210,9 +225,9 @@ export class Atmosphere{
     }
     sun.shadow.mapSize.setScalar(size);this.lastShadow=-Infinity;
     this.renderer.shadowMap.needsUpdate=true;
-    Object.assign(sun.shadow.camera,{left:-39,right:39,bottom:-39,top:39,near:.7,far:235});
+    Object.assign(sun.shadow.camera,{left:-39,right:39,bottom:-39,top:39,near:.7,far:582});
     sun.shadow.camera.updateProjectionMatrix();
-    sun.shadow.bias=-.00031;sun.shadow.normalBias=.024;
+    sun.shadow.bias=-.000047;sun.shadow.normalBias=.026;
   }
   update({hour,weather,clock,eye,lead,front,tunnel,platform,view,solarPosition}){
     const {scene,sun,ambient,sky,renderer,cabin,lamp}=this;
@@ -237,14 +252,13 @@ export class Atmosphere{
     scene.fog.near=mix(hazy?17:90,26,tunnel);
     scene.fog.far=mix(weather==='mist'?420:weather==='snow'?620:weather==='rain'?1400:mix(4800,4150,night),164+tunnel*26,tunnel);
     const origin=view==='platform'||view==='passenger'?eye:lead;
-    sun.position.copy(solar).multiplyScalar(116).add(origin);
-    sun.target.position.copy(origin);
-    sun.intensity=(1.69+1.13*smooth(0,.48,solar.y))*smooth(-.018,.061,solar.y)*(1-.96*overcast)*(1-.985*tunnel);
-    sun.color.copy(C(0xfff4dc)).lerp(C(0xff9949),twilight);
+    snapSolarTarget(sun,origin,solar);
+    sun.intensity=(1.87+1.54*smooth(0,.48,solar.y))*smooth(-.018,.061,solar.y)*(1-.96*overcast)*(1-.985*tunnel);
+    sun.color.copy(C(0xfff6e9)).lerp(C(0xffcca0),(1-smooth(.073,.43,solar.y))*.92).lerp(C(0xff9345),twilight);
     ambient.color.copy(C(0xe1ecff)).lerp(C(0xabc5ef),twilight*.72).lerp(C(0x85a4d8),night).lerp(C(0xbbb8b0),tunnel);
     ambient.groundColor.copy(C(0xb6a891)).lerp(C(0x656777),night).lerp(C(0x5c5f61),tunnel);
-    ambient.intensity=mix((1.12-.18*overcast)*day+.29*night,.24+platform*.56,tunnel);
-    scene.environmentIntensity=mix(.81-.69*night-.26*overcast*day-.115*twilight,.087+.18*platform,tunnel);
+    ambient.intensity=mix((1.045-.028*overcast)*day+.32*night,.24+platform*.56,tunnel);
+    scene.environmentIntensity=mix(.697-.577*night-.16*overcast*day-.076*twilight,.087+.18*platform,tunnel);
     scene.environmentRotation.y=(hour-12)/24*tau;
     lamp.position.copy(lead);lamp.position.y+=1.65;
     lamp.target.position.copy(front);lamp.target.position.y+=.36;

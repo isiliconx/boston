@@ -2,9 +2,10 @@ import * as T from 'three';
 import {Batch,clamp} from './trainGeo.js';
 import {bodyHalf,cabOffset} from './trainBody.js';
 import {insideFloor} from './trainSpec.js';
-import {frontOffset,windshieldWipers} from './trainFace.js';
+import {frontOffset,windshieldWipers,bladePose} from './trainFace.js';
 import {Driver} from './driver.js';
 import {drawDeskFace,drawBed,drawPressure} from './cab-draw.js';
+import {dressDesk,handsetLead} from './train-cab-dressing.js';
 
 const up=new T.Vector3(0,1,0),v=new T.Vector3(),w=new T.Vector3();
 const rad=Math.PI/180;
@@ -24,6 +25,8 @@ export function createCabinet(train,run){
  const car=train.cars[0],p=car.profile,m=car.materials;
  const parent=car.sections[0]||car.group.getObjectByName('body-segment-0')||car.group;
  const group=new T.Group();group.name='operator-desk';parent.add(group);
+ const parkedArms=parent.getObjectByName('wipers-at-rest');
+ if(parkedArms)parkedArms.visible=false;
  const driver=new Driver(run);
  driver.count=train.cars.length;driver.serial=String(car.serial).padStart(p.id==='blue'?4:1,'0');
  const isTram=p.articulated,pcc=p.heritage,crrc=p.id==='red'||p.id==='orange',blue=p.id==='blue';
@@ -43,13 +46,14 @@ export function createCabinet(train,run){
   const mat=new T.MeshStandardMaterial({color,roughness,metalness,...extra});
   paints.push(mat);return mat;
  }
- const cabinet=paint(legacy?0x5a6156:blue?0x90999d:0x848789,.56,.16,
-  {map:m.primer.map,bumpMap:m.primer.map,bumpScale:.0014,emissive:0x8e8883,emissiveIntensity:.115});
+ const cabinet=paint(legacy?0x555b50:blue?0x63696b:0x696b61,.49,.25,
+  {map:m.primer.map,bumpMap:m.primer.map,bumpScale:.0014,emissive:0x8e8883,emissiveIntensity:.040});
  const bone=paint(0xdbdacc,.28,.03,{emissive:0xbdbcb0,emissiveIntensity:.22});
- const yellow=paint(0xfbcf20,.27,0,{emissive:0xe8b817,emissiveIntensity:.35});
- const green=paint(0x319a4d,.33,0,{emissive:0x299e4d,emissiveIntensity:.34});
- const red=paint(0xc02919,.31,.012,{emissive:0x9b1808,emissiveIntensity:.35});
+ const yellow=paint(0xfbcf20,.27,0,{emissive:0xe8b817,emissiveIntensity:.086});
+ const green=paint(0x319a4d,.33,0,{emissive:0x299e4d,emissiveIntensity:.077});
+ const red=paint(0xc02919,.31,.012,{emissive:0x9b1808,emissiveIntensity:.086});
  const black=paint(0x262628,.38,.062,{emissive:0x353336,emissiveIntensity:.12});
+ const handleGrip=paint(0x302d29,.595,.045,{map:m.primer.map,bumpMap:m.primer.map,bumpScale:.00037,envMapIntensity:.68});
  const hitMat=new T.MeshBasicMaterial();paints.push(hitMat);
  const b=new Batch(),keys=[],picks=[],panels=[];
  function graphic(width,height,x,y,z,W,H,rx,lit=true){
@@ -77,13 +81,12 @@ export function createCabinet(train,run){
  b.round(m.ivory,x,B+.381,z(depth+.086),W-.011,.669,.026,.011);
  b.round(m.primer,x,B+.377,z(depth+.104),W-.103,.583,.020,.009);
  b.round(cabinet,x,B+.377,z(depth+.117),W-.110,.574,.018,.008);
- b.rod(m.chrome,[X(-.15),B+.588,z(depth+.125)],[X(.15),B+.588,z(depth+.125)],.012,8);
- for(const s of [-1,1])b.rod(m.primer,[X(.386*s),B+.584,z(depth+.124)],[X(.386*s),B+.584,z(depth+.133)],.012,9);
+ if(light)b.rod(m.chrome,[X(-.15),B+.588,z(depth+.125)],[X(.15),B+.588,z(depth+.125)],.012,8);
  b.round(cabinet,x,yy-.068,deckZ,W+.063,.135,shelfDepth,.032);
  b.round(m.grip,x,yy-.050,deckZ+shelfDepth*.5,W+.021,.049,.019,.009);
- b.round(cabinet,x,faceY,z(depth-.062),W+.067,W/3+.062,.134,.025,tilt);
+ b.round(light?cabinet:black,x,faceY,z(depth-.062),W+.067,W/3+.062,.134,.025,tilt);
  b.round(m.primer,x,faceY,z(depth+.004),W+.021,W/3+.013,.026,.013,tilt);
- b.round(cabinet,x,faceY+W/6+.029,z(depth-.084),W+.067,.042,.146,.019,tilt);
+ b.round(light?cabinet:black,x,faceY+W/6+.029,z(depth-.084),W+.067,.042,.146,.019,tilt);
  const screen=graphic(1536,512,x,faceY,z(depth+.018),W,W/3,tilt);
  pick('display',x,faceY,z(depth+.024),W,W/3,.022,tilt);
  const buttons=buttonLayout(driver);
@@ -146,7 +149,7 @@ export function createCabinet(train,run){
    h.rod(black,[0,.014+i*.009,0],[0,.026+i*.009,0],r,12,r*.74);
   }
   h.round(black,0,.148,.023,.157*scale,.051,.072,.023);
-  h.round(m.grip,0,.156,.037,.145*scale,.036,.054,.017);
+  h.round(handleGrip,0,.156,.037,.145*scale,.036,.054,.017);
   h.round(m.chrome,0,.137,.056,.070*scale,.010,.005,.002);
   h.finish(handle);handle.position.set(hx,hy+.012,hz);
   pick('lever',0,.119,.021,.165*scale,.16,.091,0,handle);
@@ -220,14 +223,19 @@ export function createCabinet(train,run){
   const railZ=z(depth+.189);
   b.rod(m.chrome,[X(-.361),B+.152,railZ],[X(.353),B+.152,railZ],.018,12);
   for(const k of [-1,1])b.rod(m.primer,[X(k*.343),B+.152,z(depth+.09)],[X(k*.343),B+.152,railZ],.031,9);
-  const fx=x-W*.61,fz=z(.211);
-  b.round(cabinet,fx,B+1.382,fz,.157,.491,.08,.017);
+  const fx=p.width*.25*(.242+.335),fz=z(frontOffset(p,fx,B+1.382)+.107);
+  b.round(black,fx,B+1.382,fz,.133,.491,.08,.012);
   b.round(m.grip,fx,B+1.411,fz+.044,.111,.397,.039,.013);
   b.round(black,fx,B+1.411,fz+.090,.057,.289,.056,.024);
   for(const s of [-1,1])b.round(black,fx,B+1.411+s*.132,fz+.076,.085,.067,.096,.022);
-  b.tube(black,[[fx,B+1.277,fz+.089],[fx-.043,B+1.165,fz+.073],
-   [fx+.031,B+1.114,fz+.072],[fx+.067,B+1.301,fz+.038]],.007,6);
+  handsetLead(b,m,black,fx,B+1.221,fz+.089);
+  for(const a of [-1,1])for(const h of [-1,1]){
+   const bx=fx+a*.058,by=B+1.382+h*.211;
+   b.rod(m.doorInset,[bx,by,fz+.039],[bx,by,fz+.043],.005,10);
+   b.box(m.rubber,bx,by,fz+.044,.0055,.0012,.0011);
+  }
  }
+ dressDesk({b,m,p,bone,cabinet,black,paint,x,z,W,B,yy,faceY,deckZ,shelfDepth,depth,tilt,legacy,light});
  b.finish(group);
 
  // Each blade is parented to the car section; positions follow the curved
@@ -248,14 +256,13 @@ export function createCabinet(train,run){
  };
  const at=(x,y,out=.066)=>[x,y,z(frontOffset(p,x,y)-out)];
  function wipe(phase){
-  for(const {x,y,w,h,s,arm,blade,rib,joint}of blades){
-   const swing=1-2*phase;
-   const armX=x+s*w*.382*swing,armY=y+h*(.456+.099*(1-swing*swing));
-   const rake=s*w*.095*swing;
+  for(const anchor of blades){
+   const {x,y,h,arm,blade,rib,joint}=anchor;
+   const {armX,armY,rake,from,to}=bladePose(anchor,phase);
    const center=at(armX,armY,.079);
    line(joint,at(x,y,.032),at(x,y,.074));
    line(arm,at(x,y,.072),center);
-   line(blade,at(armX-rake,armY-h*.246,.060),at(armX+rake,armY+h*.333,.060));
+   line(blade,at(...from,.060),at(...to,.060));
    line(rib,at(armX-rake*.62,armY-h*.154,.076),at(armX+rake*.65,armY+h*.215,.076));
   }
  }
@@ -270,6 +277,7 @@ export function createCabinet(train,run){
   d.advance(time,wet);
   if(d.motion!==past){wipe(d.motion);past=d.motion}
   m.glass.userData.sweep.value=d.swept;
+  m.glass.userData.extent.value=d.wipeExtent;
   headlight.emissiveIntensity=oldBrightness*d.lamp;
   headlight.color.copy(baseColor).multiplyScalar(.12+.88*d.lamp);
   handle.rotation.x=-.12*clamp(r.lever,-4,4);
@@ -311,10 +319,11 @@ export function createCabinet(train,run){
  }
  function dispose(){
   if(disposed)return;disposed=true;group.removeFromParent();
+  if(parkedArms)parkedArms.visible=true;
   group.traverse(o=>o.geometry?.dispose());
   for(const mat of paints)mat.dispose();
   for(const map of maps)map.dispose();
-  m.glass.userData.sweep.value=0;headlight.emissiveIntensity=oldBrightness;headlight.color.copy(baseColor);
+  m.glass.userData.sweep.value=m.glass.userData.extent.value=0;headlight.emissiveIntensity=oldBrightness;headlight.color.copy(baseColor);
  }
  return {driver,group,hit,project,update,dispose,viewPose,buttons};
 }

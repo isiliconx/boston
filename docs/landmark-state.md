@@ -19,4 +19,4 @@ A first-person exterior path and context only: the exhibit floors and private of
 - [MBTA GTFS static and pathways](https://www.mbta.com/developers/gtfs): station-platform exit choices, Devonshire entrance anchor and fare-gate connection.
 - [MassGIS building structures](https://www.mass.gov/info-details/massgis-data-building-structures-2-d): study uses a small re-anchored selection from the packaged city layer.
 
-No image, video frame or photographic texture from these references is distributed with the scene. Wall, slate, paving, glass, lettering, sculpture and furnishings are original geometry or procedural materials.
+No image, video frame or photographic texture from these references is distributed with the scene. Boston-specific wall details, glass, lettering, sculpture and furnishings are original reconstructions. Masonry and paving also use [CC0 material scans](daylight.md) from outside those site references.

@@ -68,7 +68,7 @@ export function attachGait(visual,rig,height,stance){
   f.quaternion.copy(f.parent.getWorldQuaternion(qP).invert().multiply(qBind));
   f.updateWorldMatrix(false,true);
  }
- return function update(dt,{walk=false,idle=false,speed=0,ground,phase=0,reduced=false,absoluteFeet,shortStep=false}={}){
+ return function update(dt,{walk=false,idle=false,speed=0,ground,phase=0,reduced=false,absoluteFeet,shortStep=false,weight=0,heel=0}={}){
   if(!walk&&!idle){active=false;activeIdle=false;return;}
   visual.updateWorldMatrix(true,true);
   visual.getWorldPosition(root);visual.getWorldQuaternion(qV);
@@ -123,12 +123,12 @@ export function attachGait(visual,rig,height,stance){
   // rotations, fabric, grip and individual hand animation are retained.
   const onTreads=Boolean(absoluteFeet);
   const hold=stance?(stance.hand*stance.shift):0;
-  const sway=walk?(onTreads?.023:.015)*Math.sin(cycle*a):hold+(reduced?0:.009*Math.sin(phase*.694));
+  const sway=walk?(onTreads?.023:.015)*Math.sin(cycle*a):hold+(reduced?0:.009*Math.sin(phase*.694)+weight);
   // Keep a naturally extended support leg on flat decks. The older
   // 6–7% drop was intended for stair contact, but made slow walkers squat
   // even with both feet on the same platform tile.
   let y=walk?(onTreads?H*.933-.022*Math.cos(cycle*a*2):H*.974-.007*Math.cos(cycle*a*2)):
-   H*1.012-(reduced?0:.004*Math.cos(phase*.37));
+   H*1.012-(reduced?0:.004*Math.cos(phase*.37)+heel);
   const z=walk?.023+.010*Math.sin(cycle*a*2):.009;
   for(const l of limbs){
    const localTarget=visual.worldToLocal(wanted.copy(l.worldTarget));
@@ -162,7 +162,11 @@ export function attachGait(visual,rig,height,stance){
   if(!walk&&stance)qBind.multiply(qTarget.setFromAxisAngle(bd.set(0,0,1),-stance.hand*stance.shift*.79));
   qBind.multiply(pelvisRest);
   pelvis.quaternion.copy(pelvis.parent.getWorldQuaternion(qP).invert().multiply(qBind));
-  for(let i=0;i<spine.length;i++)spine[i].quaternion.slerp(spineRest[i],walk?.52:.43);
+  for(let i=0;i<spine.length;i++){
+   const torso=spine[i];torso.quaternion.slerp(spineRest[i],walk?.52:.43);
+   // Counter-rotation is small, but not locked to the pelvis when walking.
+   if(walk&&!onTreads&&!reduced)torso.rotateOnWorldAxis(UP,-.011*Math.sin(cycle*a+.15));
+  }
   pelvis.updateWorldMatrix(false,true);
   for(const l of limbs){
    const k=(cycle+l.index*.5)%1,swing=k>.544,tip=walk&&!absoluteFeet?(swing?.12*Math.sin((k-.544)/.456*Math.PI*2):.18*Math.max(0,(k-.36)/.184)):0;

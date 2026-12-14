@@ -25,7 +25,8 @@ export function streetPeople({district,group,quality='medium',reduced=false,acto
   const phase=1.21+i*.73+a.id*.49,style=pieces[a.id%pieces.length],sit=a.visit==='sit';
   const initialPose=a.walk?'walk':sit?'sit':a.visit==='phone'&&style<9?'phone':'idle';
   const bags=['daypack',false,'sling',false,'tote',false,false,'daypack',false,'tote','sling',false];
-  const actor=actorFactory({style,lod,phase,shadow:true,bag:sit?false:bags[(a.id+(district.id.length%3))%12],initialPose,
+  const bag=bags[(a.id+(district.id.length%3))%12];
+  const actor=actorFactory({style,lod,phase,shadow:true,bag:sit||initialPose==='phone'&&bag==='tote'?false:bag,initialPose,
      activity:!sit&&a.visit!=='phone'&&i%7===4?'coffee':null,wear:quality==='low'?null:'auto'});
   const sample=a.walk?a.walk.sample(a.walk.phase):{...a.view,yaw:heading(a.view.at,a.view.look),speed:0,moving:false};
   const pos=new T.Vector3(sample.at[0],sample.y,sample.at[1]),blocking=new T.Vector3();
@@ -81,7 +82,7 @@ export function streetPeople({district,group,quality='medium',reduced=false,acto
   p.pos.set(at[0],(district.floor?.(...at)??0)+.003,at[1]);
   return x;
  }
- function update({camera,time,dt,reduced:nowReduced=reduced,night=0,weather='clear',solar}={}){
+ function update({camera,time,dt,reduced:nowReduced=reduced,night=0,weather='clear',directLight}={}){
   if(disposed)return;
   const measured=Number.isFinite(time)&&Number.isFinite(previousTime)?time-previousTime:0;
   if(Number.isFinite(time))previousTime=time;
@@ -116,7 +117,7 @@ export function streetPeople({district,group,quality='medium',reduced=false,acto
    // Contact ovals alone make people look detached on sunlit paving.
    // Only the district actors can cast into this local shadow pass, never
    // the dozens of off-camera riders below or the alpha-blended sole cards.
-   if(ready&&!p.castReady&&quality!=='low'){
+   if(ready&&!p.castReady&&p.lod==='near'&&quality!=='low'){
     actor.root.traverse(o=>{if(o.isSkinnedMesh)o.castShadow=true});
     p.castReady=true;
    }
@@ -137,10 +138,13 @@ export function streetPeople({district,group,quality='medium',reduced=false,acto
    // feet. Do not install foot IK on flat seats and museum plinths.
    const ground=p.pose==='sit'?undefined:asFoot;
    const lighting=night>.74?'platform-night':'outdoor';
+   const chatTime=((elapsed*1.04+p.phase*3.41)%11.7)-1.5;
+   const chat=p.view?.chat&&chatTime>0&&chatTime<2.6?Math.sin(chatTime*Math.PI/2.6)**3:0;
+   const contactSun=lighting==='outdoor'&&quality==='low'&&directLight?directLight(p.pos.x,p.pos.y+.68,p.pos.z):1;
    // Replant far/off-screen walkers at their new world position before the
    // first displayed stride. Their last pose may have been metres behind.
    if(p.walk&&elapsed-p.lastDraw>.24)actor.animate?.(.23,{pose:'idle',quality:p.lod,reduced:true,ground,lighting});
-   actor.animate?.(tick,{pose:p.pose,speed,quality:p.lod,reduced:nowReduced,ground,lighting,
+   actor.animate?.(tick,{pose:p.pose,speed,quality:p.lod,reduced:nowReduced,ground,contactGround:asFoot,contactSun,lighting,chat,
      lookYaw:(p.walk&&speed>.145 ? .17 : .10)*gaze+regard,
      lookDown:p.pose==='phone'?.22:.025*Math.sin(phase*.67),
      sway:speed*.008*Math.sin(phase*2.84),shortStep:false});

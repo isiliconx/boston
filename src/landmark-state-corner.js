@@ -1,4 +1,5 @@
 import {congressTraffic} from './landmark-state-traffic.js';
+import {stateStreetFinish,stateRoadGlyph,stateSignal} from './landmark-state-street-detail.js';
 import {stateNoise} from './landmark-state-materials.js';
 
 // Looking away from the gable on the last crossing, the player sees the
@@ -6,7 +7,7 @@ import {stateNoise} from './landmark-state-materials.js';
 // not the proposed rebuild: three lanes and a flexpost-separated bike lane.
 export function congressCorner(k,{streetlamp,sign,text}){
  const {THREE:T,box,cyl,rod,slab,mat}=k,random=stateNoise(1927);
- const chalk=0xc5bfb2,graphite=0x222828,steel=0x8e928e,dust=0xa19c91;
+ const chalk=stateStreetFinish(mat(0xc1bbad,.87),'paint'),graphite=0x222828,steel=0x8e928e,dust=stateStreetFinish(mat(0x9a9584,.92),'paint');
  const turn=Math.atan(.197),north=(x,d)=>1.70-.197*(x-44)-d;
  function lane(x,d,l,w,p=chalk,h=-.116){
   box(x,h,north(x,d),l,.005,w,p,turn);
@@ -48,50 +49,134 @@ export function congressCorner(k,{streetlamp,sign,text}){
   box(x+.096,-.118,z,.215,.006,2.04,i%5?0x4b4b45:0x353933,.067);
   if(i%9===1)for(let j=0;j<8;j++)box(x+.173,-.108,z+j*.046-.165,.289,.015,.025,0x262728,.067);
  }
- const redBrick=[0x925e49,0x835849,0x956854,0x855b4f,0x9a6c5b];
- // Sidewalk east of the intersection is brick. Per-bay variation is more
- // legible across a 14 m road than hundreds of tiny mortar lines.
- for(let i=0;i<29;i++)for(let j=0;j<5;j++){
-  const x=44.6+i*1.53-j*.19,z=north(x,14.1+j*.927);
-  box(x,-.009,z,1.550,.011,.913,redBrick[Math.floor(random()*redBrick.length)],turn);
- }
+ // Small running-bond clay units have one continuous mortar grid
+ // along this real brick sidewalk, rather than painted per-bay squares.
+ const brick=stateStreetFinish(mat(0x8d5542,.91),'brick');
+ slab([[43.79,north(43.79,13.63)],[88.42,north(88.42,13.63)],
+       [87.47,north(87.47,18.29)],[42.91,north(42.91,18.29)]],-.005,.010,brick);
  for(let i=0;i<35;i++){
   const x=44.33+i*1.56;
   box(x,-.055,north(x,13.55),1.578,.116,.238,i%2?0x9d9689:dust,turn);
  }
+ // The inward approach has the ONLY legend and patched gutter visible
+ // in the city engineering photograph. Keep all paint in the old lanes.
+ stateRoadGlyph(k,60.57,north(60.57,8.62),2.01,.96,turn-Math.PI/2,'ONLY');
+ for(const [x,z,phi] of [[36.53,-19.04,.067],[25.12,-32.86,.06],[55.16,north(55.16,13.31),turn]]){
+  box(x,-.114,z,.725,.011,.375,0x343536,phi);
+  for(let j=-4;j<=4;j++)box(x+j*.069,-.105,z,.020,.008,.317,0x65615b,phi);
+  box(x,-.105,z-.164,.676,.008,.023,0x454743,phi);
+ }
  // The projecting entrance canopy is on State Street. A stepped plinth
  // follows the tower's angled west return rather than a freestanding cube.
- const stone=mat(0x926953,.81),darkGlass=mat(0x28343b,.26,.39),bright=mat(0x766e63,.39,.26);
- const shop=new T.MeshStandardMaterial({color:0x70523a,roughness:.41,metalness:.12,emissive:0xb7834c,emissiveIntensity:.08});
- const ceiling=new T.MeshStandardMaterial({color:0xd4cabb,emissive:0xffce96,emissiveIntensity:.31});
+ const stone=stateStreetFinish(mat(0x806655,.84),'stone'),
+  plinth=stateStreetFinish(mat(0x766a60,.86),'stone'),
+  bright=mat(0x776f65,.42,.24),chalkEdge=mat(0x9e8270,.84),
+  graphiteBlue=mat(0x242e32,.64,.21),seal=mat(0x493d36,.91);
+ const darkGlass=new T.MeshStandardMaterial({color:0x28383b,roughness:.27,metalness:.16});
+ darkGlass.userData.cityGlazing=true;
+ const lighterGlass=darkGlass.clone();lighterGlass.color.setHex(0x354044);
+ const deepGlass=darkGlass.clone();deepGlass.color.setHex(0x212e32);
+ const canopyGlass=new T.MeshStandardMaterial({color:0x96a4a0,roughness:.22,metalness:.09,transparent:true,
+  opacity:.52,depthWrite:false,envMapIntensity:.76});
+ const shop=new T.MeshStandardMaterial({color:0x604f3a,roughness:.53,metalness:.10,emissive:0xc38d54,emissiveIntensity:.035});
+ const shopGlass=darkGlass.clone();shopGlass.color.setHex(0x493e32);
+ const ceiling=new T.MeshStandardMaterial({color:0xd1c4aa,emissive:0xffd5a4,emissiveIntensity:.21});
  const polygon=[[42.02,-23.47],[47.68,-19.72],[60.08,-22.20],[62.27,-20.76],[75.83,-23.38],[81.84,-29.89],[79.40,-46.33],[42.52,-45.13],[40.47,-32.08]];
- slab(polygon,10.25,10.3,stone);slab(polygon,10.39,.15,0x745645);
- const front=(a,b,canopy=false)=>{
+ slab(polygon,10.25,10.3,stone);slab(polygon,10.39,.15,plinth);
+ const front=(a,b,kind)=>{
+  const canopy=kind===3;
   const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz),yaw=-Math.atan2(dz,dx),c=dx/len,s=dz/len;
-  const B=(u,v,f,w,h,d,m)=>box(a[0]+c*u-s*f,v,a[1]+s*u+c*f,w,h,d,m,yaw);
+  const P=(u,v,f)=>[a[0]+c*u-s*f,v,a[1]+s*u+c*f];
+  const B=(u,v,f,w,h,d,m)=>box(...P(u,v,f),w,h,d,m,yaw);
   const n=Math.max(1,Math.round(len/2.72)),step=len/n;
   for(let j=0;j<n;j++){
-   const mid=(j+.5)*step;
-   B(mid,2.20,.061,step*.735,3.90,.107,j===0||j===4?shop:darkGlass);
-   B(mid,2.16,.144,.065,3.96,.066,graphite);
-   B(mid,3.09,.158,step*.753,.073,.067,0x49403b);
-   B(mid,7.78,.079,step*.684,2.51,.115,darkGlass);
-   B(mid,7.78,.161,.061,2.53,.062,0x3c3430);
-   B(j*step,5.11,.14,step*.256,10.206,.275,0x956d5c);
-   B(j*step,5.1,.283,.042,10.2,.016,0x72544a);
-  }
-  for(const y of [.423,2.42,4.36,5.48,6.29,9.29])B(len/2,y,.28,len,.026,.024,0x695043);
-  if(canopy){
-   B(len*.5,4.772,1.94,len+.19,.141,3.68,bright);
-   B(len*.5,4.763,3.77,len+.20,.257,.156,0x8a827a);
-   for(let j=0;j<=n;j++){
-    B(j*step,4.64,2.05,.108,.18,4.33,steel);
-    B(j*step,4.549,1.75,.08,.021,1.84,ceiling);
+   const mid=(j+.5)*step,wp=step*.256;
+   const special=canopy&&j>0&&j<n-1;
+   const pane=special?shopGlass:[darkGlass,deepGlass,lighterGlass,deepGlass][(j+(a[0]|0))&3];
+   B(mid,2.20,.068,step*.735,3.76,.110,pane);
+   B(mid,2.22,.135,step*.753,3.80,.04,graphiteBlue);
+   // Cut actual light pockets in each lower window: the second set of
+   // panes stands proud by just a gaskets' width, rather than painted lines.
+   for(const m of [-1,1]){
+    const u=mid+m*step*.174;
+    B(u,2.16,.179,step*.335,3.67,.041,special?shopGlass:pane);
+    B(u,3.08,.205,step*.342,.044,.043,bright);
    }
-   sign(a[0]+c*len*.5-s*3.87,5.087,a[1]+s*len*.5+c*3.87,yaw,5.65,.66,(g,w,h)=>text(g,w,h,'60 STATE STREET',.68,'#e4dfd6'), '#524b45');
+   B(mid,2.24,.234,.039,3.67,.056,seal);
+   B(mid,3.715,.214,step*.709,.062,.052,seal);
+   B(mid,7.78,.092,step*.684,2.51,.123,[deepGlass,darkGlass,lighterGlass][j%3]);
+   B(mid,7.78,.174,.046,2.526,.079,graphiteBlue);
+   B(mid,9.079,.163,step*.702,.12,.205,plinth);
+   B(mid,.315,.248,step*.771,.51,.23,plinth);
+   B(mid,.584,.255,step*.755,.075,.275,chalkEdge);
+   B(mid,4.342,.17,step*.77,.206,.218,stone);
+   // Rounded joint edge along the piers, stacked on a thicker splash strip.
+   B(j*step,5.11,.122,wp,10.206,.270,stone);
+   for(const y of [.28,.67,1.42,2.16,3.08,4.40,5.41,6.36,7.33,8.37,9.40]){
+    B(j*step,y,.259,wp,.016,.021,seal);
+    B(j*step,y+.017,.260,wp,.012,.023,chalkEdge);
+   }
+   B(j*step,.246,.191,wp+.061,.511,.333,plinth);
+   B(j*step,.524,.289,wp+.071,.051,.086,bright);
+   if(special){
+    const ee=step*.342;
+    B(mid,1.317,.221,ee*.83,.043,.037,bright);
+    B(mid+ee*.21,1.44,.252,.045,.351,.077,bright);
+    B(mid-ee*.21,1.44,.252,.045,.351,.077,bright);
+    if(j===1||j===n-2){
+     B(mid+ee*.77,2.44,.219,.289,.56,.018,shop);
+     B(mid+ee*.77,2.47,.232,.237,.017,.014,ceiling);
+    }
+   }else if(j%4===1){
+    // Slats behind selected upper office panes, not repeated across the bay.
+    for(let i=0;i<9;i++)B(mid-.29,8.03+i*.082,.156,step*.281,.017,.018,0x676c65);
+   }
+  }
+  for(const y of [4.51,5.48,6.29,9.34]){
+   B(len/2,y,.14,len,.067,.167,plinth);
+   B(len/2,y+.035,.22,len,.022,.055,chalkEdge);
+  }
+  if(canopy){
+   const d=3.55;
+   B(len*.50,4.762,d,len+.23,.16,.106,bright);
+   B(len*.50,4.802,1.98,len+.32,.034,3.18,canopyGlass);
+   B(len*.50,4.798,.23,len+.21,.107,.161,bright);
+   for(let j=0;j<=n*2;j++){
+    const u=(j/(n*2))*len;
+    B(u,4.731,1.88,.058,.129,3.37,steel);
+    if(!(j%2)){
+     B(u,4.656,1.38,.112,.040,.156,ceiling);
+     rod(P(u,4.10,.28),P(u,4.664,1.88),.036,bright,7);
+    }
+   }
+   for(const q of [.50,1.42,2.47,3.43])B(len*.5,4.789,q,len+.06,.052,.052,bright);
+   sign(a[0]+c*len*.5-s*3.60,4.951,a[1]+s*len*.5+c*3.60,yaw,5.65,.37,
+    (g,w,h)=>text(g,w,h,'60 STATE STREET',.71,'#e4ded0'),'#00000000');
+   for(const q of [len*.20,len*.82]){
+    const u=a[0]+c*q-s*2.44,v=a[1]+s*q+c*2.44;
+    cyl(u,.30,v,.282,.205,.63,graphite,15);
+    cyl(u,.623,v,.278,.28,.047,plinth,15);
+    for(let i=0;i<11;i++){
+     const phi=i*2.399,l=.12+.115*random(),h=.52+random()*.42;
+     rod([u,.628,v],[u+Math.sin(phi)*l,h+.36,v+Math.cos(phi)*l],.022,i%3?0x536047:0x61624a,6);
+    }
+   }
+  }
+  // Property gallery street photograph: the pale bank blade at the
+  // Congress bend and the separate dark signband after the main canopy.
+  // The lettering is drawn locally rather than shipping either photograph.
+  if(kind===1){
+   B(len*.65,3.73,.367,4.62,.358,.142,0xbeb9aa);
+   sign(...P(len*.65,3.73,.447),yaw,4.50,.316,
+    (g,w,h)=>text(g,w,h,'Bank of America',.65,'#21486d'),'#c2beb2');
+  }
+  if(kind===4){
+   B(len*.49,3.596,.48,len*.92,.308,.45,graphiteBlue);
+   sign(...P(len*.49,3.592,.721),yaw,len*.88,.265,
+    (g,w,h)=>text(g,w,h,'sweetgreen',.65,'#dadbd1'),'#292c29');
   }
  };
- for(let i=0;i<polygon.length;i++)if(i<=4||i>=7)front(polygon[i],polygon[(i+1)%polygon.length],i===3);
+ for(let i=0;i<polygon.length;i++)if(i<=4||i>=7)front(polygon[i],polygon[(i+1)%polygon.length],i);
  // The hedge and railing frame the split-level plaza from the west.
  for(let j=0;j<6;j++){
   const x=37.48-j*.42,z=-25.74-j*10.24;
@@ -125,7 +210,6 @@ export function congressCorner(k,{streetlamp,sign,text}){
  }
  for(let j=0;j<7;j++)k.tree(8.91+7.197*j,-.02,-107-9*Math.sin(j*.7),8.67+random()*2.2,1941+j);
  for(let j=0;j<4;j++)k.tree(45.61+7.29*j,-.012,-84-j*.55,7.08+random()*2.16,731+j);
- const green=new T.MeshStandardMaterial({color:0x1a7455,emissive:0x50f990,emissiveIntensity:1.04,roughness:.6});
  for(const [x,z,yaw]of [[23.44,-22.42,-.098],[38.54,-17.21,-Math.PI/2],[36.75,3.67,.18]]){
   cyl(x,2.79,z,.065,.091,5.83,graphite,10);
   cyl(x,.259,z,.167,.193,.543,graphite,13);
@@ -134,25 +218,36 @@ export function congressCorner(k,{streetlamp,sign,text}){
   const direction=x<25?1:-1;
   B(direction*2.26,5.573,0,4.61,.081,.091,graphite);
   rod([x,5.094,z],[x+1.95*c*direction,5.58,z-1.95*s*direction],.034,graphite,8);
-  for(const u of [1.51,4.14]){
-   B(u*direction,5.02,0,.371,1.004,.295,graphite);
-   for(let i=0;i<3;i++){
-    const y=5.321-i*.31;B(u*direction,y,.173,.238,.226,.066,i===2?green:i?0x49391e:0x521f17);
-    B(u*direction,y+.141,.238,.296,.036,.209,graphite);
-   }
-  }
+  for(const u of [1.51,4.14])
+   stateSignal(k,{x:x+c*u*direction,y:5.02,z:z-s*u*direction,yaw,live:2});
   sign(x+s*.104,3.69,z+c*.104,yaw,2.13,.248,(g,w,h)=>text(g,w,h,x===38.54?'STATE ST':'CONGRESS ST',.62),'#285647',true);
  }
- // Bronze-patinated lanterns beneath the granite bays on the south side.
- for(let i=0;i<9;i++){
-  const x=62.1+i*4.588,z=.54-(x-60.11)*.2627-1.08;
-  cyl(x,1.26,z,.109,.145,2.612,0x36605b,9);
-  cyl(x,2.596,z,.37,.096,.283,0x467166,8);
-  cyl(x,3.064,z,.366,.289,.769,ceiling,8);
-  cyl(x,3.548,z,.079,.442,.321,0x3a655e,8);
-  for(let j=0;j<6;j++){
-   const a=Math.PI*j/3;rod([x+.276*Math.sin(a),2.69,z+.276*Math.cos(a)],[x+.355*Math.sin(a),3.443,z+.355*Math.cos(a)],.021,0x325f56,6);
+ // Exchange Place across the street: two turquoise cast-bronze wall
+ // lanterns. Their scrolled brackets actually arise from the survey wall.
+ const verdigris=mat(0x4e7871,.65,.27),darkCopper=mat(0x315853,.74,.31),
+  aged=mat(0x708b79,.60,.32),sconceGlass=mat(0x829584,.33,.18);
+ for(const u of [4.66,9.29]){
+  const a=[60.11+.967*u,.54-.254*u], W=(y,d)=>[a[0]-.254*d,y,a[1]-.967*d],
+   R=(y,d,y1,d1,r,m)=>rod(W(y,d),W(y1,d1),r,m,8);
+  box(...W(2.56,.215),.214,.693,.192,darkCopper,.257);
+  R(2.38,.290,2.41,.486,.059,darkCopper);
+  R(2.41,.486,2.563,.681,.054,verdigris);
+  R(2.563,.681,2.70,.739,.047,aged);
+  R(2.64,.676,2.64,.37,.024,darkCopper);
+  R(2.64,.37,2.74,.346,.035,verdigris);
+  R(2.74,.346,2.83,.467,.028,darkCopper);
+  const [x,,z]=W(0,.74);
+  cyl(x,2.75,z,.148,.076,.239,verdigris,8);
+  cyl(x,2.876,z,.133,.156,.083,aged,8);
+  cyl(x,3.148,z,.169,.122,.499,sconceGlass,8);
+  for(let j=0;j<8;j++){
+   const q=j*Math.PI/4;
+   rod([x+.120*Math.cos(q),2.907,z+.120*Math.sin(q)],
+       [x+.167*Math.cos(q),3.399,z+.167*Math.sin(q)],.014,verdigris,6);
   }
+  cyl(x,3.414,z,.183,.179,.076,verdigris,8);
+  cyl(x,3.522,z,.094,.195,.143,aged,8);
+  cyl(x,3.631,z,.018,.093,.108,darkCopper,7);
  }
  for(let j=0;j<5;j++){
   const x=52.7+j*10.6;
@@ -161,7 +256,7 @@ export function congressCorner(k,{streetlamp,sign,text}){
  for(const z of [-59,-72,-90])streetlamp(35.82+(z+16)*.047,z);
  const fleet=congressTraffic(k);
  return {
-  update(o){ceiling.emissiveIntensity=.32+.68*(o.night||0);shop.emissiveIntensity=.08+.86*(o.night||0);fleet.update(o)},
+  update(o){ceiling.emissiveIntensity=.16+.72*(o.night||0);shop.emissiveIntensity=.035+.51*(o.night||0);fleet.update(o)},
   traffic:fleet.traffic,dispose:fleet.dispose
  };
 }

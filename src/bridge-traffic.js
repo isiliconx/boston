@@ -19,7 +19,7 @@ function alea(seed){
     return seed/4294967296;
   };
 }
-const colorPicks=[0xb6b7b6,0xdeccbc,0x4b545c,0x222c33,0x3d5259,0x7a837f,0x7f4037,0x354459,0xa7a5a0,0x333631,0x785d51,0xc7c9b9,0x475746,0x526477,0xc1c5c6,0x2f373e];
+const colorPicks=[0xb6b7b6,0xdeccbc,0x4b545c,0x222c33,0x3d5259,0x7a837f,0x7f4037,0x354459,0xa7a5a0,0x333631,0x785d51,0xc7c9b9,0x546855,0x526477,0xc1c5c6,0x2f373e];
 const models=[
  {id:'sedan',length:4.63,width:1.86,height:1.44,wheel:.322,hub:.205,arch:-.65,nose:.43,boot:.75,hood:.84},
  {id:'crossover',length:4.84,width:1.95,height:1.70,wheel:.355,hub:.226,arch:-.61,nose:.43,boot:.32,hood:.97},
@@ -467,7 +467,7 @@ function modernCar(p) {
     face(white,1,scaled([[.464,tailY-.015],[.559,tailY-.019],[.550,tailY+.003],[.475,tailY+.004]]),.015,.49);
   }
   const roofTip=rearRoofZ+.096, roofRoof=top(0,.999)[1]-.014;
-  if(!pickup){
+  if(!pickup&&!sedan){
     body.grid(2,7,(u,t)=>{
       const w=(t-.5)*2,q=top(w,.997);
       return [q[0]*.995,mix(q[1],roofRoof-.032-Math.abs(w)*.071,u),roofTip+u*.031];
@@ -479,11 +479,12 @@ function modernCar(p) {
   }
   const licenseH=tailY-.116;
   face(dark,1,[[-.28,licenseH-.087],[.28,licenseH-.087],[.27,licenseH+.064],[-.27,licenseH+.064]],.009,.95);
-  face(white,1,[[-.158,licenseH-.048],[.158,licenseH-.048],[.158,licenseH+.035],[-.158,licenseH+.035]],.013,.69);
+  // White plate lamp gives a small fill to the rear plate after dark.
+  face(white,1,[[-.158,licenseH-.048],[.158,licenseH-.048],[.158,licenseH+.035],[-.158,licenseH+.035]],.013,.82);
   // Plate recess, fine Massachusetts-style neutral character blocks, and low tail lenses.
   for(let j=0;j<6;j++){
     const z=-.12+j*.047, k=.007*((j*7+3)%4);
-    face(dark,1,[[z,licenseH-.017],[z+.019,licenseH-.017],[z+.017,licenseH+.018+k],[z,licenseH+.018+k]],.014,.93);
+    face(redlight,1,[[z,licenseH-.017],[z+.019,licenseH-.017],[z+.017,licenseH+.018+k],[z,licenseH+.018+k]],.014,.54);
   }
   const lowerTail=section(hh).knee+.118;
   for(const s of [-1,1]){
@@ -493,6 +494,9 @@ function modernCar(p) {
   face(white,-1,[[-.152,tagH-.041],[.152,tagH-.041],[.152,tagH+.035],[-.152,tagH+.035]],.023,.69);
   const belly=section(hh).knee+.088;
   face(dark,1,[[-.72,belly+.04],[-.62,belly-.04],[.62,belly-.04],[.72,belly+.04],[.54,belly+.067],[-.54,belly+.067]],.010,.80);
+  // The lower diffuser catches a thin reflection beneath the darker
+  // painted skin; keep it inside the existing depth of the bumper.
+  face(metal,1,[[-.53,belly+.044],[.53,belly+.044],[.56,belly+.029],[-.56,belly+.029]],.013,.27);
   for(const s of [-1,1])face(metal,1,[[s*.67,belly+.034],[s*.76,belly+.035],[s*.73,belly+.017],[s*.64,belly+.019]],.016,.61);
   return {body:body.build(),glass:glass.build(),privacy:privacy.build(),windscreen:windscreen.build(),backlite:backlite.build(),dark:dark.build(),seal:seal.build(),wheelhouse:wheelhouse.build(),metal:metal.build(),
     white:white.build(),redlight:redlight.build(),reflect:reflect.build(),mirrors:mirrors.build()};
@@ -502,7 +506,7 @@ function wheelAlloy(){
   const polar=(a,r,d)=>[Math.sin(a)*r,d,Math.cos(a)*r];
   // Dark brake rotor and wheel barrel show between the machined spokes.
   b.grid(1,12,(u,t)=>polar(Math.PI*2*t,mix(.068,.442,u),.405+u*.009),.106);
-  b.grid(1,16,(u,t)=>polar(Math.PI*2*t,mix(.410,.499,u),mix(.456,.482,Math.sin(u*Math.PI*.55))),.53);
+  b.grid(1,16,(u,t)=>polar(Math.PI*2*t,mix(.410,.499,u),mix(.456,.482,Math.sin(u*Math.PI*.55))),.59);
   b.grid(1,16,(u,t)=>polar(Math.PI*2*t,mix(.476,.501,u),.480+.009*u),.91);
   b.grid(1,10,(u,t)=>polar(Math.PI*2*t,.168*u,.489+(1-u)*.031),.59);
   for(let j=0;j<5;j++){
@@ -511,7 +515,7 @@ function wheelAlloy(){
       b.grid(3,1,(u,v)=>{
         const radius=.144+.302*u,ang=a+(f*.25+.133*v-.069)*(.46+.47*u)+.078*u;
         return polar(ang,radius,.475+.031*Math.sin(u*Math.PI));
-      },([x,y,z])=>mix(.47,.78,smooth(.477,.511,y)));
+      },([x,y,z])=>mix(.54,.88,smooth(.477,.511,y)));
     }
     const ang=a+.35;
     b.grid(1,4,(u,t)=>{
@@ -540,7 +544,10 @@ function mask(kind){
       const core=Math.exp(-((x*1.29)**6+(y*1.18)**8));
       const track=Math.exp(-((Math.abs(x)-.625)**2)*65)*Math.exp(-((Math.abs(y)-.47)**2)*74);
       const diff=Math.exp(-((x*1.31)**2+(y*1.24)**4));
-      a=(.79*core+.49*track+.23*diff)*smooth(0,.28,1-Math.abs(x))*smooth(0,.24,1-Math.abs(y));
+      if(kind==='bridgeShadow'){
+        const patch=Math.exp(-((Math.abs(x)-.667)**2)*108-((Math.abs(y)-.473)**2)*152);
+        a=(.85*core+.37*track+.26*patch+.13*diff)*smooth(0,.31,1-Math.abs(x))*smooth(0,.24,1-Math.abs(y));
+      }else a=(.79*core+.49*track+.23*diff)*smooth(0,.28,1-Math.abs(x))*smooth(0,.24,1-Math.abs(y));
       data[index]=3;data[index+1]=5;data[index+2]=6;
     }
     data[index+3]=Math.round(clamp(a,0,1)*255);
@@ -582,26 +589,119 @@ const roundedTyre=()=>new T.LatheGeometry([
   [.50,-.158],[.501,0],[.50,.166],[.493,.242],[.473,.351],
   [.435,.457],[.382,.50],[.30,.51]
 ].map(([r,y])=>new T.Vector2(r,y)),20);
-function detailSurface(mat,kind){
-  mat.customProgramCacheKey=()=> 'longfellow-car-surface-'+kind;
+// Near-car glazing stays opaque for stable instancing and correct depth.
+// Layer code and a local camera ray give transmission cues without sorting
+// individual panes or adding a transparent pass. PBR still handles specular.
+function detailSurface(mat,kind,light){
+  const pane=kind==='pane',rubber=kind==='tyre';
+  mat.customProgramCacheKey=()=> 'longfellow-car-surface-v2-'+kind;
   mat.onBeforeCompile=s=>{
-    s.vertexShader='varying vec3 carPos;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n carPos=position;');
-    s.fragmentShader='varying vec3 carPos;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-      ${kind==='pane'?`
-       // Tint gradients and dim rear parcel-shelf/headrest silhouettes.
-       float low=smoothstep(.83,1.43,carPos.y);
-       float rear=smoothstep(.43,1.3,carPos.z);
-       float headrest=1.-smoothstep(.046,.135,abs(abs(carPos.x)-.396));
-       float shade=1.-.40*rear*headrest*(1.-smoothstep(1.07,1.37,carPos.y));
-       float f=fract((carPos.y+.09*abs(carPos.x))*37.0);
-       float defrost=(1.-smoothstep(.018,.091+fwidth(f),abs(f-.5)))*rear*.076;
-       diffuseColor.rgb*=(.79+.26*low)*shade;
-       diffuseColor.rgb+=vec3(.105,.069,.048)*defrost;
-      `:`
-       float belt=smoothstep(.38,.89,carPos.y);
-       diffuseColor.rgb*=.87+.13*belt;
-       diffuseColor.rgb*=1.+.07*exp(-pow(abs(carPos.y-.77)*13.5,2.))*smoothstep(.51,.89,abs(carPos.x));
-      `}
+    Object.assign(s.uniforms,light);
+    const v=pane?`
+      attribute float cabinPane;
+      attribute vec3 cabinSize;
+      varying float vPane;
+      varying vec3 vCabSize,vCarEye;
+    `:'';
+    s.vertexShader='varying vec3 carPos;\n'+v+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+      carPos=position;
+      ${pane?`
+      vPane=cabinPane;vCabSize=cabinSize;
+      mat4 carWorld=modelMatrix*instanceMatrix;
+      vec3 fromCar=cameraPosition-carWorld[3].xyz;
+      vCarEye=vec3(dot(carWorld[0].xyz,fromCar),dot(carWorld[1].xyz,fromCar),dot(carWorld[2].xyz,fromCar))-position;
+      `:''}
+    `);
+    const f=pane?`varying float vPane; varying vec3 vCabSize,vCarEye;`:'';
+    s.fragmentShader=`uniform float carWet,carNight,carSkyReady;
+      uniform sampler2D carSkyPano;
+      uniform vec3 carHaze,carSun;
+      varying vec3 carPos;
+      ${f}
+    `+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      ${rubber?`
+       float axle=abs(carPos.y);
+       float r=length(carPos.xz);
+       float printMask=smoothstep(.455,.492,axle)*(1.-smoothstep(.427,.452,r));
+       float letter=fract(atan(carPos.x,carPos.z)*8.913+r*49.);
+       float track=1.-smoothstep(.072,.202+fwidth(letter),abs(letter-.57));
+       float trim=1.-smoothstep(.001,.008,abs(r-.421));
+       diffuseColor.rgb*=.87+.139*trim+.09*printMask*track;
+       ` : pane?'':`
+       // Warm diffuse sidewalls and a subtle dusty lower rocker; avoid
+       // the old height stripe, which looked like a bright plastic band.
+       float lower=1.-smoothstep(.31,.59,carPos.y);
+       diffuseColor.rgb*=1.-lower*(.24+.14*carWet);
+       diffuseColor.rgb+=lower*vec3(.009,.007,.005)*(1.-carNight)*(.55+.25*carWet);
+       `}
+    `);
+    if(!pane)return;
+    s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
+      // Car local view ray intersects the cabin, not the plane itself:
+      // headrests move at a different parallax from the glazing.
+      vec3 see=normalize(vCarEye);
+      float frontGlass=1.-step(.30,abs(vPane-2.));
+      float backGlass=step(2.5,vPane);
+      float tinted=1.-step(.32,abs(vPane-1.));
+      float width=vCabSize.x;
+      float belt=vCabSize.y;
+      float roof=vCabSize.z;
+      float cabinDepth=.57+.055*(roof-1.5);
+      vec3 p=carPos-see*cabinDepth;
+      float cabinY=(p.y-belt)/max(.26,roof-belt);
+      float seatPair=1.-smoothstep(.102,.195,abs(abs(p.x)-width*.224));
+      float cushion=(1.-smoothstep(.23,.44,cabinY))*seatPair;
+      float headrest=(1.-smoothstep(.122,.219,abs(cabinY-.45)))*seatPair;
+      float headDepth=smoothstep(.12,.32,p.z)*frontGlass+backGlass*.91+
+        (1.-frontGlass-backGlass)*(1.-smoothstep(.32,.75,abs(p.z-.26)));
+      vec3 through=mix(vec3(.033,.030,.026),vec3(.009,.012,.014),max(cushion*.79,headrest*headDepth*.92));
+      float dash=(1.-smoothstep(.08,.27,(carPos.y-belt)/max(.26,roof-belt)))*frontGlass;
+      through*=mix(1.,.53,dash);
+      through*=mix(1.,.48,tinted)*mix(1.,.71,backGlass);
+      through*=mix(1.18,.21,carNight);
+      // Grazing angles lose view into the cabin. Reflected sky and tarmac
+      // occupy different world elevations, not a stripe painted on the
+      // glass; the actual sun and HDR are still reflected by the PBR lobe.
+      vec3 ray=normalize(inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix));
+      float facing=clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.);
+      float fresnel=.04+.96*pow(1.-facing,5.);
+      float sky=smoothstep(-.091,.155,ray.y);
+      float sunward=pow(max(0.,dot(ray,carSun)),4.);
+      vec3 horizon=mix(carHaze*.75,vec3(.235,.350,.493),smoothstep(.12,.69,ray.y)*.72);
+      vec3 reflection=mix(vec3(.028,.031,.034),horizon,sky);
+      reflection+=sky*sunward*vec3(.058,.040,.023)*(1.-carNight);
+      float reflectionMix=clamp(.074+.078*frontGlass+.52*fresnel+.047*carWet,0.,.79);
+      if(carSkyReady>.5){
+        vec2 uv=vec2(atan(ray.z,ray.x)*.15915494+.5,.5+asin(.286+.714*max(0.,ray.y))*.31830989);
+        vec3 clouds=texture2D(carSkyPano,uv).rgb;
+        float cloudTone=smoothstep(.12,.70,dot(clouds,vec3(.211,.715,.074)));
+        float opacity=.44+.45*cloudTone;
+        // Resolve soft bright cloud streaks from the same HDR as the sky.
+        // Subdue the second, analytic lobe below the physical specular.
+        reflection*=mix(1.,opacity,sky);
+      }
+      outgoingLight=through*(1.-reflectionMix)+reflection*reflectionMix*mix(.74,.31,carNight)+outgoingLight*.98;
+      // Fine heated backlite lines only when resolvable, with no texture.
+      float q=(carPos.y+.031*abs(carPos.x))*43.;
+      float pixel=fwidth(q);
+      float line=(1.-smoothstep(.018,.09+pixel,abs(fract(q)-.5)))*(1.-smoothstep(.211,.59,pixel));
+      outgoingLight+=vec3(.026,.010,.003)*line*backGlass*(1.-carNight);
+      #include <opaque_fragment>
+    `);
+  };
+}
+function lampSurface(mat,rear,level){
+  mat.customProgramCacheKey=()=>rear?'longfellow-rear-lens':'longfellow-head-lens';
+  mat.onBeforeCompile=s=>{
+    s.uniforms.lampAge=level;
+    s.fragmentShader='uniform float lampAge;\n'+s.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+      // The reflector, diode strip and plate share a draw. Only vertices
+      // marked as LED emit fully; the reflectors are ordinary red plastic.
+      float lightMask=.0;
+      #ifdef USE_COLOR
+      lightMask=smoothstep(.76,.994,vColor.r);
+      #endif
+      totalEmissiveRadiance+=lightMask*lampAge*${rear?'vec3(.82,.043,.016)':'vec3(.91,1.02,1.12)'};
     `);
   };
 }
@@ -611,10 +711,11 @@ export function createBridgeTraffic({scene,path,frame,quality='high'}){
   const near=quality!=='low', group=new T.Group();
   const base=frame((plan.start+plan.end)*.5).position.clone();
   group.name='Longfellow Bridge road traffic';group.position.copy(base);
-  const paint=new T.MeshPhysicalMaterial({roughness:near?.28:.34,metalness:near?.39:.27,clearcoat:.91,clearcoatRoughness:.14,side:T.DoubleSide,vertexColors:near});
-  const pane=new T.MeshPhysicalMaterial({color:near?'#5e6465':'#465258',roughness:near?.14:.18,metalness:near?.50:.27,clearcoat:1,clearcoatRoughness:.092,side:T.DoubleSide,vertexColors:near});
-  if(near){detailSurface(paint,'paint');detailSurface(pane,'pane')}
-  const beamLevel={value:0};
+  const paint=new T.MeshPhysicalMaterial({roughness:near?.286:.34,metalness:near?.19:.23,clearcoat:.85,clearcoatRoughness:.142,side:T.DoubleSide,vertexColors:near});
+  const pane=new T.MeshPhysicalMaterial({color:near?'#30383d':'#465258',roughness:near?.145:.18,metalness:near?.011:.27,clearcoat:.27,clearcoatRoughness:.11,ior:1.50,side:T.DoubleSide,vertexColors:near});
+  const light={carNight:{value:0},carWet:{value:0},carSkyReady:{value:0},carSkyPano:{value:null},carHaze:{value:new T.Color(0xbfcddf)},carSun:{value:new T.Vector3(.24,.66,-.71).normalize()}};
+  if(near){detailSurface(paint,'paint',light);detailSurface(pane,'pane',light)}
+  const beamLevel={value:0},headLevel={value:0},tailLevel={value:0};
   const distant=near?new T.MeshStandardMaterial({vertexColors:true,roughness:.39,metalness:.20,side:T.DoubleSide}):null;
   if(distant){
     distant.customProgramCacheKey=()=> 'longfellow car painted proxy';
@@ -629,15 +730,19 @@ export function createBridgeTraffic({scene,path,frame,quality='high'}){
   }
   const walnut=new T.MeshStandardMaterial({color:'#14191b',roughness:near?.43:.67,metalness:.14,side:T.DoubleSide,vertexColors:near});
   const steel=new T.MeshStandardMaterial({color:'#aaaead',roughness:.31,metalness:.73,side:T.DoubleSide,vertexColors:near});
-  const rubber=new T.MeshStandardMaterial({color:'#303333',roughness:.91,metalness:0});
-  const rim=new T.MeshStandardMaterial({color:'#b6b2a9',roughness:.37,metalness:.49,side:T.DoubleSide,vertexColors:near});
+  const rubber=new T.MeshStandardMaterial({color:'#353535',roughness:.91,metalness:0});
+  if(near)detailSurface(rubber,'tyre',light);
+  const rim=new T.MeshStandardMaterial({color:'#bdc2c0',roughness:.30,metalness:.57,side:T.DoubleSide,vertexColors:near});
   const cheapRim=new T.MeshStandardMaterial({color:'#7b7b77',roughness:.54,metalness:.37});
   const glassSilver=new T.MeshPhysicalMaterial({color:'#68777a',roughness:.19,metalness:.78,clearcoat:.83,side:T.DoubleSide,vertexColors:true});
   const white=new T.MeshBasicMaterial({color:'#f0ede2',toneMapped:false,side:T.DoubleSide});
-  const head=new T.MeshBasicMaterial({color:'#d8dfe3',toneMapped:false,vertexColors:near,side:T.DoubleSide});
-  const tail=new T.MeshBasicMaterial({color:'#802929',toneMapped:false,vertexColors:near,side:T.DoubleSide});
+  const head=near?new T.MeshPhysicalMaterial({color:'#bfcad0',roughness:.22,metalness:.18,clearcoat:.67,clearcoatRoughness:.13,vertexColors:true,side:T.DoubleSide})
+    :new T.MeshBasicMaterial({color:'#d8dfe3',toneMapped:false,side:T.DoubleSide});
+  const tail=near?new T.MeshPhysicalMaterial({color:'#962b24',roughness:.27,metalness:.095,clearcoat:.71,clearcoatRoughness:.16,vertexColors:true,side:T.DoubleSide})
+    :new T.MeshBasicMaterial({color:'#802929',toneMapped:false,side:T.DoubleSide});
+  if(near){lampSurface(head,false,headLevel);lampSurface(tail,true,tailLevel)}
   const rearAmber=new T.MeshBasicMaterial({color:'#bc7a38',toneMapped:false});
-  const shadowTx=mask('shadow'), beamTx=near?mask('beam'):null, tailTx=near?mask('tail'):null;
+  const shadowTx=mask('bridgeShadow'), beamTx=near?mask('beam'):null, tailTx=near?mask('tail'):null;
   const shadowMat=new T.MeshBasicMaterial({map:shadowTx,opacity:.96,transparent:true,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2});
   const beamMat=near?new T.MeshBasicMaterial({map:beamTx,opacity:0,transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false}):null;
   const tailMat=near?new T.MeshBasicMaterial({map:tailTx,opacity:0,transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false}):null;
@@ -686,6 +791,13 @@ const floorQ=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2
       const pieces=layers.map(([key,tint])=>{
         const geo=hull[key],a=geo.getAttribute('color');
         for(let i=0;i<a.array.length;i++)a.array[i]*=tint;
+        if(name==='glass'){
+          const paneId=['glass','privacy','windscreen','backlite'].indexOf(key);
+          const n=geo.attributes.position.count,code=new Float32Array(n).fill(paneId),shape=new Float32Array(n*3);
+          for(let i=0;i<n;i++)shape.set([profile.width,profile.hood+.063,profile.height],i*3);
+          geo.setAttribute('cabinPane',new T.BufferAttribute(code,1));
+          geo.setAttribute('cabinSize',new T.BufferAttribute(shape,3));
+        }
         return geo;
       });
       hull[name]=mergeGeometries(pieces);
@@ -748,10 +860,21 @@ const floorQ=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2
     group.visible=!occluded&&d>plan.start-1250&&d<plan.end+1380;
     if(!group.visible)return;
     const n=clamp(night,0,1),w=clamp(wet,0,1);
-    paint.roughness=mix(near?.29:.34,near?.225:.245,w);paint.clearcoatRoughness=mix(near?.145:.18,.10,w);
-    pane.roughness=mix(near?.118:.181,near?.086:.13,w);
-    head.color.setRGB(.63+.37*n,.68+.31*n,.74+.26*n);
-    tail.color.setRGB(.51+.46*n,.035+.048*n,.025+.047*n);
+    paint.roughness=mix(near?.287:.34,near?.216:.245,w);paint.clearcoatRoughness=mix(near?.143:.18,.10,w);
+    pane.roughness=mix(near?.145:.181,near?.103:.13,w);
+    if(near){
+      light.carWet.value=w;light.carNight.value=n;
+      const sky=scene.userData.citySky;
+      light.carSkyReady.value=sky?.panorama?.value?1:0;
+      light.carSkyPano.value=sky?.panorama?.value??null;
+      if(sky?.haze?.value)light.carHaze.value.copy(sky.haze.value);
+      if(sky?.solar?.value)light.carSun.value.copy(sky.solar.value);
+      headLevel.value=.165+.78*n;
+      tailLevel.value=.104+.72*n;
+    }else{
+      head.color.setRGB(.63+.37*n,.68+.31*n,.74+.26*n);
+      tail.color.setRGB(.51+.46*n,.035+.048*n,.025+.047*n);
+    }
     beamLevel.value=.11+n*.66;
     if(beams){beams.visible=n>.095;beamMat.opacity=smooth(.07,.85,n)*mix(.24,.68,w);}
     if(tailCast){tailCast.visible=n>.14&&w>.025;tailMat.opacity=smooth(.13,.89,n)*w*.63;}

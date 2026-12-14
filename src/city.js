@@ -36,7 +36,7 @@ const roadPoints=(flat,s)=>{
 };
 const square=s=>[[[0,0],[s,0],[s,s],[0,s]]];
 const dist=(x,z,a,b)=>Math.abs(x-a)+Math.abs(z-b);
-const meshKeys=['ground','road','paint','paving','trim','roof','grass','bulbs','bank','towerlight','retail','trackBallast',...Array.from({length:facadeCount},(_,i)=>'f'+i)];
+const meshKeys=['ground','road','paint','paving','trim','roof','grass','bulbs','bank','towerlight','retail','glass','trackBallast',...Array.from({length:facadeCount},(_,i)=>'f'+i)];
 const createBatches=()=>Object.fromEntries(meshKeys.map(k=>[k,new MeshBatch()]));
 function finish(g,batches,mat,shadow=false,cast=false){
  for(const k in batches){

@@ -15,11 +15,11 @@ const slots={
   // One walker on each long face, one farther out around Congress Street.
   // Neither follows the visitor through the station door nor crosses the memorial.
   walks:[['side',0,0,3,.45,.95,.15,.78],['side',0,4,8,.31,.84,-.14,.71],
-         ['side',1,2,6,.24,.82,.21,.59]],
+         ['side',1,2,6,.24,.82,.21,.59],['side',0,8,10,.22,.56,-.25,.19]],
   views:[[[15.66,2.87],[3.7,5.52],'idle'],[[14.45,7.84],[12.92,5.04],'phone'],[[7.45,-4.45],[19.9,-8.4],'idle'],
          [[21.36,-23.69],[19.95,-23.2],'idle'],[[19.95,-23.2],[21.36,-23.69],'phone'],
-         [[14.82,-18.02],[-3.5,2.71],'idle'],[[37.85,-19.2],[24.04,-19.58],'idle'],
-         [[45.29,-17.43],[41,-17.74],'phone']],
+         [[15.14,-15.4],[13.55,-16.0],'idle',true],[[37.85,-19.2],[24.04,-19.58],'idle'],
+         [[45.29,-17.43],[41,-17.74],'phone'],[[13.55,-16.0],[15.14,-15.4],'idle',true]],
  },
  common:{
   walks:[['main',0,1,3,.18,.74,-.62,.29],['side',0,1,4,.15,.77,.42,.81],
@@ -27,7 +27,8 @@ const slots={
          ['main',0,9,12,.17,.90,-.72,.45],['side',3,0,4,.23,.83,.70,.09],
          ['main',0,12,14,.11,.72,.68,.66],['side',2,0,4,.18,.79,-.59,.73]],
   views:[[[18.65,-8.53],[48,-29],'idle'],[[-74.14,-115.02],[-79.5,-111.5],'phone'],
-         [[-101.45,-110.52],[-94,-183],'idle']],
+         [[-101.45,-110.52],[-94,-183],'idle'],[[18.05,-13.55],[19.18,-12.47],'idle',true],
+         [[19.18,-12.47],[18.05,-13.55],'idle',true]],
  },
  copley:{
   walks:[['main',0,0,2,.57,.80,.81,.59],['main',0,3,4,.14,.85,-.63,.57],
@@ -35,7 +36,8 @@ const slots={
          ['main',0,11,14,.18,.86,.55,.33],['side',6,0,4,.08,.81,1.18,.22],
          ['side',6,1,3,.06,.78,-1.14,.27],['side',0,0,1,.37,.90,-.76,.61]],
   views:[[xy(93.2,58.22),xy(51,45),'phone'],[xy(132.76,25.4),xy(131.4,23.5),'idle'],
-         [xy(161.0,63.93),xy(178,64),'idle'],[xy(103.22,45.24),xy(103.22,47.70),'sit']],
+         [xy(161.0,63.93),xy(178,64),'idle'],[xy(103.22,45.24),xy(103.22,47.70),'sit'],
+         [xy(89,52.48),xy(90.56,53),'idle',true],[xy(90.56,53),xy(89,52.48),'idle',true]],
  },
  wharf:{
   walks:[['main',0,3,7,.15,.84,-.50,.29],['side',0,1,6,.1,.81,.76,.83],
@@ -43,7 +45,8 @@ const slots={
          ['main',0,16,19,.19,.86,.78,.10],['main',0,19,22,.15,.83,-.74,.83],
          ['side',3,1,5,.11,.84,.63,.51]],
   views:[[[61.09,-10.77],[73.1,40],'sit'],[[71.29,.14],[204,62],'idle'],
-         [[175.28,-25.66],[173,-45],'phone'],[[302.24,-64.25],[594,-183],'idle']],
+         [[175.28,-25.66],[173,-45],'phone'],[[302.24,-64.25],[594,-183],'idle'],
+         [[22,2.64],[23.35,1.77],'idle',true],[[23.35,1.77],[22,2.64],'idle',true]],
  }
 };
 
@@ -138,8 +141,8 @@ export function ambulant(district,graph,points,{offset=0,pace=1.22,breath=2.6,li
 export function sceneWalks(district,quality='medium'){
  const d=slots[district.id],graph=streetGraph(district),cast=[];
  if(!d)return {graph,cast};
- const keepWalk=quality==='low'?{state:2,common:4,copley:4,wharf:4}[district.id]:d.walks.length;
- const walkOrder={state:[0,2,1],common:[0,2,4,6,1,3,5,7],copley:[0,2,4,6,1,3,5,7],wharf:[0,2,4,6,1,3,5]}[district.id];
+ const keepWalk=quality==='low'?{state:3,common:4,copley:4,wharf:4}[district.id]:d.walks.length;
+ const walkOrder={state:[0,2,3,1],common:[0,2,4,6,1,3,5,7],copley:[0,2,4,6,1,3,5,7],wharf:[0,2,4,6,1,3,5]}[district.id];
  for(const i of walkOrder.slice(0,keepWalk)){
   const [kind,k,a,b,f0,f1,offset,phase]=d.walks[i];
   const row=district.paths?.[k], points=kind==='main'?district.route:row?.points??row;
@@ -149,17 +152,18 @@ export function sceneWalks(district,quality='medium'){
    if(x)cast.push({walk:x,id:i,visit:'walk'});
   }
  }
- const visitOrder=quality==='low'?(district.id==='state'?[0,2,3,4]:[0,1]):d.views.map((_,i)=>i);
+ const lowVisitors={state:[0,2,3,4,5,8],common:[0,1,3,4],copley:[0,1,4,5],wharf:[0,1,4,5]};
+ const visitOrder=quality==='low'?lowVisitors[district.id]:d.views.map((_,i)=>i);
  for(const i of visitOrder){
-  const [at,look,activity]=d.views[i];
-  cast.push({id:8+i,view:{at,look,activity,y:district.floor?.(...at)??0},visit:activity});
+  const [at,look,activity,chat]=d.views[i];
+  cast.push({id:8+i,view:{at,look,activity,chat,y:district.floor?.(...at)??0},visit:activity});
  }
  if(quality==='high'&&district.id==='copley'){
   // At the edge of a walking group and a second bench under the grove.
   const watchers=[[86,57,87.6,56.9],[87.6,56.9,86,57],[117.2,59.3,135,47],[95.7,47.3,96,58]];
   for(const [j,[x,z,a,b]]of watchers.entries()){
    const at=xy(x,z),look=xy(a,b);
-   cast.push({id:12+j,view:{at,look,activity:j===2?'phone':'idle',y:district.floor(...at)},visit:j===2?'phone':'idle'});
+   cast.push({id:20+j,view:{at,look,activity:j===2?'phone':'idle',y:district.floor(...at)},visit:j===2?'phone':'idle'});
   }
  }
  return {graph,cast};

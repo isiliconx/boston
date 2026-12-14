@@ -7,7 +7,7 @@ import {insideFloor} from './trainSpec.js';
 
 export const isCRRC=p=>p.id==='red'||p.id==='orange';
 
-export function formedSeat(b,m,p,x,s,z,w,y,detail){
+export function formedSeat(b,m,p,x,s,z,w,y,detail,amber=false){
  // A continuous rolled lip, flat/curved transition and curved lumbar panel.
  // The real CRRC seats have shallow grooves, not a set of little armchairs.
  const profile=[[-.250,.366],[-.260,.411],[-.252,.429],[-.229,.443],[-.185,.446],
@@ -34,6 +34,8 @@ export function formedSeat(b,m,p,x,s,z,w,y,detail){
  }
  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+ // Both colors are the same physical seat shell and use one cushion material.
+ if(amber)g.setAttribute('seatAmber',new T.Float32BufferAttribute(new Float32Array(positions.length/3).fill(1),1));
  g.setIndex(idx);g.computeVertexNormals();b.add(g,m.seat);
  b.box(m.primer,x+s*.018,y+.335,z,.48,.067,w);
  b.box(m.silver,x+s*.233,y+.613,z,.042,.419,w);

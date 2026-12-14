@@ -10,6 +10,11 @@ The following sources are provided by [Poly Haven under CC0](https://polyhaven.c
 - [Asphalt 04](https://polyhaven.com/a/asphalt_04), Jenelle van Heerden and Sergej Majboroda.
 - [Concrete Wall 008](https://polyhaven.com/a/concrete_wall_008), Dario Barresi and Charlotte Baglioni.
 - [Gravel Floor 03](https://polyhaven.com/a/gravel_floor_03), Charlotte Baglioni.
+- [Meeting house and waterfront brick, Harborwalk and slabs](daylight.md#source-and-scope), Rob Tuytel and Charlotte Baglioni.
+- [Copley stone and paving](landmark-copley.md#material-provenance), material-by-material credits and conversion notes.
+- [Foliage, bark and ground layers](foliage-daylight.md), source links, credits and preparation notes.
+
+The new turf also uses [Grass 001](https://ambientcg.com/view?id=Grass001) from ambientCG, CC0. See [the turf conversion](foliage-daylight.md) for channel names and sizes.
 
 Optional observations: [National Weather Service / KBOS](https://api.weather.gov/stations/KBOS/observations/latest). Solar position is an approximation derived from [NOAA equations](https://www.gml.noaa.gov/grad/solcalc/solareqns.PDF).
 

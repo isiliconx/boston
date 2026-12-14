@@ -4,6 +4,7 @@ import {print,stateNoise} from './landmark-state-materials.js';
 import {at,angle,buildStateHouse} from './landmark-state-house.js';
 import {stateGround,stateCanyon} from './landmark-state-canyon.js';
 import {stateFrontage} from './landmark-state-frontage.js';
+import {stateStreetFinish,stateSignal} from './landmark-state-street-detail.js';
 
 const north=[-.07,-Math.cos(angle)];
 const entrance=[0,0], heel=[-.15,-2.22], sidewalk=[-2.03,-3.20], corner=[4.64,-2.41],
@@ -34,6 +35,7 @@ export const district={
 export function buildDistrict(k){
  const {THREE:T,group,mat,box,rod,slab,cyl}=k;
  const ground=stateGround(k),canyon=stateCanyon(k),masonry=buildStateHouse(k),frontage=stateFrontage(k);
+ stateStreetFinish(mat(0xbeb8ac,.91),'paint');
  const granite=mat(0x92877c,.96),junction=mat(0x413e36,.92),black=mat(0x242925,.73),
  dull=mat(0x59554e,.82,.24),bronze=mat(0x967247,.75,.46),rose=mat(0x7d4537,.98),
  copper=mat(0x68563f,.7,.52),sage=mat(0x394f47,.72),off=mat(0xbab09e,.83),
@@ -97,7 +99,9 @@ export function buildDistrict(k){
  plane.rotation.x=-Math.PI/2;plane.rotation.z=Math.PI*.63;plane.position.set(marker[0],.033,marker[1]);group.add(plane);
  function sign(x,y,z,ry,w,h,paint,color='#282f2b',both=false){
   const p=print(T,Math.max(128,w*192|0),Math.max(96,h*192|0),(g,w,h)=>{
-   g.fillStyle=color;g.fillRect(0,0,w,h);paint(g,w,h);
+   g.fillStyle=color;g.fillRect(0,0,w,h);
+   if(both){g.lineWidth=Math.max(2,h*.038);g.strokeStyle='rgba(222,227,212,.35)';g.strokeRect(4,4,w-8,h-8)}
+   paint(g,w,h);
   });
   const geometry=new T.PlaneGeometry(w,h);p.side=T.FrontSide;
   const put=(yaw,depth)=>{
@@ -142,17 +146,51 @@ export function buildDistrict(k){
   cyl(x,.27,z,.129,.158,.58,dull,12);
   rod([x,5.6,z],[x-.46,5.67,z],.056,black);
   rod([x-.46,5.67,z],[x-1.95,5.73,z],.042,black);
-  box(x-1.84,5.39,z,.22,.80,.31,black);
-  const traffic=[mat(0x699763,.38),mat(0x54462c,.48),mat(0x802521,.51)];
-  for(let j=0;j<3;j++){const y=5.17+j*.239;
-   box(x-1.84,y,z+.162,.20,.058,.18,black);box(x-1.84,y-.047,z+.159,.136,.122,.035,traffic[j]);
-  }
+  stateSignal(k,{x:x-1.84,y:5.39,z,live:0});
+  cyl(x,.51,z,.101,.113,.050,black,12);
+  cyl(x,5.57,z,.083,.093,.072,dull,11);
+  for(const q of [-.107,.107])box(x+q,.044,z,.034,.037,.046,mat(0x7b776f,.77,.26));
+  stateSignal(k,{x:x+.065,y:2.63,z:z+.11,walk:true,face:(a,y,b,ry)=>sign(a,y,b,ry,.176,.222,(g,w,h)=>{
+   // Layered flex against the black stencil: just the orange raised hand.
+   g.fillStyle='#cb6733';
+   const pixels=['00110','01111','01111','11111','11111','01110','01110'];
+   const v=h*.089;pixels.forEach((row,j)=>[...row].forEach((n,i)=>{if(n==='1')g.fillRect(w*.22+i*v,h*.17+j*v,v*.75,v*.75)}));
+  },'#191b1b')});
   sign(x-.73,3.57,z+.095,0,1.72,.204,(g,w,h)=>text(g,w,h,a,.64),'#304c43',true);
   sign(x+.10,3.24,z-.53,Math.PI/2,1.68,.20,(g,w,h)=>text(g,w,h,b,.61),'#304c43',true);
   const curb=[x+.82,0,z-.27];box(curb[0],1.54,curb[2],.19,.22,.10,black);
-  box(curb[0],1.65,curb[2]+.055,.107,.045,.008,off);
+  box(curb[0],1.62,curb[2]+.055,.111,.157,.008,off);
+  box(curb[0],1.662,curb[2]+.061,.063,.019,.008,black);
+  rod([curb[0],1.524,curb[2]+.054],[curb[0],1.524,curb[2]+.074],.024,dull,11);
   cyl(curb[0],.61,curb[2],.034,.041,1.2,dull);
  }
+ // Tactile tiles sit in the last flat stone before each lowered curb.
+ // One surface per tile follows the actual paving lip instead of stepping
+ // separate planks along the navigation grade below it.
+ const tactile=stateStreetFinish(mat(0x8a5940,.86),'stone');
+ const dot=mat(0x9a6749,.82),edge=mat(0x77716a,.93);
+ for(const [x,z,y] of [[19.20,-7.064,0],[19.25,-13.031,-.012]]){
+  box(x,y+.001,z,.895,.006,.460,tactile);
+  for(let j=0;j<4;j++)for(let i=0;i<7;i++)
+   cyl(x+(i-3)*.110,y+.006,z+(j-1.5)*.098,.016,.023,.005,dot,7);
+  for(const a of [-.448,.448])box(x+a,y+.003,z,.014,.006,.461,edge);
+ }
+ // The paving meets the road on a narrow cut sill, with a cast-iron
+ // drainage inlet set down, not a second slab floating against the kerb.
+ for(const [x,z,yaw] of [[17.04,-7.26,-.12],[19.87,-13.62,0],[-1.93,-4.30,-.06],[22.71,2.00,.22]]){
+  box(x,-.095,z,.653,.013,.322,edge,yaw);
+  box(x,-.086,z,.606,.009,.274,black,yaw);
+  for(let j=-4;j<=4;j++)box(x+j*.06,-.080,z,.015,.007,.247,dull,yaw);
+ }
+ // Small, darker utility reinstatements set in the old asphalt.
+ // Their taper and seams vary by cut; the original crosswalk stays readable.
+ const patch=stateStreetFinish(mat(0x3b3c3c,.89),'paint');
+ for(const p of [
+  [[15.84,-10.92],[17.17,-11.03],[17.302,-11.88],[16.81,-12.08],[15.76,-11.94]],
+  [[20.83,-9.01],[21.43,-8.94],[21.52,-10.94],[20.62,-11.11]],
+  [[28.18,-1.51],[29.04,-1.52],[28.89,-2.18],[27.71,-2.19],[27.93,-1.85]],
+  [[-9.87,-6.02],[-8.64,-6.12],[-8.68,-7.08],[-9.95,-7.29]]
+ ])slab(p,-.118,.006,patch);
  function streetlamp(x,z){
   // Distinct tapered shaft, cast base, ringed collar, curved arm.
   cyl(x,.20,z,.152,.224,.4,black,14);cyl(x,1.84,z,.047,.084,3.43,black,13);cyl(x,3.49,z,.069,.073,.123,dull,14);

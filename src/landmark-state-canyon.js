@@ -104,13 +104,17 @@ export function stateCanyon(k){
     ng.fillStyle='rgba(24,27,31,.68)';for(let j=0;j<4;j++)ng.fillRect(l+left+2,t+top+j*5.2+5,side-4,1.5);
    }
   }
-  return new T.MeshStandardMaterial({map:mapped(T,c),emissive:0xffffff,emissiveMap:mapped(T,n),emissiveIntensity:night,roughness:physical===2?.48:.85,metalness:physical===2?.2:.025});
+  const building=new T.MeshStandardMaterial({map:mapped(T,c),emissive:0xffffff,emissiveMap:mapped(T,n),emissiveIntensity:night,roughness:physical===2?.48:.85,metalness:physical===2?.2:.025});
+  const left=physical===3?9:physical===2?3:10;
+  building.userData.cityGlazing=[left,physical===3?13:physical===2?0:10,64-left*2,physical===3?37:physical===2?59:42];
+  return building;
  };
  const mats=[material('#a69d92',0,.018),material('#68605a',1,.02),material('#293741',2,.022),material('#897f76',0,.02),
   material('#6f7378',2,.025),material('#7c5544',1,.017),material('#c3b9a7',0,.019),material('#454344',1,.024),material('#a37c6d',3,.023)];
  const roof=mat(0x49494b,.92),ledges=mat(0x9d9284,.85),shadow=mat(0x383b3d,.72),steel=mat(0x536068,.60,.2),
  trim=mat(0x928477,.82),glazing=mat(0x384a50,.42,.22),metal=mat(0x414847,.52,.28),base=mat(0x74695d,.92),
  shop=mat(0x403a31,.51,.11),light=new T.MeshStandardMaterial({color:0x817257,emissive:0x9e6c3f,emissiveIntensity:.055,roughness:.43});
+ for(const pane of [glazing,shop])pane.userData.cityGlazing=true;
  function Q(arr,m,n=null,uv=null){
   const points=(stacks.get(m)??{p:[],n:[],u:[]});
   const a=new T.Vector3(...arr[0]),b=new T.Vector3(...arr[1]),c=new T.Vector3(...arr[2]),nm=n??b.sub(a).cross(c.sub(a)).normalize().toArray();
@@ -200,7 +204,9 @@ export function stateCanyon(k){
  for(const [m,{p,n,u}] of stacks){
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('normal',new T.Float32BufferAttribute(n,3));g.setAttribute('uv',new T.Float32BufferAttribute(u,2));
-  const o=new T.Mesh(g,m);o.castShadow=false;o.receiveShadow=true;o.name='Downtown Boston · source-mapped façades';group.add(o);
+  const o=new T.Mesh(g,m);o.castShadow=m===roof||mats.includes(m)||m===base;
+  if(o.castShadow)m.shadowSide=T.DoubleSide;
+  o.receiveShadow=true;o.name='Downtown Boston · source-mapped façades';group.add(o);
  }
  return {update({night=0}={}){for(const m of mats)m.emissiveIntensity=.023+(night||0)*.59;light.emissiveIntensity=.048+(night||0)*.21}};
 }

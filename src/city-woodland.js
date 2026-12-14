@@ -165,28 +165,66 @@ function woodlandMaterial(){
  map.wrapS=map.wrapT=T.ClampToEdgeWrapping;
  map.colorSpace=T.SRGBColorSpace;
  map.anisotropy=2;
- const leaf={value:1},fall={value:0},sun={value:1};
+ const leaf={value:1},fall={value:0},sun={value:.88};
+ const direction={value:new T.Vector3(-.80,.54,-.27).normalize()},overcast={value:0};
  const m=new T.MeshBasicMaterial({map,vertexColors:true,side:T.DoubleSide,alphaTest:.127});
+ m.onBeforeRender=(_renderer,scene)=>{
+  const sky=scene.userData.citySky;
+  if(sky?.solar?.value)direction.value.copy(sky.solar.value);
+  overcast.value=sky?.weather?.value??0;
+ };
  m.onBeforeCompile=shader=>{
-  Object.assign(shader.uniforms,{leafCalendar:leaf,leafAutumn:fall,leafSun:sun});
-  shader.fragmentShader='uniform float leafCalendar,leafAutumn,leafSun;\n'+shader.fragmentShader
+  Object.assign(shader.uniforms,{leafCalendar:leaf,leafAutumn:fall,leafSun:sun,crownSun:direction,crownOvercast:overcast});
+  const vary='varying vec3 crownWorld; varying vec2 crownAxis;\n';
+  shader.vertexShader='attribute vec2 crownFacing;\n'+vary+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+    crownWorld=(modelMatrix*vec4(position,1.)).xyz;
+    crownAxis=(mat3(modelMatrix)*vec3(crownFacing.x,0.,crownFacing.y)).xz;
+  `);
+  shader.fragmentShader='uniform float leafCalendar,leafAutumn,leafSun,crownOvercast; uniform vec3 crownSun;\n'+vary+shader.fragmentShader
    .replace('#include <map_fragment>',`
      vec4 warm=texture2D(map,vMapUv);
      vec4 cold=texture2D(map,vMapUv-vec2(0.,.5));
      warm.rgb*=mix(vec3(1.),vec3(1.50,.86,.51),leafAutumn*step(vMapUv.x,.75));
      vec4 sprite=mix(cold,warm,leafCalendar);
+
+     // Keep both registered crossed sprites and their exact silhouette
+     // when viewed face on. When an arm becomes edge on, suppress the
+     // thin upright 'seam' instead of leaving an isolated bright spike.
+     vec2 axis=normalize(crownAxis);
+     vec2 crossAxis=vec2(-axis.y,axis.x);
+     vec2 facing=normalize(cameraPosition.xz-crownWorld.xz+vec2(.00001));
+     float side=dot(crossAxis,facing);
+     float coverage=mix(.075,1.,smoothstep(.025,.155,abs(side)));
+     float lateral=(fract(vMapUv.x*4.)-.5)*2.;
+     float crownHeight=smoothstep(.56,.996,vMapUv.y);
+     vec2 upSpan=vec2(lateral*.68,(crownHeight-.39)*1.24);
+     float front=sqrt(max(.085,1.-dot(upSpan,upSpan)));
+     vec2 xz=axis*upSpan.x+crossAxis*front*(side>=0.?1.:-1.);
+     vec3 normal=normalize(vec3(xz.x,upSpan.y+.19,xz.y));
+     float incident=max(0.,dot(normal,crownSun));
+     float solar=mix(.24,incident,(1.-crownOvercast)*.83);
+     float pocket=.5+.5*sin(lateral*8.4+crownHeight*11.3+crownWorld.z*.056)
+         *sin(crownHeight*17.1-lateral*4.9+crownWorld.x*.034);
+     float relief=.66+.38*solar+.10*pocket+.065*crownHeight;
      float luma=dot(sprite.rgb,vec3(.2126,.7152,.0722));
-     vec3 color=mix(sprite.rgb,vec3(luma),.235);
-     diffuseColor *= vec4(color*leafSun,sprite.a);
+     // The source atlas already contains daylight values. A smaller
+     // neutral component retains bark and separates heliotropic green
+     // edges from the darker interior without lightening the whole tree.
+     vec3 color=mix(sprite.rgb,vec3(luma),.082);
+     float isFoliage=smoothstep(.006,.043,sprite.g-sprite.r)*leafCalendar;
+     color*=mix(vec3(.963,.944,.921),vec3(.878,1.013,.844),isFoliage*(1.-leafAutumn*.78));
+     color*=mix(vec3(.967,.984,1.013),vec3(1.075,.998,.880),solar*.58);
+     diffuseColor *= vec4(color*leafSun*relief,sprite.a*coverage);
    `);
  };
- m.customProgramCacheKey=()=>'c-cap-woods-1';
+ m.customProgramCacheKey=()=>'c-cap-woods-canopy-light';
  return {material:m,dispose(){map.dispose();m.dispose()},update(ordinal,night,wet){
   const day=Number.isFinite(ordinal)?ordinal:181,s=T.MathUtils.smoothstep;
   leaf.value=s(day,99,139)*(1-s(day,283,329));
   fall.value=s(day,241,293)*(1-s(day,308,329));
-  sun.value=(1.18-1.095*night)*(1-.21*wet);
+  sun.value=(.88-.790*night)*(1-.16*wet);
  }};
+
 }
 
 export function createWoodlands(){
@@ -197,7 +235,7 @@ export function createWoodlands(){
   // full Canvas 2D) can still use the prepared pack, not draw its fallback.
   if(!photoLayer('woodland')&&typeof CanvasRenderingContext2D==='undefined')return;
   material??=woodlandMaterial();
-  const positions=[],colors=[],UV=[],indices=[];
+  const positions=[],colors=[],UV=[],indices=[],orientations=[];
   for(const {x,y,z,height:h,width,seed} of cells){
    const r=rng(seed+321),k=r()<.113?3:Math.floor(r()*3),yaw=r()*3.142;
    const tint=.69+r()*.43;
@@ -210,12 +248,15 @@ export function createWoodlands(){
     const x0=u*.25+.003,x1=(u+1)*.25-.003;
     positions.push(x-l,y-.67,z-b,x+l,y-.67,z+b,x+l,y+h,z+b,x-l,y+h,z-b);
     UV.push(x0,.502,x1,.502,x1,.996,x0,.996);
+    const U=Math.round(Math.cos(a)*32767),V=Math.round(Math.sin(a)*32767);
+    orientations.push(U,V,U,V,U,V,U,V);
     for(const tone of [.59,.59,1.12,1.12])colors.push(tone*tint,tone*tint,tone*tint);
     indices.push(base,base+1,base+2,base,base+2,base+3);
    }
   }
   const geom=new T.BufferGeometry();geom.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   geom.setAttribute('color',new T.Float32BufferAttribute(colors,3));geom.setAttribute('uv',new T.Float32BufferAttribute(UV,2));
+  geom.setAttribute('crownFacing',new T.Int16BufferAttribute(orientations,2,true));
   geom.setIndex(indices);geom.computeBoundingSphere();
   const mesh=new T.Mesh(geom,material.material);
   mesh.name='Tree cover · C-CAP 2021';mesh.userData.noCollision=true;group.add(mesh);

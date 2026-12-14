@@ -49,7 +49,7 @@ export function attachCabinArms(rig,visual){
    b.quaternion.multiply(qTwist.setFromAxisAngle(x,(j===4?-l.side:l.side)*strength*level));
   }
  }
- return function pose({grip,lap=false,seated=false,phase=0,reduced=false,relaxed=false,walking=false,activity=null,stance,dt=0}={}){
+ return function pose({grip,lap=false,seated=false,phase=0,reduced=false,relaxed=false,walking=false,activity=null,stance,toteSide=0,chat=0,dt=0}={}){
   if(!limbs.length||!grip&&!lap&&!relaxed&&!activity)return null;
   visual.getWorldPosition(root);visual.getWorldQuaternion(qWorld);
   dir.copy(z).applyQuaternion(qWorld);right.copy(x).applyQuaternion(qWorld);
@@ -133,15 +133,18 @@ export function attachCabinArms(rig,visual){
     // Preserve the swing on its natural fore-aft axis. An almost lateral
     // elbow axis on the donor locomotion clips makes knit and suit sleeves
     // flare out unnaturally even when the passenger is only waiting.
-    const pocket=l.side===stance?.hand?pocketLevel:0;
-    handBase.addScaledVector(right,l.side*(.039+draw*.27-.058*pocket))
-     .addScaledVector(UP,-(l.A+l.B)*.965+.087*pocket)
-     .addScaledVector(dir,.014+draw+.106*pocket-clamp(delta*l.side*.23,-.087,.087));
+    const tote=l.side===toteSide;
+    const talk=!walking&&!tote&&!activity&&l.side===1&&!reduced?chat:0;
+    const pocket=l.side===stance?.hand&&!tote?pocketLevel*(1-talk):0;
+    const swing=tote?.66:1.0;
+    handBase.addScaledVector(right,l.side*(.048+draw*.27-.052*pocket+.032*talk+(tote?.021:0)))
+     .addScaledVector(UP,-(l.A+l.B)*.958+.087*pocket+.19*talk)
+     .addScaledVector(dir,.014+draw+.106*pocket+.126*talk-clamp(delta*l.side*.252,-.109,.109)*swing);
     r.copy(right).multiplyScalar(l.side*(.10+.36*pocket)).addScaledVector(dir,-.92).addScaledVector(UP,-.21-.26*pocket);
     solve(l,handBase,r);
-    handAim.copy(l.hand.getWorldPosition(footL)).addScaledVector(UP,-.080).addScaledVector(dir,.013-.019*pocket)
+    handAim.copy(l.hand.getWorldPosition(footL)).addScaledVector(UP,-.080+.116*talk).addScaledVector(dir,.013-.019*pocket+.044*talk)
      .addScaledVector(right,-l.side*.022*pocket);
-    orient(l.hand,handAim);curl(l,.12+.28*pocket);
+    orient(l.hand,handAim);curl(l,tote?.56:.12+.28*pocket);
    }
   }
   return contact;

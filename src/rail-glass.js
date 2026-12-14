@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {mirrorRadiance} from './mirror-radiance.js';
 import {clamp} from './geometry.js';
-import {windshieldWipers} from './trainFace.js';
+import {windshieldWipers,bladePose} from './trainFace.js';
 
 // The side windows reflect the *other side of this car*, not the sky probe.
 // Relative to the observer and the direction of the vestibule, project a
@@ -12,15 +12,38 @@ const bias=new T.Matrix4().set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1);
 const reflectionState=()=>({
   matrix:{value:new T.Matrix4()},frame:{value:null},strength:{value:0},side:{value:1},exterior:{value:0}
 });
+// Solve for the two endpoint arcs of the blade, in its own normalized
+// coordinates. The near tip traces the inner curve, the far tip the outer.
+// The limits come from the actual desk linkage. Negative arm heights and
+// mirrored hinges are handled by the signed local coordinates.
+export function bladeField(){
+ const unit={x:0,y:0,w:1,h:1,s:1};
+ const {from:a,to:b}=bladePose(unit,0),mid=bladePose(unit,.5);
+ const lift=mid.from[1]-a[1];
+ return `
+ float sweptBand(vec2 q,float extent){
+  const vec2 tips=vec2(${a[0].toFixed(6)},${b[0].toFixed(6)});
+  const vec2 apex=vec2(${mid.from[1].toFixed(6)},${mid.to[1].toFixed(6)});
+  const float lift=${lift.toFixed(6)};
+  vec2 track=apex-lift*q.x*q.x/(tips*tips);
+  float hi=1.,lo=1.-2.*extent;
+  vec2 base=apex.x-lift*vec2(lo*lo,hi*hi);
+  vec2 t=clamp((q.y-base)/(apex.y-apex.x),0.,1.);
+  vec2 edge=vec2(lo,hi)*mix(tips.xx,tips.yy,t);
+  float gap=min(min(q.y-track.x,track.y-q.y),min(q.x-edge.x,edge.y-q.x));
+  return smoothstep(-.017,.010,gap);
+ }
+ `;
+}
 export function fitGlazing(m,p){
- const state=reflectionState(),cabTint={value:0},wet={value:0},time={value:0},sweep={value:0};
- const anchors=windshieldWipers(p).map(a=>new T.Vector4(a.x,a.y,a.w*.50,a.h*.89));
+ const state=reflectionState(),cabTint={value:0},wet={value:0},time={value:0},sweep={value:0},extent={value:0};
+ const anchors=windshieldWipers(p).map(a=>new T.Vector4(a.x,a.y,a.s*a.w,a.h));
  while(anchors.length<4)anchors.push(new T.Vector4(16,16,1,1));
- Object.assign(m.userData,{wet,time,sweep,cabTint,reflection:state});
- m.customProgramCacheKey=()=>'laminated-glazing-v11';
+ Object.assign(m.userData,{wet,time,sweep,extent,cabTint,reflection:state});
+ m.customProgramCacheKey=()=>'laminated-glazing-v12';
  m.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,{cabinProject:state.matrix,cabinImage:state.frame,cabinReflect:state.strength,
-   cabinSide:state.side,outerPane:state.exterior,cabTint,trainWet:wet,trainSeconds:time,swept:sweep,arms:{value:anchors}});
+   cabinSide:state.side,outerPane:state.exterior,cabTint,trainWet:wet,trainSeconds:time,swept:sweep,wipeEdge:extent,arms:{value:anchors}});
   shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
     uniform mat4 cabinProject;
     varying vec4 vCarReflection;
@@ -33,7 +56,8 @@ export function fitGlazing(m,p){
    varying vec3 vCarPane;
    ${mirrorRadiance}
    uniform sampler2D cabinImage;
-   uniform float cabinReflect,cabinSide,outerPane,cabTint,trainWet,trainSeconds,swept;
+   uniform float cabinReflect,cabinSide,outerPane,cabTint,trainWet,trainSeconds,swept,wipeEdge;
+   ${bladeField()}
    uniform vec4 arms[4];
    float paneRand(vec2 p){
     vec3 t=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -61,7 +85,7 @@ export function fitGlazing(m,p){
     if(!sidePane && point.z<0. && swept>0.){
       for(int k=0;k<4;k++){
        vec2 q=(point.xy-arms[k].xy)/arms[k].zw;
-       float windowArc=step(.15,q.y)*(1.-smoothstep(.94,1.05,length(q)))*(1.-smoothstep(.79,.92,abs(q.x/max(.02,q.y))));
+       float windowArc=sweptBand(q,wipeEdge);
        wipe=min(wipe,1.-windowArc*swept*.94);
       }
     }
@@ -119,16 +143,31 @@ export function fitGlazing(m,p){
   `);
  };
 }
-// Reflection culls by the scene's real visibility as well as its camera.
-// Keep this shared with compile: lights inside any hidden station group
-// must not contribute program-key counts to the one-car reflection.
-function hideForInterior(scene,car,hidden){
+// The carriage mirror still sees neither the platform nor the contribution
+// of its lamps. On a linear target keep the station's unshadowed light
+// slots, with zero power, so the reflected car and the direct car can use
+// the very same GPU program. A change in lamp *count* otherwise compiles a
+// second variant of every passenger, rail, seat and trim material.
+function hideForInterior(scene,car,hidden,muted){
  const g=car.group;
  for(const child of scene.children){
   if(child===g||!child.visible||child.isLight)continue;
+  if(muted&&child.userData.station){
+   for(const piece of child.children){
+    if(!piece.visible)continue;
+    if((piece.isPointLight||piece.isRectAreaLight)&&!piece.castShadow){
+     muted.push(piece,piece.intensity);piece.intensity=0;
+    }else{hidden.push(piece);piece.visible=false}
+   }
+   continue;
+  }
   hidden.push(child);child.visible=false;
  }
  g.traverseVisible(o=>{if(o.isMesh&&(o.material===car.glass||o.isInstancedMesh&&o.material?.name==='glass')){hidden.push(o);o.visible=false}});
+}
+function restoreInterior(hidden,muted){
+ for(const child of hidden)child.visible=true;
+ if(muted)for(let i=0;i<muted.length;i+=2)muted[i].intensity=muted[i+1];
 }
 const incidence=quality=>quality==='low'?.68:.30;
 
@@ -169,11 +208,11 @@ export class WindowReflection{
   const angle=V(1,0,0).transformDirection(half.matrixWorld).dot(camera.getWorldDirection(V()));
   if(!walking&&Math.abs(angle)<incidence(quality))return [];
   this.allocate(quality);
-  const hidden=[];
+  const hidden=[],muted=quality==='low'?null:[];
   try{
-   hideForInterior(scene,car,hidden);
+   hideForInterior(scene,car,hidden,muted);
    return queue(this.rt);
-  }finally{for(const child of hidden)child.visible=true}
+  }finally{restoreInterior(hidden,muted)}
  }
  drawOutside(scene,camera,train,quality,ambient,time){
   if(quality!=='high'||!train?.cars?.length){this.reset();return}
@@ -252,14 +291,14 @@ export class WindowReflection{
   coeff.multiplyScalar(2/denom);
   e[2]=coeff.x;e[6]=coeff.y;e[10]=coeff.z+1;e[14]=coeff.w;
   cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
-  const {renderer,rt}=this,hidden=[],prev=renderer.getRenderTarget(),clearColor=renderer.getClearColor(new T.Color()),clearAlpha=renderer.getClearAlpha();
+  const {renderer,rt}=this,hidden=[],muted=outer||quality==='low'?null:[],prev=renderer.getRenderTarget(),clearColor=renderer.getClearColor(new T.Color()),clearAlpha=renderer.getClearAlpha();
   const shadowUpdate=renderer.shadowMap.autoUpdate,shadowOnce=renderer.shadowMap.needsUpdate;
   const background=scene.background;
   try{
    if(outer){
     for(const {group} of outer.train.cars)if(group.visible){hidden.push(group);group.visible=false}
    }else{
-    hideForInterior(scene,car,hidden);
+    hideForInterior(scene,car,hidden,muted);
     scene.background=null;renderer.setClearColor(0x020406,1);
    }
    renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=false;
@@ -267,7 +306,7 @@ export class WindowReflection{
   }finally{
    renderer.setRenderTarget(prev);renderer.setClearColor(clearColor,clearAlpha);
    renderer.shadowMap.autoUpdate=shadowUpdate;renderer.shadowMap.needsUpdate=shadowOnce;
-   scene.background=background;for(const child of hidden)child.visible=true;
+   scene.background=background;restoreInterior(hidden,muted);
   }
   const fade=clamp((Math.abs(angle)-incidence(quality))/.26,0,1);
   if(outer){

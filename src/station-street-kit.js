@@ -1,3 +1,4 @@
+import {campusRoof,campusRailing} from './station-campus.js';
 import {DoubleSide} from 'three';
 import {glow,surface,textureSign} from './station-materials.js';
 
@@ -13,7 +14,7 @@ const looks={
   'Green-B/amoryStreet':kit('campusBlade','#b8c4bc','#d9ded1',false,.64),
   'Green-B/babcockStreet':kit('campusBlade','#adbab7','#c5d0c8',false,.60),
   'Green-B/bostonUniversityEast':kit('redBay','#894d48','#a26058',true),
-  'Green-B/bostonUniversityCentral':kit('longBay','#65796c','#c8c3aa'),
+  'Green-B/bostonUniversityCentral':kit('longBay','#733632','#a59c9c'),
   'Green-B/harvardAvenue':kit('leanTo','#7c8273','#b1b3a5'),
   'Green-B/griggsStreet':kit('domes','#888c83','#cbc7b9'),
   'Green-B/allstonStreet':kit('arched','#7c837b','#bcb8aa'),
@@ -47,14 +48,15 @@ const byStop=new Map(Object.entries(looks).map(([id,v])=>{
 }));
 export const streetStationKit=(route,stop)=>byStop.get(route+'/'+key(stop.name))??null;
 
-export function fitStreetShelter(b,k,x,y,d,w,l,h){
+export function fitStreetShelter(b,k,x,y,d,w,l,h,side=1){
+  if(k.form==='longBay')return campusRoof(b,x,y,d,w,l,h,side);
   const roof=surface(k.form==='timber'?'brick':'steel',k.form==='timber'?'#9a6754':k.cover,.047,ds);
   const frame=surface(k.form==='timber'?'timber':'steel',k.frame,.035,ds);
   const trim=surface('steel',k.warm?'#c5aa83':'#b4bbb1',.043);
   const shell=l+.18,feet=w*.50+.075;
   let mid=h+.139, edge=h+.139, opposite=h+.139;
   if(k.form==='timber'||k.form==='redBay'||k.form==='domes')mid+=k.form==='timber'?.42:.27;
-  else if(['leanTo','longBay','museum','verge','beaconGlass'].includes(k.form)){mid+=.17;opposite+=.28}
+  else if(['leanTo','museum','verge','beaconGlass'].includes(k.form)){mid+=.17;opposite+=.28}
   else if(k.form==='yardCanopy'){mid+=.08;edge+=.08;opposite-=.027}
   else if(k.form==='circlePavilion'){mid+=.25;edge-=.028;opposite-=.028}
   else if(k.form==='loopCanopy'){mid+=.11;opposite+=.16}
@@ -155,7 +157,9 @@ export function streetRearBarrier(b,plan,deck,begin,end,y,direction){
     }
   };
   const kind=plan.barrier;
-  if(kind==='splitWall'){
+  if(kind==='campusIron'){
+    campusRailing(b,deck,begin,end,y);
+  }else if(kind==='splitWall'){
     curb(begin+.2,end-.2,.105);
     if(a===1){curb(begin+L*.19,begin+L*.47,.59);curb(begin+L*.56,begin+L*.75,.59);}
   }else if(kind==='allstonMetal'){

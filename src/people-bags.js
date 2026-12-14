@@ -137,6 +137,7 @@ export function carryChoice(roll,neighbors=[],{tight=false}={}){
 export function makeWornBag(visual,spine,rig,style,kind){
  if(!kind||!spine)return null;
  if(kind===true)kind=style.id==='maya'?'sling':'daypack';
+ if(kind==='tote')return makeHandTote(visual,rig,style);
  const geo=mount(kind,style),mesh=new T.Mesh(geo.visible,matte);
  mesh.name='Rider carrying '+kind;mesh.castShadow=false;mesh.receiveShadow=true;
  const actorQ=Q(),bodyQ=Q(),originQ=Q(),at=V(),l=V(),r=V();
@@ -165,4 +166,53 @@ export function makeWornBag(visual,spine,rig,style,kind){
  }
  update();
  return {mesh,update,kind};
+}
+
+const toteCache=new Map();
+function makeHandTote(visual,rig,style){
+ const color=new T.Color(0x717169).lerp(new T.Color(style.bag??0x625b4b),.43);
+ const key=color.getHexString();
+ if(!toteCache.has(key)){
+  const shapes=[];
+  shell(shapes,color,[[-.408,.139,.057,-.008],[-.388,.153,.073,-.008],
+   [-.28,.167,.081,-.006],[-.18,.180,.086,-.003],[-.114,.177,.071,-.002],[-.098,.160,.061,0]],14);
+  const darker=color.clone().multiplyScalar(.62),edge=color.clone().lerp(new T.Color(0xb2a28a),.34);
+  piping(shapes,edge,[[-.157,-.105,.045],[-.086,-.113,.057],[.085,-.113,.058],[.16,-.104,.045]],.0033);
+  piping(shapes,darker,[[-.16,-.107,-.045],[-.090,-.112,-.055],[.083,-.113,-.055],[.158,-.105,-.044]],.0034);
+  for(const sign of [-1,1]){
+   const a=[[-.109,-.151,.067*sign],[-.106,-.076,.070*sign],[-.051,-.010,.038*sign],
+    [-.016,.007,.021*sign],[.026,.007,.021*sign],[.074,-.026,.044*sign],[.111,-.094,.071*sign],[.111,-.157,.067*sign]];
+   web(shapes,edge,a,.021);
+   for(const x of [-.110,.111]){
+    soft(shapes,darker,x,-.139,sign*.077,.040,.051,.010,.008,.012);
+    soft(shapes,edge,x,-.143,sign*.083,.026,.005,.006,.002);
+   }
+  }
+  soft(shapes,darker,.044,-.25,.079,.153,.102,.015,.018,-.03);
+  // Original tote outline and open-seam treatment, no printed sponsor marks.
+  soft(shapes,edge,.073,-.233,.089,.021,.012,.004,.002,-.03);
+  const geo=mergeGeometries(shapes,false);for(const g of shapes)g.dispose();
+  geo.computeBoundingSphere();toteCache.set(key,geo);
+ }
+ const mesh=new T.Mesh(toteCache.get(key),matte);mesh.name='Shoulder-free canvas tote';
+ const left=rig.getObjectByName('hand_l'),right=rig.getObjectByName('hand_r');
+ const q=style.bag??0,hand=(q%2?left:right)??right??left;
+ visual.add(mesh);const grip=V();let sway=0,lastX=null,lastZ=null;
+ function update({seated=false,floor=false,side=1,phase=0,reduced=false,stopped=false}={}){
+  mesh.visible=!!hand&&(!seated||floor);
+  if(!mesh.visible){lastX=lastZ=null;sway=0;return;}
+  if(floor){
+   mesh.position.set(side*.25,.416,.060);mesh.rotation.set(0,phase*.21,0);mesh.scale.setScalar(.96);
+   lastX=lastZ=null;return;
+  }
+  visual.worldToLocal(hand.getWorldPosition(grip));
+  const s=Math.sign(grip.x)||1;
+  const stride=lastZ===null?0:grip.z-lastZ,turn=lastX===null?0:grip.x-lastX;
+  sway+=((reduced||stopped?0:clamp(stride*3.4,-.127,.127))-sway)*.21;
+  mesh.position.set(grip.x+s*.045,grip.y-.061,grip.z+.019);
+  mesh.rotation.set(sway,Math.PI*.5+s*.053,clamp(-turn*2.2,-.08,.08));
+  mesh.scale.setScalar(.96);lastX=grip.x;lastZ=grip.z;
+ }
+ update();
+ return {mesh,update,kind:'tote',handSide:hand===left?1:-1};
 }

@@ -69,3 +69,26 @@ test('a stopped passenger turning to step off has the otherwise hidden reflectio
  assert.deepEqual(before,visible());assert.equal(reflect.active,null);
  dispose();
 });
+
+test('a modeled station keeps the light slot count, but no platform geometry or lamp power, in a carriage reflection',()=>{
+ const {scene,camera,car,reflect,dispose}=model();
+ const station=scene.children[1],point=station.children[0],bar=new T.RectAreaLight(0xffeed0,13,2,5);
+ station.userData.station={name:'fixture'};
+ const active=new T.Group(),inactive=new T.Group(),off=new T.PointLight(0xffffff,5);
+ active.add(new T.Mesh());inactive.visible=false;off.visible=false;
+ point.intensity=11;station.add(bar,active,inactive,off);
+ function census(){
+  let n=0,energy=0,platformFaces=0;
+  station.traverseVisible(o=>{if(o.isLight){n++;energy+=o.intensity}if(o.isMesh)platformFaces++});
+  return [n,energy,platformFaces,off.intensity];
+ }
+ const baseline=census();assert.deepEqual(baseline,[2,24,1,5]);
+ for(const q of ['high','medium','low']){
+  assert.throws(()=>reflect.queueOpening(scene,camera,car,q,()=>{
+   assert.deepEqual(census(),q==='low'?[0,0,0,5]:[2,0,0,5]);
+   throw Error('cancel opening');
+  }),/cancel opening/);
+  assert.deepEqual(census(),baseline);assert.equal(inactive.visible,false);
+ }
+ active.children[0].geometry.dispose();active.children[0].material.dispose();dispose();
+});

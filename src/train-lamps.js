@@ -74,9 +74,9 @@ function optic(material,kind,night,environment){
       }
       float diode=.5+.5*cos((q.y+.013)*46.);
       diode=(1.-smoothstep(.24,1.7,fwidth(q.y)*46.))*.128*diode;
-      float spill=exp(-2.66*dot(q,q))*.080;
+      float spill=exp(-2.66*dot(q,q))*.148;
       diffuseColor.rgb=vec3(.026,.010,.012)+vec3(.094,.007,.005)*edge;
-      totalEmissiveRadiance*=((.63+.37*pow(facing,2.85))*(.76+1.12*dark))*(source*(1.-diode)+spill);
+      totalEmissiveRadiance*=((.63+.37*pow(facing,2.85))*(.79+3.16*dark))*(source*(1.-diode)+spill);
     `,
     amber:`
       float light=opticsCapsule(q,vec2(0.),vec2(.646,.215),.192);
@@ -117,7 +117,7 @@ export function crrcOpticMaterials(m,p){
   optic(m.headlight,'projector',night,environment);
   m.crrcHeadOff=lens('CRRC sealed headlight lens, standby',0xa0a9ae);
   optic(m.crrcHeadOff,'projector',night,environment);
-  m.crrcMarker=lens('CRRC red triple LED module',0x63110c,{emissive:0xff351b,emissiveIntensity:5.42});
+  m.crrcMarker=lens('CRRC red triple LED module',0x63110c,{emissive:0xff1d22,emissiveIntensity:5.42});
   optic(m.crrcMarker,'marker',night,environment);
   m.crrcMarkerOff=lens('CRRC smoked red triple LED module, standby',0x46110c);
   optic(m.crrcMarkerOff,'marker',night,environment);

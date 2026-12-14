@@ -2,6 +2,7 @@
 // ride. Optional JSON second argument: [{at:[x,z],look:[x,z],height:1.6,
 // yaw:...,pitch:0,aimHeight:...,hour:16,weather:'clear',fov:67,tag:'...'}].
 import {build} from 'esbuild';
+import {materialAssets} from './material-assets.mjs';
 import {chromium} from 'playwright';
 import {mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -18,9 +19,13 @@ const module=process.env.STUDY_MODULE||'./src/landmark-'+key+'.js';
 const result=await build({stdin:{contents:`import * as T from 'three';
 import {Atmosphere} from './src/atmosphere.js';
 import {sunDirection} from './src/sky-boston.js';
+import {streetLight} from './src/street-light.js';
+import {createOptics} from './src/optics.js';
 import {landmarkKit} from './src/landmark-kit.js';
+import {prepareLayers} from './src/materials.js';
 import {district,buildDistrict} from ${JSON.stringify(module)};
-window.boot=(hdr,width,height,quality)=>{
+window.boot=async (hdr,width,height,quality)=>{
+ await prepareLayers();
  const raw=atob(hdr),bytes=new Uint8Array(raw.length);
  for(let i=0;i<bytes.length;i++)bytes[i]=raw.charCodeAt(i);
  const scene=new T.Scene();
@@ -31,6 +36,11 @@ window.boot=(hdr,width,height,quality)=>{
  const atmo=new Atmosphere(scene,renderer,bytes.buffer,quality),k=landmarkKit(district.id,quality);
  scene.add(k.group);
  const scripted=buildDistrict(k);k.finish();
+ const radiance=streetLight(k.group,district.id,quality,atmo,district.floor);
+ const optics=createOptics(renderer,quality);
+ // The live walk has its own light rig, not the carriage lights.
+ scene.remove(atmo.lamp,atmo.lamp.target,atmo.cabin,atmo.platform);
+ renderer.info.autoReset=false;
  return {
   stops:district.stops,
   sample(o){
@@ -44,12 +54,18 @@ window.boot=(hdr,width,height,quality)=>{
    const weather=o.weather??'clear',hour=o.hour??16.5,ordinal=o.ordinal??216;
    const sun=sunDirection(hour,{ordinal,offset:-4,yearDays:365});
    atmo.update({hour,weather,clock:t,eye:camera.position,lead:camera.position,front:camera.position,tunnel:0,platform:0,view:'platform',solarPosition:sun});
-   atmo.lamp.intensity=0;atmo.sun.shadow.camera.left=-75;atmo.sun.shadow.camera.right=75;
-   atmo.sun.shadow.camera.top=75;atmo.sun.shadow.camera.bottom=-75;atmo.sun.shadow.camera.updateProjectionMatrix();
+   const size=quality==='high'?72:64;
+   Object.assign(atmo.sun.shadow.camera,{left:-size,right:size,top:size,bottom:-size});
+   atmo.sun.shadow.camera.updateProjectionMatrix();
    renderer.shadowMap.needsUpdate=true;
-   const params={camera,time:t,day:1-sun.night,night:sun.night,rain:+(weather==='rain'),weather,ordinal,sun:new T.Vector3(sun.x,sun.y,sun.z)};
+   const params={camera,time:t,horizon:atmo.sky.material.uniforms.haze.value,day:1-sun.night,night:sun.night,rain:+(weather==='rain'),weather,ordinal,sun:new T.Vector3(sun.x,sun.y,sun.z)};
+   radiance.update(params);params.directLight=radiance.directLight;
    k.update(params);scripted?.update?.(params);
-   renderer.render(scene,camera);
+   renderer.info.reset();
+   const common=district.id==='common',wet=params.rain;
+   const floor={height:o.height??1.60,tolerance:common?.30:.223,strength:common?.038+.148*wet:.086+.417*wet,wet};
+   if(optics)optics.draw(scene,camera,0,sun.night,floor);
+   else renderer.render(scene,camera);
    const gl=renderer.getContext();
    if(gl.isContextLost()||gl.getError())throw Error('WebGL context failed');
    const px=new Uint8Array(width*height*4);gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,px);
@@ -58,7 +74,7 @@ window.boot=(hdr,width,height,quality)=>{
    return {calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,brightness:+(sum/(width*height)*16/3).toFixed(1),jpg:renderer.domElement.toDataURL('image/jpeg',.953).split(',')[1]};
   }
  };
-};`,resolveDir:process.cwd()},bundle:true,write:false,format:'iife'});
+};`,resolveDir:process.cwd()},bundle:true,write:false,define:{MATERIAL_ASSETS:JSON.stringify(materialAssets)},format:'iife'});
 const browser=await chromium.launch({executablePath:process.env.CHROME||(existsSync('/tmp/chromium')?'/tmp/chromium':undefined),args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage','--ignore-gpu-blocklist']});
 const page=await browser.newPage({viewport:{width,height}});
 const bad=[];
@@ -67,7 +83,7 @@ page.on('console',e=>{if(e.type()==='error'){bad.push(e.text().slice(0,450));con
 try{
  await page.addScriptTag({content:result.outputFiles[0].text});
  const data=existsSync('dist/assets/sky.bin')?gunzipSync(readFileSync('dist/assets/sky.bin')):readFileSync('assets/cloud_layers_2k.hdr');
- const stops=await page.evaluate(args=>{window.d=window.boot(...args);return window.d.stops},[data.toString('base64'),width,height,quality]);
+ const stops=await page.evaluate(async args=>{window.d=await window.boot(...args);return window.d.stops},[data.toString('base64'),width,height,quality]);
  const shots=custom??[{tag:'exit',at:[0,0]},...stops];
  for(const [i,s]of shots.entries()){
   const name=String(s.tag||i).replace(/[^a-zA-Z0-9_-]/g,'-');

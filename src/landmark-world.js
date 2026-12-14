@@ -1,3 +1,5 @@
+import {primeCuts} from './program-prep.js';
+import {streetLight} from './street-light.js';
 import * as T from 'three';
 import {Atmosphere} from './atmosphere.js';
 import {landmarkKit,disposeDistrict} from './landmark-kit.js';
@@ -106,7 +108,7 @@ export function streetWorld({scene,renderer,quality,reduced,actorFactory,profile
  const fixture=p.place(-.24,p.heel-2.713);
  streetPoint.position.set(fixture.x,p.level+1.94,-fixture.s);
  scene.add(streetPoint);
- let kit,people,script,bounds,info=null,visible=true;
+ let kit,people,script,bounds,radiance,info=null,visible=true;
  const shell=historicMasonry(scene,p);
  function build(){
   if(kit||!renderer||typeof document==='undefined')return;
@@ -115,8 +117,12 @@ export function streetWorld({scene,renderer,quality,reduced,actorFactory,profile
   scene.add(kit.group);
   script=places[id].buildDistrict(kit);
   kit.finish();
+  radiance=streetLight(kit.group,id,quality,lighting,district.floor);
   bounds=openShaft(renderer,kit.group,p);
   people=streetPeople({district,group:kit.group,quality,reduced,actorFactory});
+  // The initial gate camera must not draw unlit city batches through the
+  // ceiling. prime() prepares a single real exterior pass at the exit.
+  kit.group.visible=false;
  }
  function update({dt=0,time=0,hour=15.1,solar,eye,weather='clear',night=0,ordinal,passage,reduced,camera:worldCamera}){
   if(!eye)return;
@@ -164,7 +170,8 @@ export function streetWorld({scene,renderer,quality,reduced,actorFactory,profile
     camera.updateProjectionMatrix();
    }
    camera.updateMatrixWorld(true);
-   const params={dt,time,ordinal,weather,night,day:1-night,rain:+(weather==='rain'),camera,sun:sunlight,solar,reduced};
+   const params={dt,time,ordinal,weather,night,day:1-night,rain:+(weather==='rain'),camera,sun:sunlight,solar,reduced,horizon:lighting?.sky?.material?.uniforms?.haze?.value};
+   radiance.update(params);params.directLight=radiance.directLight;
    people?.update(params);
    params.obstacles=[camera.position,...(people?.obstacles??[])];
    kit.update(params);script?.update?.(params);
@@ -186,12 +193,12 @@ export function streetWorld({scene,renderer,quality,reduced,actorFactory,profile
   cam.rotation.set(-.03,p.heading(p.heel),0,'YXZ');
   cam.updateMatrixWorld(true);
   update({eye:cam.position,camera:cam,reduced:true,passage:{stage:'passage',street:r}});
-  renderer.render(scene,cam);
-  kit.group.visible=false;info=null;
+  try{primeCuts(kit.group,()=>renderer.render(scene,cam))}
+  finally{kit.group.visible=false;info=null}
  }
  return {profile:p,build,update,prime,get root(){return kit?.group},get info(){return info},
   dispose(){
-   people?.dispose();script?.dispose?.();
+   people?.dispose();script?.dispose?.();radiance?.dispose();
    if(kit){disposeDistrict(kit.group);releaseShaft(renderer)}
    lighting?.dispose();entry.dispose();streetPoint.dispose?.();
   }};
