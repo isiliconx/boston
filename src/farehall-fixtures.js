@@ -176,6 +176,7 @@ export function addFareControl(k,p,o){
   plate(x,top+.004,s,1.85,.72,m.contact,tilt(-Math.PI/2,0,Math.PI*.5));
   if(!i)continue;
   const previous=locations[i-1],width=(x-previous-.326)*.5;
+  if(p.gateway&&Math.abs(previous+x)<.001)continue;
   for(const side of [-1,1]){
    const center=(previous+x)/2+side*(width*.5+.006);
    box(center,top+.805,s,width,1.242,.018,m.chromeGlass);

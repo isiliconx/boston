@@ -236,7 +236,9 @@ export class Journey{
   // force an alighting or retrigger the walk after returning to the train.
   const startingHere=this.startedAt===this.atStation.id;
   const guided=this.guidedExit;this.guidedExit=null;
-  if(startingHere&&guided==='ramps'&&!$('modal').open){
+  if(startingHere&&guided?.startsWith('landmark:')&&!$('modal').open){
+   this.transfers.startLandmark(guided.slice(9));
+  }else if(startingHere&&guided==='ramps'&&!$('modal').open){
    this.transfers.startHarvardRamps();
   }else if(startingHere&&guided==='escalator'&&!$('modal').open){
    this.transfers.startEscalator();

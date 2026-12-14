@@ -1,3 +1,6 @@
+import {addLanding,cityLight,streetWorld} from './landmark-world.js';
+import {buildStreetEntry} from './landmark-entry.js';
+import {streetPose} from './landmark-motion.js';
 import * as T from 'three';
 import {fareKit,V} from './farehall-kit.js';
 import {createFareOutlook} from './farehall-outlook.js';
@@ -379,8 +382,9 @@ function backdropSkirt(k,p){
   box(d*(w-.082),t-.154,rear-.079,.163,.307,.16,m.step);
  }
 }
-export function createStationVisit({option:o,quality='medium',reduced=false,actorFactory=createPedestrian,data=null,skySource=null,readPlatform=null,connection=null}={}){
+export function createStationVisit({option:o,quality='medium',reduced=false,actorFactory=createPedestrian,data=null,skySource=null,skyEnv=null,renderer=null,readPlatform=null,connection=null}={}){
  const plain=visitProfile(o),p=connection?harvardWalk({...plain,connection},o):plain,scene=new T.Scene();
+ addLanding(o,p);
  scene.name=o.station+' / '+o.title+' · '+(p.paid?'paid concourse':'station walk');
  scene.background=new T.Color(0x252826);
  scene.fog=new T.FogExp2(0x393735,p.surface?.0087:p.glass?.011:.017);
@@ -389,7 +393,7 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
  const {m,box,plate,tilt}=k;
  const {room:w,top:t,gate,paid,hall,rear}=p;
  gateSheen(k,p);
- const outlook=createFareOutlook({scene,profile:p,option:o,data,quality,kit:k});
+ const outlook=p.gateway?null:createFareOutlook({scene,profile:p,option:o,data,quality,kit:k});
  if(p.glass&&p.paid)lowEGlass(k,p);
  else if(outlook&&p.glass){
   m.sidelight.transparent=true;m.sidelight.depthWrite=false;m.sidelight.opacity=.14;
@@ -412,14 +416,15 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
  const signs=wayfinding(k,p,p.ramps?{...o,returnSign:'←  ASHMONT / BRAINTREE       ALEWIFE  →'}:o);
  addFareControl(k,p,o);machines(k,p);
  const vaultRise={glazed:1.827,barrel:1.449,vault:.705}[stationCraft(p.id)?.roof];
- outerEnd(k,vaultRise?{...p,roomHeight:p.roomHeight-vaultRise}:p,c,o,signs);
+ if(!p.gateway)outerEnd(k,vaultRise?{...p,roomHeight:p.roomHeight-vaultRise}:p,c,o,signs);
  if(!paid||p.glass)backdropSkirt(k,p);
  if(!paid){
   if(p.glx)addExtensionApproach(k,p,o,signs);else addParkwayApproach(k,p,o);
  }
  const skyGain=section?.spec.skyGain??1,lightGain=section?.spec.lightGain??1;
- const sky=new T.HemisphereLight(section?.spec.sky??0xfaf7e8,0x9f8a74,1.55*skyGain);
- const sun=new T.DirectionalLight(0xffefda,.65);
+ const lighting=p.gateway&&cityLight({scene,renderer,skySource,skyEnv,quality});
+ const sky=lighting?.ambient??new T.HemisphereLight(section?.spec.sky??0xfaf7e8,0x9f8a74,1.55*skyGain);
+ const sun=lighting?.sun??new T.DirectionalLight(0xffefda,.65);
  sun.position.set(-2,5,3);
  const light=new T.PointLight(section?.spec.light??(p.glass?0xdff9ff:0xffebc9),19*lightGain,9.1,1.76);
  light.position.set(.86,t+2.63,-gate+1.961);
@@ -437,10 +442,26 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
  k.finish();
  const crowd=lobbyCommuters(k,p,quality,reduced,actorFactory);
  const beltRiders=porterCrowd(k,p,quality,reduced,actorFactory);
+ let street;
+ if(p.gateway){
+  const interior=scene.children.filter(o=>o.visible&&(o.isGroup||o.isMesh)&&o!==lighting?.sky);
+  const anchor=scene.children.length;
+  const entry=buildStreetEntry(k,p,c,o);
+  k.finish();
+  for(const obj of scene.children.slice(anchor)){
+   if(!obj.isMesh||obj.material?.transparent||obj.material?.isMeshBasicMaterial)continue;
+   obj.castShadow=!!p.gateway.steps;obj.receiveShadow=true;
+  }
+  street=streetWorld({scene,renderer,profile:p,entry,interior,quality,reduced,actorFactory,lighting});
+ }
  const day=new T.Color(0x9cc4e5),nightSky=new T.Color(0x0a1324);
  const lightDay=new T.Color(1.48,1.763,1.87),lightNight=new T.Color(.047,.072,.095);
  let disposed=false;
  function pose(progress=0,x=0,passage=null){
+  if(passage?.street){
+   const r=streetPose(p.gateway,passage.street);
+   return {position:V(r.x,r.y,r.s),axis:r.axis??0,quaternion:new T.Quaternion().setFromEuler(new T.Euler(r.pitch,r.axis??0,0,'YXZ'))};
+  }
   if(p.ramps){
    const r=rampPosition(passage??{hall:{profile:p},step:progress*p.length,x});
    return {position:V(r.x,r.y+1.61,r.s),quaternion:new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.atan(r.slope)*.61-.052)};
@@ -464,7 +485,7 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
   return {position:V(clamp(x,-l,l),p.eye(s)+(connection?.01:0),s),
    quaternion:new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),pitch)};
  }
- function update({dt,eye,reduced,night=0,wet=0,ordinal,weather,time,solar,passage}={}){
+ function update({dt,eye,reduced,night=0,wet=0,ordinal,weather,time,solar,passage,camera,hour}={}){
   if(disposed)return;
   machinery?.update(passage?.shaftClock??time??0);
   if(canopy&&eye){
@@ -486,11 +507,12 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
    scene.fog.density=weather==='mist'?.019:.0079;
    sky.intensity=(2.06-.635*dark)*skyGain;sun.intensity=.88-.66*dark;
   }
+  street?.update({dt,eye,reduced,night,wet,ordinal,weather,time,solar,passage,camera,hour});
   signs.update(readPlatform?.());
   outlook?.update({night,wet,ordinal});
   crowd.update({dt,eye,reduced});
   beltRiders?.update({dt,eye,passage,reduced,time});
  }
- return {scene,profile:p,outlook:outlook?.stats,length:p.length,pose,exposure:1.055,people:beltRiders?[...crowd.people,...beltRiders.riders]:crowd.people,update,
-  dispose(){if(disposed)return;disposed=true;if(canopy)scene.remove(canopy);outlook?.dispose();crowd.dispose();beltRiders?.dispose();machinery?.dispose();k.dispose()}};
+ return {scene,profile:p,streetProfile:p.gateway,street,outlook:outlook?.stats,length:p.length,pose,exposure:1.055,people:beltRiders?[...crowd.people,...beltRiders.riders]:crowd.people,update,
+  dispose(){if(disposed)return;disposed=true;if(canopy)scene.remove(canopy);street?.dispose();outlook?.dispose();crowd.dispose();beltRiders?.dispose();machinery?.dispose();k.dispose()}};
 }

@@ -132,6 +132,14 @@
  <button class="dark square" id="lensStub" data-do="photo" data-icon="snapshot" title="Viewfinder (O)" aria-label="Open viewfinder" hidden></button>
  <div id="meter" hidden></div>
  <div id="viewfinder" hidden>
+   <div class="dark" id="streetGlass" role="group" aria-label="Street photo focal length" hidden>
+     <button data-do="glass0" aria-pressed="true">Free</button>
+     <button data-do="glass24" aria-pressed="false">24</button>
+     <button data-do="glass35" aria-pressed="false">35</button>
+     <button data-do="glass50" aria-pressed="false">50</button>
+     <button data-do="glass85" aria-pressed="false">85</button>
+     <span id="streetMM" aria-live="polite">mm</span>
+   </div>
    <div class="dark" id="photoTools" role="group" aria-label="Viewfinder controls">
      <button id="focal" data-do="focus" title="Switch between all sharp and spot focus">All sharp</button>
      <div class="exposure">

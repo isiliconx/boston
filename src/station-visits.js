@@ -41,7 +41,8 @@ export function stationVisits(path,stop){
     'To the paid side of the gate. Return to this platform.':'To the public station threshold. Return to this platform.',
    access:gate?'fare':'public',entrance,threshold,steps,returnSteps,walkMeters,walkSeconds,returnMeters,returnSeconds,ascend,descend,
    level:threshold.level,levelIndex:threshold.levelIndex,fromLevelIndex:source.levelIndex,
-   // Audit/wayfinding only. No walking controller should traverse these.
+   // Station walks end here. Only a separately modeled, reversible street
+   // extension may continue along a validated entrance path.
    referenceBeyondThreshold:gate?{gateId,portalPathIds:egress,entryMapped}:null};
  });
 }

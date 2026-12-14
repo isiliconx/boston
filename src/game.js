@@ -84,7 +84,7 @@ export class Experience{
   }
   this.loading=true;this.paused=false;this.guideDismissed=false;
   this.vehicle={...vehicle};this.rate=1;this.hud=true;this.pending=[];
-  this.caption=null;show('caption',false);this.started=this.now();this.adaptive=false;this.windowSide=0;
+  this.caption=null;show('caption',false);this.started=custom.guidedExit?.startsWith('landmark:')?Date.UTC(2026,7,1,16)/1000:this.now();this.adaptive=false;this.windowSide=0;
   tint(path.route);
   const closest=path.stops[nearestStop(path,vehicle.d)];
   const stop=vehicle.status==='STOPPED_AT'||custom.stationStart;
@@ -99,7 +99,7 @@ export class Experience{
   setText('loadingLine',line+'  /  '+(custom.stationStart?'On foot':mode==='ride'?'Passenger':'Operator'));
   setText('loadingText',custom.stationStart?closest.name:'To '+path.headsign);
   setText('loadingStation',custom.stationStart?'Platform for '+path.headsign:(stop?'At ':'Near ')+closest.name);
-  setText('loadingTip',custom.guidedExit==='ramps'?'Follow both ramps from the Alewife platform to the inbound trains. Start walking to take over.':custom.guidedExit==='escalator'?'You’ll step off and walk to the escalator. Ride up, then take the stairs or ride back down.':custom.stationStart?'You’ll step off through the open doors. Follow the signs or tap one to walk there.':'The first ride on this device may take a minute while the lights and reflections load.');
+  setText('loadingTip',custom.guidedExit?.startsWith('landmark:')?'Follow the walk to '+custom.name+'. Move to take over or turn back to the train at any time.':custom.guidedExit==='ramps'?'Follow both ramps from the Alewife platform to the inbound trains. Start walking to take over.':custom.guidedExit==='escalator'?'You’ll step off and walk to the escalator. Ride up, then take the stairs or ride back down.':custom.stationStart?'You’ll step off through the open doors. Follow the signs or tap one to walk there.':'The first ride on this device may take a minute while the lights and reflections load.');
   setText('loadingDetail',custom.stationStart?'Preparing the platform':'Preparing '+vehicleTag(vehicle));
   show('loading');show('guide',false);show('toast',false);show('ride');show('hud');show('unhide',false);show('home',false);
   this.audio=createAudio();this.audio.volume(this.settings.volume);
@@ -162,6 +162,13 @@ export class Experience{
    }
    const foot=stop&&mode==='ride'&&!this.software;
    const entry=foot?this.journey.transfers.prepareEntrance(this.journey.guidedExit):null;
+   if(entry?.hall?.street&&this.journey.guidedExit?.startsWith('landmark:')){
+    // A named itinerary is going outside. Let its street materials compile
+    // alongside the train instead of interrupting the final flight of stairs.
+    setText('loadingDetail','Preparing '+custom.name);
+    await nextPaint();if(serial!==this.generation)return;
+    entry.hall.street.build();
+   }
    await world.prepareOpening(()=>serial===this.generation,(n,total)=>
     setText('loadingDetail','Preparing lighting · '+n+' of '+total),entry,foot);
    if(serial!==this.generation)return;

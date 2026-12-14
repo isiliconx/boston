@@ -1,0 +1,166 @@
+
+import {streetGraph,metres,segmentAt,clamp} from './landmark-paths.js';
+
+const lerp=(a,b,u)=>a+(b-a)*u;
+const smooth=t=>(t=clamp(t),t*t*(3-2*t));
+const TAU=Math.PI*2,PI=Math.PI;
+export const wrapAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
+export const heading=(a,b)=>Math.atan2(b[0]-a[0],b[1]-a[1]);
+const xy=(u,v)=>{
+ const a=23.2*PI/180,c=Math.cos(a),s=Math.sin(a);
+ return [c*u+s*v,-s*u+c*v];
+};
+const slots={
+ state:{
+  // One walker on each long face, one farther out around Congress Street.
+  // Neither follows the visitor through the station door nor crosses the memorial.
+  walks:[['side',0,0,3,.45,.95,.15,.78],['side',0,4,8,.31,.84,-.14,.71],
+         ['side',1,2,6,.24,.82,.21,.59]],
+  views:[[[15.66,2.87],[3.7,5.52],'idle'],[[14.45,7.84],[12.92,5.04],'phone'],[[7.45,-4.45],[19.9,-8.4],'idle'],
+         [[21.36,-23.69],[19.95,-23.2],'idle'],[[19.95,-23.2],[21.36,-23.69],'phone'],
+         [[14.82,-18.02],[-3.5,2.71],'idle'],[[37.85,-19.2],[24.04,-19.58],'idle'],
+         [[45.29,-17.43],[41,-17.74],'phone']],
+ },
+ common:{
+  walks:[['main',0,1,3,.18,.74,-.62,.29],['side',0,1,4,.15,.77,.42,.81],
+         ['main',0,6,9,.04,.87,.79,.31],['side',4,1,5,.02,.74,-.61,.68],
+         ['main',0,9,12,.17,.90,-.72,.45],['side',3,0,4,.23,.83,.70,.09],
+         ['main',0,12,14,.11,.72,.68,.66],['side',2,0,4,.18,.79,-.59,.73]],
+  views:[[[18.65,-8.53],[48,-29],'idle'],[[-74.14,-115.02],[-79.5,-111.5],'phone'],
+         [[-101.45,-110.52],[-94,-183],'idle']],
+ },
+ copley:{
+  walks:[['main',0,0,2,.57,.80,.81,.59],['main',0,3,4,.14,.85,-.63,.57],
+         ['side',0,0,3,.18,.85,.81,.36],['main',0,7,9,.18,.82,-.53,.14],
+         ['main',0,11,14,.18,.86,.55,.33],['side',6,0,4,.08,.81,1.18,.22],
+         ['side',6,1,3,.06,.78,-1.14,.27],['side',0,0,1,.37,.90,-.76,.61]],
+  views:[[xy(93.2,58.22),xy(51,45),'phone'],[xy(132.76,25.4),xy(131.4,23.5),'idle'],
+         [xy(161.0,63.93),xy(178,64),'idle'],[xy(103.22,45.24),xy(103.22,47.70),'sit']],
+ },
+ wharf:{
+  walks:[['main',0,3,7,.15,.84,-.50,.29],['side',0,1,6,.1,.81,.76,.83],
+         ['main',0,11,13,.18,.90,.70,.46],['main',0,13,16,.16,.85,-.72,.76],
+         ['main',0,16,19,.19,.86,.78,.10],['main',0,19,22,.15,.83,-.74,.83],
+         ['side',3,1,5,.11,.84,.63,.51]],
+  views:[[[61.09,-10.77],[73.1,40],'sit'],[[71.29,.14],[204,62],'idle'],
+         [[175.28,-25.66],[173,-45],'phone'],[[302.24,-64.25],[594,-183],'idle']],
+ }
+};
+
+const capPoint=(graph,p,padding=.22)=>{
+ const n=graph.nearest(p), r=n?Math.max(0,n.e.r-padding):0;
+ return !n||n.d<=r?p:segmentAt(n.p,p,r/n.d);
+};
+
+function subtrack(points,a,b,f0,f1){
+ a=clamp(a,0,Math.max(0,points.length-2));b=clamp(b,a+1,points.length-1);
+ // Single-leg sections take both trims on that one leg.
+ if(b===a+1)return [segmentAt(points[a],points[b],Math.min(f0,f1-.05)),segmentAt(points[a],points[b],f1)];
+ return [segmentAt(points[a],points[a+1],f0),...points.slice(a+1,b),segmentAt(points[b-1],points[b],f1)];
+}
+
+export function promenade(district,graph,points,offset=.2){
+ const result=[];
+ const add=p=>{
+  const q=capPoint(graph,p);
+  if(!result.length||metres(q,result.at(-1))>.001)result.push(q);
+ };
+ const unit=(a,b)=>{
+  const d=Math.max(.0001,metres(a,b));
+  return [(b[0]-a[0])/d,(b[1]-a[1])/d];
+ };
+ // Weighted sidewalk offset at each corner. Cut into a quadratic tangent
+ // arc, inboard of the capsule. A walking body never follows a raw corner.
+ const rt=points.map((p,i)=>{
+  const v=unit(points[Math.max(0,i-1)],points[Math.min(points.length-1,i+1)]);
+  return capPoint(graph,[p[0]+v[1]*offset,p[1]-v[0]*offset]);
+ });
+ add(rt[0]);
+ for(let i=1;i<rt.length-1;i++){
+  const a=rt[i-1],b=rt[i],c=rt[i+1],cut=Math.min(1.08,metres(a,b)*.37,metres(b,c)*.37);
+  if(cut<.009){add(b);continue}
+  const s0=segmentAt(b,a,cut/metres(a,b)),s1=segmentAt(b,c,cut/metres(b,c));
+  for(let j=0;j<=14;j++){
+   const u=j/14;
+   add(segmentAt(segmentAt(s0,b,u),segmentAt(b,s1,u),u));
+  }
+ }
+ add(rt.at(-1));
+ const knots=[0];
+ for(let i=1;i<result.length;i++)knots.push(knots.at(-1)+metres(result[i-1],result[i]));
+ const length=knots.at(-1);
+ function point(d){
+  d=clamp(d,0,length);let a=0,b=knots.length-1;
+  while(b-a>1){const m=(a+b)>>1;if(knots[m]<d)a=m;else b=m;}
+  return segmentAt(result[a],result[b],(d-knots[a])/Math.max(.0001,knots[b]-knots[a]));
+ }
+ function pose(d,back=false){
+  const at=point(d),before=point(d-.38),after=point(d+.38);
+  const dir=back?heading(after,before):heading(before,after);
+  return {at,yaw:dir,y:district.floor?.(...at)??0};
+ }
+ return {points:result,knots,length,point,pose};
+}
+
+export function ambulant(district,graph,points,{offset=0,pace=1.22,breath=2.6,linger=2.9,phase=.2}={}){
+ const path=promenade(district,graph,points,offset),{length}=path;
+ if(length<1)return null;
+ const ramp=Math.min(.79,length/(pace*1.89)),turn=1.84, leg=length/pace+ramp,cycle=2*(leg+turn)+breath+linger;
+ const ends=[path.pose(0),path.pose(length)];
+ const position=(t,back)=>{
+  const dt=Math.min(t,leg-t);
+  const distance=dt<ramp?.5*pace*dt*dt/ramp:pace*(dt-ramp*.5);
+  const d=t<=leg/2?distance:length-distance;
+  const x=path.pose(back?length-d:d,back);
+  return {...x,path:back?length-d:d,speed:pace*clamp(dt/ramp),moving:true};
+ };
+ const swivel=(idx,t,stay,fromBack,toBack)=>{
+  const z=ends[idx];
+  const start=z.yaw+(fromBack?PI:0), end=z.yaw+(toBack?PI:0);
+  // Clockwise at one end, counterclockwise at the other. The first half
+  // of each stand lets the observer actually look at the street.
+  return {...z,path:idx?length:0,yaw:wrapAngle(lerp(start,end,smooth((t-stay*.48)/turn))),
+   speed:0,moving:false};
+ };
+ function sample(t){
+  let u=((t%cycle)+cycle)%cycle;
+  if(u<leg)return position(u,false);
+  u-=leg;
+  if(u<turn+breath)return swivel(1,u,breath,false,true);
+  u-=turn+breath;
+  if(u<leg)return position(u,true);
+  u-=leg;
+  return swivel(0,u,linger,true,false);
+ }
+ return {sample,cycle,phase:cycle*phase,length,path,pace};
+}
+
+export function sceneWalks(district,quality='medium'){
+ const d=slots[district.id],graph=streetGraph(district),cast=[];
+ if(!d)return {graph,cast};
+ const keepWalk=quality==='low'?{state:2,common:4,copley:4,wharf:4}[district.id]:d.walks.length;
+ const walkOrder={state:[0,2,1],common:[0,2,4,6,1,3,5,7],copley:[0,2,4,6,1,3,5,7],wharf:[0,2,4,6,1,3,5]}[district.id];
+ for(const i of walkOrder.slice(0,keepWalk)){
+  const [kind,k,a,b,f0,f1,offset,phase]=d.walks[i];
+  const row=district.paths?.[k], points=kind==='main'?district.route:row?.points??row;
+  if(points?.length>1){
+   const x=ambulant(district,graph,subtrack(points,a,b,f0,f1),
+    {offset,phase,pace:[1.17,1.09,1.36,1.24,1.29,1.13,1.35,1.22][i],breath:2.62+i*.57,linger:3.11+i*.46});
+   if(x)cast.push({walk:x,id:i,visit:'walk'});
+  }
+ }
+ const visitOrder=quality==='low'?(district.id==='state'?[0,2,3,4]:[0,1]):d.views.map((_,i)=>i);
+ for(const i of visitOrder){
+  const [at,look,activity]=d.views[i];
+  cast.push({id:8+i,view:{at,look,activity,y:district.floor?.(...at)??0},visit:activity});
+ }
+ if(quality==='high'&&district.id==='copley'){
+  // At the edge of a walking group and a second bench under the grove.
+  const watchers=[[86,57,87.6,56.9],[87.6,56.9,86,57],[117.2,59.3,135,47],[95.7,47.3,96,58]];
+  for(const [j,[x,z,a,b]]of watchers.entries()){
+   const at=xy(x,z),look=xy(a,b);
+   cast.push({id:12+j,view:{at,look,activity:j===2?'phone':'idle',y:district.floor(...at)},visit:j===2?'phone':'idle'});
+  }
+ }
+ return {graph,cast};
+}

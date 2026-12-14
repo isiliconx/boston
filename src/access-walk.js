@@ -1,3 +1,4 @@
+import {landingOf} from './landmark-paths.js';
 // Platform/hall interface. There is one authoritative point and facing for
 // an opening. Geometry, picking, collision, and camera transforms all use it.
 import {openingKey,openingPoint,openingAxis,openingCoordinates,doorwayLimit} from './station-openings.js';
@@ -68,7 +69,7 @@ export function arrivalOpening(target,from,start){
 
 export function openingChoice(q,options){
  const same=options.filter(o=>q.key===openingKey(o));
- return same.find(o=>q.options[0]===o.id)??same.find(o=>!o.variant)??same[0];
+ return same.find(landingOf)??same.find(o=>q.options[0]===o.id)??same.find(o=>!o.variant)??same[0];
 }
 export function alternateRamp(q,list){
  return q.special==='ramp'?list.find(o=>o.kind==='reverse'&&o.stationId==='place-harsq'&&!o.variant):null;

@@ -1,3 +1,4 @@
+import {streetGlass,streetPhotoName} from './landmark-photo.js';
 import {$,show,setText,toast} from './common.js';
 
 // A viewfinder, not another camera world. The shutter samples the same
@@ -13,7 +14,7 @@ export class Viewfinder {
   this.oldHUD=g.hud;this.tabbed=false;
   g.hud=false;g.guideDismissed=true;g.journey.clear();
   w.releaseKeys?.();
-  this.lens=w.lens={x:.5,y:.5,ev:0,depth:0};
+  this.lens=w.lens={x:.5,y:.5,ev:0,depth:0,mm:0};this.framing=null;
   this.events=new AbortController();
   const {signal}=this.events,c=w.canvas;
   document.addEventListener('pointerdown',()=>{this.tabbed=false},{signal,capture:true});
@@ -41,7 +42,7 @@ export class Viewfinder {
   this.lens=null;this.pending=false;
   if(g.world)g.world.lens=null;
   g.hud=this.oldHUD;g.dirty=true;
-  show('meter',false);show('viewfinder',false);
+  show('meter',false);show('viewfinder',false);show('streetGlass',false);
   if(!reset)g.renderStatic();
  }
  changed(){
@@ -57,13 +58,36 @@ export class Viewfinder {
   $('shutter').title='Save PNG · '+output.width+' × '+output.height+' (Enter)';
   $('meter').style.left=l.x*100+'%';$('meter').style.top=(1-l.y)*100+'%';
   show('meter',!!l.depth);
-  setText('lensNote',(depth?'Tap to focus · ':'')+'Drag to look · '+(g.paused?'Paused':g.journey.live?'Live service continues':g.run.automatic?'Train keeps moving':'Driving · controls still active'));
+  this.framing=null;this.updateGlass();
   g.dirty=true;
+ }
+ updateGlass(){
+  const {g,lens:l}=this;
+  if(!l)return;
+  const s=g.world?.passage,city=!!s?.street,held=city&&s.auto;
+  const mm=city?Math.round(l.mm):0;
+  const signature=[city,held,mm,g.paused,g.journey.live].join('/');
+  if(signature===this.framing)return;
+  this.framing=signature;
+  show('streetGlass',city);
+  if(city){
+   for(const button of $('streetGlass').querySelectorAll('button')){
+    const value=+button.dataset.do.slice(5);
+    button.setAttribute('aria-pressed',String(value===mm));
+    button.setAttribute('aria-label',value?value+' millimeters':'Free framing');
+   }
+   setText('streetMM',streetGlass.includes(mm)?'mm':mm+' mm');
+  }
+  const note=g.paused?'Paused':held?'Walk held · service continues':g.journey.live?'Live service continues':
+   city?'Trains keep running':g.run.automatic?'Train keeps moving':'Driving · controls still active';
+  setText('lensNote',(g.world?.optics?'Tap to focus · ':'')+'Drag to look · '+note);
  }
  action(name){
   if(name==='photo'){this.toggle();return true}
   if(!this.lens)return false;
-  if(name==='photoSave'){
+  if(name.startsWith('glass')&&this.g.world?.passage?.street&&streetGlass.includes(+name.slice(5))){
+   this.lens.mm=+name.slice(5);this.changed();
+  }else if(name==='photoSave'){
    if(!this.pending&&!this.busy){this.pending=true;this.changed()}
   }else if(name==='focus'){this.lens.depth=this.lens.depth?0:1;this.changed()}
   else if(name==='darker'||name==='lighter'){
@@ -91,10 +115,11 @@ export class Viewfinder {
  // Call synchronously after renderer.render. WebGL discards its default
  // buffer after presentation; a later screen read can otherwise save black.
  frame(){
+  if(this.lens)this.updateGlass();
   if(!this.pending)return;
   this.pending=false;this.busy=true;
   const {g}=this,w=g.world,serial=g.generation;
-  const filename=['Headway',g.run.path.route,g.journey.outside?'platform':w.view,new Date().toISOString().slice(0,19).replaceAll(':','')].join('-')+'.png';
+  const filename=['Headway',g.run.path.route,streetPhotoName(w.passage,this.lens)||(g.journey.outside?'platform':w.view),new Date().toISOString().slice(0,19).replaceAll(':','')].join('-')+'.png';
   const done=blob=>{
    this.busy=false;
    if(this.lens)this.changed();

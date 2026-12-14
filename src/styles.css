@@ -86,3 +86,14 @@ dialog{background:white;margin:auto;padding:0;max-width:min(92vw,480px);width:10
 @media(max-height:555px){#loadingArt{display:none}.loaderFrame .progress{margin-top:16px}.loaderFrame button{margin-top:10px}}
 @media(max-width:421px){#loadingIntro{gap:12px}#loadingLine{font-size:10px}.loaderFrame .badge{width:45px;height:45px;font-size:25px}}
 @media(prefers-reduced-motion:reduce){.loaderFrame .progress i{animation:none;width:100%;background:linear-gradient(90deg,var(--route),#d4e1ef,#344756)}}
+
+/* Walk cards feature frames from the running city, not destination photos. */
+.cityCards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:13px 0 22px}
+.cityCard{display:block;position:relative;isolation:isolate;border-radius:11px;width:100%;padding:0;overflow:hidden;text-align:left;background:#1b2c38;color:#fff;aspect-ratio:1.35;min-height:119px}
+.cityCard img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .48s ease}
+.cityCardInk{display:flex;position:absolute;inset:0;flex-direction:column;justify-content:space-between;padding:11px;background:linear-gradient(0deg,#081016db 0%,#10202750 31%,transparent 65%)}
+.cityCard b{font-size:clamp(15px,4vw,19px);font-weight:650;letter-spacing:-.034em;line-height:1.08;text-shadow:0 1px 3px #0005}
+.cityStation{width:fit-content;background:#111b23d6;border:1px solid #ffffff36;color:#fff;border-radius:14px;display:flex;align-items:center;gap:4px;font-size:11px;font-weight:620;line-height:1;padding:4px 9px 4px 6px;white-space:nowrap}
+#dialogBody>.cityCard{aspect-ratio:2.85;margin:3px 0 11px}
+@media (hover:hover) and (prefers-reduced-motion:no-preference){.cityCard:hover img{transform:scale(1.048)}}
+@media(max-width:420px){.cityCardInk{padding:9px}.cityCards{gap:7px}.cityStation{font-size:10px}}

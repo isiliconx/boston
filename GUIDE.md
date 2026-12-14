@@ -4,27 +4,33 @@
 
 To explore without waiting for a particular train, search for a station and choose **Explore on foot**. Pick a direction. A local, simulated train opens its doors there and you start stepping off. All 124 locations have platform starts. Look for the signs. Walk through an opening, or tap it or the sign for a guided walk. **T** opens a list if you want to compare arrivals or look for another way out.
 
-**Try Scenic rides → Walk through Harvard.** Leave the Alewife train, walk down to the fare lobby, turn around the end of the divider and take the lower ramp to the other platform. Look up from the lobby: the ramp on your right heads up toward Alewife; the one on your left heads down for Central and Kendall/MIT. [How the passage works](docs/throughway.md)
+**Try Rides & walks → Copley Square.** Follow the Green Line signs toward the library, climb the last right turn and step into daylight beneath the glass canopy. At Dartmouth Street, look across the plaza toward Trinity Church. Try **Old State House** for a shorter walk, **Boston Common** for a climb or **Long Wharf** for the harbor.
+
+**Walk on your own.** Move with **WASD** or the stick. This stops the guide, not the trains. Drag to look. The small arrow points along the route. **E** or **Auto-walk** guides you to the next view. **Next sight** continues. Press **T** or choose **To trains** to retrace a route to the platform. Check the train’s destination and press **E** beside an open door. [Where to get off, which exits to use and how the walks were made](docs/landmark-walks.md)
+
+**Take a street photo.** Press **O** or tap the camera. The guide holds your place; the street and the trains keep moving. Select **24**, **35**, **50** or **85 mm**, or pinch or scroll to frame the scene. Drag to look, change exposure, then **Save PNG** or **Enter**. The download contains only the game view, with a local filename based on the sight. Close the camera to continue.
+
+**Try Rides & walks → Walk through Harvard.** Leave the Alewife train, walk down to the fare lobby, turn around the end of the divider and take the lower ramp to the other platform. Look up from the lobby: the ramp on your right heads up toward Alewife; the one on your left heads down for Central and Kendall/MIT. [How the passage works](docs/throughway.md)
 
 **Try Bowdoin → Wonderland.** Look for the short platform and a lit green door button. Walk up, press **E** or tap **Open door**. One pair opens, not the whole train. If you see **No boarding**, follow the arrow to the first four cars. The clock does not stop. Try [Ashmont, Heath Street or Union Square](docs/terminal-tracks.md) for different kinds of turnback.
 
 **Try Milton → Mattapan.** Walk toward the front of the orange trolley. Beyond the ordinary platform you can climb the metal boarding ramp and turn back for a view down the tracks. At Ashmont look for the parked boarding lift instead. You can’t operate the lift or deploy a bridge plate in this build.
 
-**Try Scenic rides → Ride Porter’s escalator.** You step off the train, walk to the long run and ride up. Look around as another rider passes in the opposite direction. At the gates choose **Ride down** or **Take stairs**. While on the belt, **T** or **Esc** queues a turn at the next landing, and **E** or **Space** queues a pause there. Press again to cancel. You cannot stop or reverse the moving staircase. [Porter notes](docs/hall-horizon.md)
+**Try Rides & walks → Ride Porter’s escalator.** You step off the train, walk to the long run and ride up. Look around as another rider passes in the opposite direction. At the gates choose **Ride down** or **Take stairs**. While on the belt, **T** or **Esc** queues a turn at the next landing, and **E** or **Space** queues a pause there. Press again to cancel. You cannot stop or reverse the moving staircase. [Porter notes](docs/hall-horizon.md)
 
-**Try Park Street → Exit 1.** The approach to Boston Common goes up 26 steps from the center island. Use **WASD** or the thumbstick to move yourself, or let the guide handle the stairs. At a gate choose **To platform**. A visit returns to the same boarding area, not to the train you left. Trains continue to run. Visiting a gate does not pay a fare or put you on an outdoor street. [Walk coverage and station interiors](docs/visit-halls.md)
+**Try Park Street → Exit 1.** The approach to Boston Common goes up 26 steps from the center island. Use **WASD** or the thumbstick to move yourself, or let the guide handle the stairs. At the marked gate keep walking straight or choose **Go outside**, then climb the last 38 steps to the Common. No fare is charged. Other station visits still turn around at the gate unless a city walk is signed. [Walk coverage and station interiors](docs/visit-halls.md)
 
-Start **Scenic rides → Change at Park Street** for a transfer. Use **E** to step onto the Red Line center island. Walk across the island to go the other direction, or follow the green signs upstairs. **I** guides you across. On touchscreens use **Step off**, then walk or tap a sign. The train keeps going. Use **T** or **Transfers** to compare the walk with the next departure.
+Start **Rides & walks → Change at Park Street** for a transfer. Use **E** to step onto the Red Line center island. Walk across the island to go the other direction, or follow the green signs upstairs. **I** guides you across. On touchscreens use **Step off**, then walk or tap a sign. The train keeps going. Use **T** or **Transfers** to compare the walk with the next departure.
 
 If you picked a sign or a listed connection, the guide starts walking to the new platform. Move with WASD or the thumbstick to take over. Use **E** or **Space** to pause or resume the guided walk, and **T** or **Esc** to turn back. These controls do not stop the trains. On arrival, check the train's destination and board at an open door with **E**. On Park Street's outer Red platforms there is no walk across the tracks: go up to Green first, then choose Red in the opposite direction.
 
-To move through a train yourself, start **Scenic rides → Step off at Kendall/MIT**. Select **Walk** and drag to look around. Walk up to an empty cushion, tap **Sit** and then **Stand**, or use **Step off** at an open door. You can walk along the platform and board the next train. Assembly and Malden Center on Orange also have an island crossing. See [Platform Life](docs/platform-life.md) for the full sequence and limits.
+To move through a train yourself, start **Rides & walks → Step off at Kendall/MIT**. Select **Walk** and drag to look around. Walk up to an empty cushion, tap **Sit** and then **Stand**, or use **Step off** at an open door. You can walk along the platform and board the next train. Assembly and Malden Center on Orange also have an island crossing. See [Platform Life](docs/platform-life.md) for the full sequence and limits.
 
 Try **Last light on the Charles** for a sunset crossing or **Back Bay through the glass** for a passenger's view of the city across the river.
 
-For a night ride, try **Scenic rides → Esplanade after dark**. Face the side window at Charles/MGH. Press **O** to frame the station sign or capture the bridge as you leave.
+For a night ride, try **Rides & walks → Esplanade after dark**. Face the side window at Charles/MGH. Press **O** to frame the station sign or capture the bridge as you leave.
 
-The fastest way to explore is **Scenic rides → Across the Charles**. The Red Line emerges into daylight on the Longfellow Bridge. Drag around the train, switch to the cab, or listen from the first car. For the tight Green Line turn, choose **The Boylston curve** and use headphones.
+The fastest way to explore is **Rides & walks → Across the Charles**. The Red Line emerges into daylight on the Longfellow Bridge. Drag around the train, switch to the cab, or listen from the first car. For the tight Green Line turn, choose **The Boylston curve** and use headphones.
 
 ## Play
 
@@ -58,7 +64,7 @@ In **Settings**, change the weather, set the light with the time slider, acceler
 | E | Step off or board at an open door. You can also walk through manually. |
 | R / I | Face the train / change sides of a supported island |
 | T | On a platform, choose a connection or an exit walk. During a walk, turn back. |
-| E or Space | During a transfer or exit visit, pause or resume guidance. At a visit boundary, start back. |
+| E or Space | During a transfer or exit visit, pause or resume guidance. At a marked city gate, go outside. At a viewpoint, continue. At other gates, start back. |
 | Q / E | Shift exterior focus, or move the fixed passenger view when not at open doors |
 | A | Alternate between automatic riding and manual driving |
 | W / S, ↑ / ↓ | Add power or brake by one notch |
@@ -79,6 +85,7 @@ In **Settings**, change the weather, set the light with the time slider, acceler
 ## What is real and what is reconstructed
 
 - **Coverage:** 124 distinct parent station IDs; Red to Ashmont and Braintree, Orange, Blue, Green B/C/D/E including Union Square and Medford/Tufts, and the Mattapan Trolley, in both directions. The snapshot includes 42 directional service patterns and 35,008 scheduled trips. The standard map and practice routes are not a list of today's open stations. In particular, Symphony is modeled for exploration although the captured scheduled through services bypass it.
+- **Street walks:** [Four public exits](docs/landmark-walks.md) lead outdoors. The scenery, foot traffic and sound are modeled. There are no enterable museums, shops or churches.
 - **Walking:** 348 reversible [exit walks](docs/station-visits.md) at 80 stations. The station data specifies the paths and stair counts. Turns, distances and structures are reconstructed, as are the [views outside](docs/fare-outlook.md). Other locations, including simple curb stops, do not gain imaginary lobbies.
 - **Track scale:** meter-scale motion over MBTA trip shapes refined with OpenStreetMap rail centerlines, MassGIS infrastructure types and terrain. Grades, station marks, vertical profiles, additional tracks, turnouts, tunnel construction, and signals are estimates. There is no exact yard or interlocking model.
 - **Fleet:** modern and legacy Red 01500–01900 family profiles, Orange 1400, Siemens Blue 0700, Green Types 7, 8 and 9, and the Mattapan PCC. Published vehicle labels inform the choice when available. The selected consist, mixed classes and car numbers are best-effort interpretations. Historical choices are for practice, not evidence that each vehicle is currently in service.

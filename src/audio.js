@@ -2,6 +2,7 @@ import {loadAsset,readSlice} from './packs.js';
 import {foley, voices} from './audio-assets.js';
 import {listenerSpace,createStepPlan,acousticAperture} from './audio-spatial.js';
 import {wiperEnvelope} from './audio-wipers.js';
+import {createLandmarkSound} from './landmark-audio.js';
 import {createPorterSound} from './porter-sound.js';
 import {authoredPA,jointBeat,phraseGap,speakerCharacter} from './audio-character.js';
 import {murmurField,createMurmurPlan} from './car-murmur.js';
@@ -186,7 +187,7 @@ export function createAudio({context=null,destination=null}={}){
   let murmurBuffer=null,murmurPending=null,murmurRetryAt=0,murmurScene=null;
   const murmurs=new Set();
   let lastWiperPhase,lastWiperClock,lastWindshieldTrain,nextDrop=0;
-  let porterSound=null,passengerVoices=null;
+  let porterSound=null,passengerVoices=null,landmarkSound=null;
   const offline=typeof context?.startRendering==='function';
   const usable=()=>graph && (c.state==='running'||offline&&c.state==='suspended') && !disposed;
   function decode(key,base64,cache=decoded,cacheCount=9){
@@ -391,6 +392,7 @@ export function createAudio({context=null,destination=null}={}){
     return false;
   }
   function footstep(stepInfo,t){
+    if(landmarkSound?.foot(stepInfo,t))return;
     const speed=stepInfo.speed;
     const gain=(.34+.24*step(0,2.3,speed))*stepInfo.level;
     const pan=stepInfo.pan;
@@ -811,8 +813,17 @@ export function createAudio({context=null,destination=null}={}){
       const carTimbre=[.54-.21*rollLive,.27+.27*rollLive,.084+.030*rollLive,.036+.015*rollLive];
       graph.cabinetGains.forEach((g,i)=>param(g.gain,redRoom*bridgeGain*carTimbre[i]*Math.sqrt(warble),real,.24));
       param(graph.carbodyEQ.gain,redRoom*(-3.5-.8*step(2,11,s.v)),real,.23);
+      const street=st.street;
+      const outside=street?clamp(street.outside):0;
+      const quiet=1-outside;
       const aperture=acousticAperture(st,space);
-      param(graph.tunnelSend.gain,s.tunnelWet*aperture.diffuseGate,real,.23);
+      if(street){
+        // Shrink the old hall field as the stair opens to sunlight. Rail
+        // energy still leaks from the station, but doesn't follow you out.
+        aperture.level*=1-.94*outside;
+        space.ambience*=1-.98*outside;
+      }
+      param(graph.tunnelSend.gain,s.tunnelWet*aperture.diffuseGate*quiet,real,.23);
       param(graph.cabinSend.gain,aperture.cabinSend,real,.16);
       const duck=voiceDuckUntil>real?(space.platform?.79:.65):1;
       param(graph.vehicle.gain,space.trackGain*duck,real,.13);
@@ -820,14 +831,14 @@ export function createAudio({context=null,destination=null}={}){
       param(graph.local.gain,space.cab?.94:space.passenger?.40:.22,real,.15);
       const speaker=speakerCharacter(st,s.p);
       const onboard=s.ext?(.23+.48*s.open)*Math.sqrt(space.trackGain):s.cab?.77:1.23;
-      param(graph.pa.gain,onboard*speaker.gain,real,.16);
+      param(graph.pa.gain,onboard*speaker.gain*(1-.964*outside),real,.16);
       param(graph.paH.frequency,speaker.highpass,real,.10);
       param(graph.paL.frequency,speaker.lowpass,real,.10);
       param(graph.paPresence.frequency,speaker.center,real,.10);
       param(graph.paPresence.gain,speaker.ring,real,.12);
       param(graph.paReflection.gain,speaker.reflection,real,.12);
       if(graph.paPan.pan)param(graph.paPan.pan,space.mounted?speaker.pan:space.trackPan*.74,real,.11);
-      param(graph.stagePA.gain,(space.platform?1:space.passenger?.29:.24),real,.15);
+      param(graph.stagePA.gain,(space.platform?1:space.passenger?.29:.24)*(1-.988*outside),real,.15);
       param(graph.tractionFilter.frequency,s.cab?1060:s.ext?3670:1930,real,.16);
       const w=Math.sin(real*.94)*1.45;
       const sched=[
@@ -849,18 +860,30 @@ export function createAudio({context=null,destination=null}={}){
         if(i===5)param(eq.frequency,710+s.v*74,t,.11);
       });
       updateLoops(s,t);
-      updatePassing(s,t,st.nearby);
+      const railLeak=quiet**2;
+      const nearby=railLeak<.025?[]:outside>0?st.nearby?.map(q=>({...q,
+        apertureGain:(q.apertureGain??1)*railLeak,
+        apertureCutoff:(q.apertureCutoff??3500)*(1-.66*outside)
+      })):st.nearby;
+      updatePassing(s,t,nearby);
       updateRoomBed(space,aperture,real);
       if(!passengerVoices&&!muted&&st.view==='passenger'&&st.murmur?.talk?.candidates?.length)
         passengerVoices=createPassengerVoices(c,{master:graph.master,cabinSend:graph.cabinSend,load:sample,random:seedRandom(1835885)});
       const voicesNearby=passengerVoices?.update(st,real,{muted,duck:voiceDuckUntil>real});
-      updateMurmur(st,real,voicesNearby);
+      updateMurmur(outside>.64?{...st,murmur:null}:st,real,voicesNearby);
+      if(street&&!muted&&!landmarkSound)landmarkSound=createLandmarkSound(c,
+        {destination:graph.master,steps:graph.master,load:sample});
+      landmarkSound?.update(street,real,{mute:muted,weather:st.weather??(s.w>.4?'rain':'clear'),duck:voiceDuckUntil>real});
       const shaft=st.passage&&st.porter?.family==='porter'?st.porter:null;
       if(shaft&&!muted&&!porterSound)porterSound=createPorterSound(c,graph.room);
       porterSound?.update(shaft,{muted,duck:voiceDuckUntil>real});
     }
     if(!muted){
-      const stepInfo=planStep(st,dt);
+      const detail=st.street;
+      const stepInfo=planStep(detail?{...st,
+        surface:detail.stairs?'stair':detail.surface??st.surface,
+        walkSpeed:Number.isFinite(st.walkSpeed)?st.walkSpeed:detail.moving*1.61
+      }:st,dt);
       if(stepInfo)footstep(stepInfo,t);
       if(space.cab){
         const gear=String(st.gear||'');
@@ -944,6 +967,7 @@ export function createAudio({context=null,destination=null}={}){
     if(disposed)return;
     disposed=true;cancelVoice();decoded.clear();effects.clear();
     porterSound?.dispose();porterSound=null;
+    landmarkSound?.dispose();landmarkSound=null;
     passengerVoices?.dispose();passengerVoices=null;
     for(const source of murmurs){try{source.stop()}catch{}}
     murmurs.clear();murmurBuffer=null;

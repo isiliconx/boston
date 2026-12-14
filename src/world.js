@@ -1,3 +1,4 @@
+import {streetFov} from './landmark-photo.js';
 import {ConnectedView,pickOpening,passageLook,WALK_PITCH} from './continuous-view.js';
 import {setWorkingEnd,startsEmpty,consistAim} from './reverse-cab.js';
 import {ArrivalView} from './arrival-view.js';
@@ -145,6 +146,7 @@ export class World{
         const pose=entry.hall.pose(0,entry.x,entry);
         camera.position.copy(pose.position);camera.quaternion.copy(pose.quaternion);
         renderer.render(entry.hall.scene,camera);
+        entry.hall.street?.prime(camera);
       }
     }finally{
       renderer.setRenderTarget(prior);shadow.autoUpdate=update;shadow.needsUpdate=needs;
@@ -402,14 +404,20 @@ export class World{
     window.addEventListener('resize',()=>this.resize(),{signal});
   }
   look(dx,dy){
+    const walk=this.passage;
+    if(!this.lens&&walk?.street&&walk.auto&&Math.hypot(dx,dy)>.05){
+      walk.auto=false;walk.street.wait=0;walk.street.trail=null;
+    }
     if(this.view==='exterior'){
       this.orbitYaw-=dx*.006;this.orbitPitch=clamp(this.orbitPitch+dy*.005,-.067,1.14);
     }else{
-      this.pan-=dx*.0041*this.zoom;this.tilt=clamp(this.tilt-dy*.0041*this.zoom,-1.18,1.11);
+      const gain=walk?.street&&this.lens?.mm?this.camera.fov/71:this.zoom;
+      this.pan-=dx*.0041*gain;this.tilt=clamp(this.tilt-dy*.0041*gain,-1.18,1.11);
       if(this.view==='cab')this.pan=clamp(this.pan,-1.48,1.48);
     }
   }
   scale(k){
+    if(this.passage?.street&&this.lens?.mm){this.lens.mm=clamp(this.lens.mm/k,17,110);return}
     if(this.view==='exterior')this.orbitRadius=clamp(this.orbitRadius*k,3.25,75);
     else this.zoom=clamp(this.zoom*k,this.view==='passenger'?.405:.49,1.2);
   }
@@ -586,7 +594,7 @@ export class World{
   }
   renderPassage(skipDraw,time,hour,weather,calendar,departedHidden=false){
     const {hall,step,x,visit}=this.passage;
-    const open=this.passage.option.access==='surface'||!!hall.profile?.surface;
+    const open=this.passage.option.access==='surface'||!!hall.profile?.surface||this.passage.street?.stage==='outside';
     const solar=visit?sunDirection(hour,calendar):null;
     const night=solar?.night??0,wet=visit&&open&&weather==='rain'?1:0;
     const {camera,renderer,walker:a}=this;
@@ -595,20 +603,24 @@ export class World{
     const pace=this.reduced?0:clamp(a.speed/1.60,0,1),phase=a.distance*Math.PI/.73;
     const vertical=-.019*pace*Math.cos(phase*2)+(this.reduced?0:.0025*Math.sin(a.since*2.31));
     camera.position.copy(pose.position).add(V(Math.cos(phase)*pace*.011,vertical,0).applyAxisAngle(UP,this.pan));
-    passageLook(pose.quaternion,this.pan,this.tilt,.0029*pace*Math.sin(phase),camera.quaternion);
-    hall.update?.({passage:this.passage,dt,eye:camera.position,reduced:this.reduced,night,wet,ordinal:calendar?.ordinal,weather,time,solar});
-    const fov=clamp(71*(camera.aspect<.9?1.15:1)*this.zoom,25,95);
+    passageLook(pose.quaternion,this.pan-(pose.axis??0),this.tilt,.0029*pace*Math.sin(phase),camera.quaternion);
+    const fov=this.passage.street&&this.lens?.mm?streetFov(this.lens.mm,camera.aspect):
+     clamp(71*(camera.aspect<.9?1.15:1)*this.zoom,25,95);
     if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
+    hall.update?.({passage:this.passage,camera,hour,dt,eye:camera.position,reduced:this.reduced,night,wet,ordinal:calendar?.ordinal,weather,time,solar});
     if(!skipDraw){
       this.prepassCalls=this.prepassTriangles=0;
-      renderer.toneMappingExposure=(hall.exposure??1.16)*(this.lens?2**this.lens.ev:1);
+      const light=hall.street?.info?.outside??0;
+      renderer.toneMappingExposure=((hall.exposure??1.16)*(1-light)+(1+.19*night)*light)*(this.lens?2**this.lens.ev:1);
       renderer.info.reset();
-      this.prepareRiders(hall.scene,hall.people,hall.profile?.surface?'outdoor':'platform-tunnel',this.connection?.a?.target??this.optics?.linearTarget);
-      this.stagePlatform(this.passage);
-      this.insideDoor(time,hour,weather,calendar);
+      this.prepareRiders(hall.scene,hall.people,open?'outdoor':'platform-tunnel',this.connection?.a?.target??this.optics?.linearTarget);
+      if(!this.passage.street){
+       this.stagePlatform(this.passage);
+       this.insideDoor(time,hour,weather,calendar);
+      }else this.connection?.hide();
       this.prepassCalls=renderer.info.render.calls;this.prepassTriangles=renderer.info.render.triangles;
       renderer.info.reset();
-      if(this.optics&&!this.ungraded)this.optics.draw(hall.scene,camera,open?0:1,open?night:0,null,this.lens);
+      if(this.optics&&!this.ungraded)this.optics.draw(hall.scene,camera,open?0:1-light,open?night:night*light,null,this.lens);
       else renderer.render(hall.scene,camera);
     }
     // Train sound leaks into the passage from the platform ends. No
@@ -616,13 +628,15 @@ export class World{
     const acoustic=passageAcoustics({passage:this.passage,run:this.run,train:this.train,
       incoming:this.incoming,returning:this.returning,stop:a.station,
       departedHidden:departedHidden||this.departedDisposed,pan:this.pan+(pose.yawOffset||0),now:Date.now()/1000});
-    return this.audioInfo={murmur:murmurField(hall.people,camera),tunnel:open?0:1,wet,
+    const street=hall.street?.info;
+    if(street){street.pan=this.pan-hall.streetProfile.streetYaw;street.moving=clamp(a.speed/1.6,0,1)}
+    return this.audioInfo={murmur:murmurField(hall.people,camera),tunnel:open?0:1,wet,street,weather,
       walkSpeed:a.speed,stepDistance:a.distance,...acoustic};
   }
   render({hour=15.1,weather='clear',fleet=[],calendar,skipDraw=false,time=this.run.clock,source,scheduleNow,departedHidden=false,platformInfo=null,returningSelected=false,oppositeId=null,background=false}={}){
     const {run,train,scene,camera,atmo,city,renderer,rail,view,walker:a,incoming,returning}=this;
     if(this.passage&&!background){
-      if(!skipDraw&&this.passage.step<48){
+      if(!skipDraw&&this.passage.step<48&&!this.passage.street){
         const keep=this.pan;
         this.pan+=this.passage.entryYaw??0;
         try{

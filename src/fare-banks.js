@@ -51,6 +51,12 @@ export function bankPlan(p,o){
  const booth=spare>1.58&&!p.exitOnly;
  const offset=booth?Math.min(.49,spare*.23)*-sign:0;
  const locations=Array.from({length:count+1},(_,i)=>offset-half+pitch*i+(i>wide?extra:0));
+ if(p.gateway){
+  // Let the architectural axis continue through an actual gap rather than
+  // through the cabinet of a bank with an even number of lanes.
+  const center=locations.slice(1).map((x,i)=>(x+locations[i])*.5).sort((a,b)=>Math.abs(a)-Math.abs(b))[0];
+  for(let j=0;j<locations.length;j++)locations[j]-=center;
+ }
  return {locations,wide,year:date,count,target,key,booth:booth?sign:0};
 }
 

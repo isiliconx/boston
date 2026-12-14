@@ -1,3 +1,4 @@
+import {landingOf} from './landmark-paths.js';
 import {$,badge,esc,icon,panel} from './common.js';
 import {lineTint,routeName} from './service.js';
 import {hasPorterFlight} from './porter-flight.js';
@@ -30,7 +31,8 @@ const walkingTime=option=>{
 function outing(o,index,powered=false){
  const climbs=[o.ascend?o.ascend+' up':null,o.descend?o.descend+' down':null].filter(Boolean);
  const stairText=powered?'Ride escalator · 90 sec'+(o.ascend===139?' · 22 stairs first':''):climbs.length?climbs.join(' · ')+' · stairs':o.steps.some(e=>e.ramp)?'Ramp':'Level walk';
- const exit=o.access==='fare'?o.threshold.mode==='exit-only'?'Exit-only gate':'Fare lobby':'Public walkway';
+ const city=landingOf(o);
+ const exit=city?'City walk · '+city.label:o.access==='fare'?o.threshold.mode==='exit-only'?'Exit-only gate':'Fare lobby':'Public walkway';
  return '<button type="button" class="transferRow visitRow" data-do="transferSelect" data-transfer="'+index+'"'+
   (powered?' data-via="escalator"':'')+' style="--transfer-line:#9cdebd"><span class="visitIcon" aria-hidden="true">'+icon('walk',20)+'</span>'+
   '<span class="transferChoice"><span class="transferLine">'+(powered?'Escalator to fare lobby':exit)+'</span><strong>'+esc(o.title)+'</strong>'+
@@ -42,6 +44,7 @@ function visitChoices(options){
  const entries=options.map((o,i)=>o.kind==='visit'?outing(o,i)+(hasPorterFlight(o)?outing(o,i,true):''):'').join('');
  if(!entries)return '';
  const paid=options.some(o=>o.access==='fare'),unpaid=options.some(o=>o.access==='public');
+ if(options.some(landingOf))return '<section class="transferGroup" id="visitChoices"><h3>Explore the station</h3><p class="visitGuide">The marked city walk continues outside through the gates. Trains won’t wait.</p>'+entries+'</section>';
  return '<section class="transferGroup" id="visitChoices"><h3>Explore the station</h3>'+
   '<p class="visitGuide">Walk to '+(paid?(unpaid?'the fare gates or a public exit':'the paid side of the gates'):'the station exit')+
    ' and back. You stay inside the station. Trains won’t wait.</p>'+entries+'</section>';
@@ -201,6 +204,7 @@ export class TransferUI{
  }
  passage(state){
   this.guide.hidden=!state;
+  $('ride').classList.toggle('inCity',!!state?.street);
   if(!state){this.trigger.hidden=!this.hasTransfers;return}
   const {option,auto,stage,distance,length,progress,returning,bearing,atGate,atLobby}=state;
   const visit=option.kind==='visit',paid=option.access==='fare';
@@ -217,6 +221,24 @@ export class TransferUI{
    this.lastVisit=visit;
    this.guide.setAttribute('aria-label',visit?'Station walk':'Transfer walk');
    this.progress.setAttribute('aria-label',visit?'Station walk progress':'Distance to connecting platform');
+  }
+  if(state.street){
+   const q=state.street;
+   setText(this.parts.Line,q.line);
+   setText(this.parts.Destination,q.title);
+   setText(this.parts.Stage,q.stage);
+   setText(this.turnBack,q.turn);setText(this.autoLabel,q.auto);
+   this.autowalk.hidden=false;this.autowalk.title=q.auto;
+   this.autowalk.setAttribute('aria-pressed',String(!!auto));
+   this.bearing.hidden=auto||!Number.isFinite(q.bearing);
+   if(!this.bearing.hidden){
+    this.bearingAngle=Math.round(q.bearing*180/Math.PI/5)*5-90;
+    this.bearing.style.transform='rotate('+this.bearingAngle+'deg)';
+   }
+   setText(this.parts.Feet,q.here?'Here':q.feet+' ft');
+   const percent=Math.round(q.progress*100);
+   if(this.progress.value!==percent)this.progress.value=percent;
+   return;
   }
   const to=destination(option)??platform(option)??'Connecting platform';
   setText(this.parts.Destination,(returning||state.rampGuided)&&state.rampToward?'To '+state.rampToward:returning?(visit?'Trains to '+option.headsign:from??'Original platform'):to);
@@ -252,6 +274,7 @@ export class TransferUI{
   if(this.autowalk.title!==title)this.autowalk.title=title;
  }
  dispose(){
+  $('ride').classList.remove('inCity');
   this.close();this.abort.abort();this.trigger.remove();this.guide.remove();
  }
 }
