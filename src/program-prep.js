@@ -49,3 +49,53 @@ export async function finishPrograms(jobs,active,progress){
   if(pending.size)await new Promise(ok=>setTimeout(ok,33));
  }
 }
+
+// Three's material-only compile path does not set a mesh's local clipping
+// state (r180). A street batch that straddles the entrance would warm the
+// zero-plane program and then still need its five-plane program. Warm
+// those batches once, in the real clipped draw, not this generic queue.
+export function openingDrawList(scene,street){
+ const clipped=new Set(),models=[];
+ street?.traverse(o=>{if(cutSurface(o))clipped.add(o)});
+ scene.traverse(o=>{if(o.material&&!clipped.has(o))models.push(o)});
+ return models;
+}
+function cutSurface(o){
+ const m=o.material;
+ return o.isMesh&&(Array.isArray(m)?m.some(a=>a.clippingPlanes?.length):m?.clippingPlanes?.length);
+}
+export function primeCuts(root,draw){
+ const restore=[];
+ root.traverse(o=>{
+  if(o.frustumCulled&&cutSurface(o)){restore.push(o);o.frustumCulled=false}
+ });
+ try{return draw()}finally{for(const mesh of restore)mesh.frustumCulled=true}
+}
+
+// Material.dispose() relinquishes the renderer's reference to its GPU
+// programs. Once the last train using a program has gone, the next arriving
+// train can otherwise force a synchronous recompile *in the doorway*.
+// Keep only the last material for a compiled program. Do not retain meshes,
+// car groups, draw calls or GPU buffers, and never edit Three's reference
+// counters. Texture owners still dispose their textures at the usual time.
+// The optional read-only probe degrades to ordinary disposal on renderers
+// that don't expose compatible program metadata.
+export function platformPrograms(renderer,limit=44){
+ const kept=new Set(),held=new Set();
+ const release=m=>{
+  if(kept.has(m))return;
+  const props=renderer?.properties;
+  const programs=props?.has?.(m)&&props.get(m)?.programs;
+  if(kept.size<limit&&programs?.values){
+   for(const p of programs.values())if(p?.program&&p.usedTimes===1&&!held.has(p)){
+    held.add(p);kept.add(m);
+   }
+   if(kept.has(m))return;
+  }
+  m.dispose();
+ };
+ return {release,get count(){return kept.size},dispose(){
+  for(const m of kept)m.dispose();
+  kept.clear();held.clear();
+ }};
+}

@@ -1,26 +1,30 @@
+import {layby} from './landmark-copley-curb.js';
 import {streetFleet} from './landmark-street-fleet.js';
 
-// Boylston is one-way here. No vehicle belongs to Dartmouth, the station
-// sidewalk, or the park. Environment/player coordinates use district metres.
+// Moving traffic stays on Boylston. The separate static curb row never
+// spawns on, drives through, or parks in a Dartmouth crosswalk.
 const yRoad=-.14,from=-263,to=407,L=to-from,ang=Math.atan(.0589);
 export const boylstonAt=u=>-10.684+u*.0589;
 const line=(u,lane)=>boylstonAt(u)+[-3.3,.11,5.94][lane];
 const clearance=5.7;
-export function copleyCars({K,group,xy,mat,yaw},timeSignal){
+export function copleyCars({group,xy,yaw,quality},timeSignal){
  const specs=[
   [0,-231,5.5,0x9d5947],[0,-108,7.8,0xd6d6d1],[0,-20,5.4,0x245384],[0,41,0,0x4c5049],[0,144,8.8,0x99958c],[0,277,7.4,0x6a7881],
   [1,-208,7.2,0x786f64],[1,-69,6.5,0x36514c],[1,7,5.8,0xf0d8b2],[1,89,6.71,0xbf6c43],[1,236,6.38,0x3d4245],[1,355,7.02,0x74818b],
   [2,-203,0,0x414b53,1],[2,-91,0,0x817e79,1],[2,111,0,0x673d31,1],[2,207,0,0x2e4354,1],[2,271,0,0xd7dad5,1]
  ];
- const cars=specs.map(([lane,u,speed,paint,parked])=>({lane,u,speed,paint,parked,velocity:speed}));
- const {rear,head,batches,shadows,dispose}=streetFleet(K,group,mat,cars,'Copley · Boylston');
- const v=new K.Vector3(),angle=new K.Quaternion().setFromAxisAngle(new K.Vector3(0,1,0),yaw-ang),
-  one=new K.Vector3(1,1,1),M=new K.Matrix4();
+ const cars=specs.map(([lane,u,speed,paint,parked])=>({lane,u,speed,paint,parked,velocity:speed,distance:0}));
+ const curb=layby.map(({u,v,angle,color})=>({u,v,angle,paint:color,parked:true}));
+ const fleet=streetFleet(group,[...cars,...curb],'Copley · Boylston / Dartmouth',quality);
+ for(const [i,car] of curb.entries()){
+  const [x,z]=xy(car.u,car.v);
+  fleet.set(i+cars.length,x,yRoad+.004,z,yaw+car.angle);
+ }
  let last=NaN;
  function far(u,d){const x=d-u;return x<0?x+L:x}
  const local=(p)=>{const C=Math.cos(yaw),S=Math.sin(yaw);return [
    C*(p.x??p[0])-S*(p.z??p[1]),S*(p.x??p[0])+C*(p.z??p[1]) ]};
- function update({time=0,night=0,camera,obstacles=[]}={}){
+ function update({time=0,night=0,rain=0,camera,obstacles=[]}={}){
   const elapsed=Number.isFinite(last)&&time>last?Math.min(time-last,.15):0;
   last=time;
   const people=camera?.position?[camera.position,...obstacles]:obstacles;
@@ -45,25 +49,20 @@ export function copleyCars({K,group,xy,mat,yaw},timeSignal){
      const diff=Math.max(-3.8*dt,Math.min(1.8*dt,goal-car.velocity));
      car.velocity=Math.max(0,car.velocity+diff);
      const change=Math.max(0,Math.min(car.velocity*dt,blocked));
-     car.u+=change;
+     car.u+=change;car.distance+=change;
      if(car.u>=to)car.u-=L;
      if(blocked<.045)car.velocity=0;
     }
    }
   }
-  rear.emissiveIntensity=.12+night*.82;head.emissiveIntensity=.035+night*1.2;
-  for(let i=0;i<cars.length;i++){
-   const p=cars[i],[x,z]=xy(p.u,line(p.u,p.lane));v.set(x,yRoad+.01,z);M.compose(v,angle,one);
-   one.set(i%6===0?.93:i%5===0?1.045:1,i%7===0?1.105:1,i%4===0?.965:1);
-   M.compose(v,angle,one);
-   batches.forEach(o=>o.setMatrixAt(i,M));
-   v.y=yRoad+.0062;M.compose(v,angle,one);shadows.setMatrixAt(i,M);
-
+  for(const [i,car] of cars.entries()){
+   const [x,z]=xy(car.u,line(car.u,car.lane));
+   fleet.set(i,x,yRoad+.004,z,yaw-ang,car.distance);
   }
-  batches.forEach(o=>{o.instanceMatrix.needsUpdate=true});shadows.instanceMatrix.needsUpdate=true;
+  fleet.update({camera,night,rain});
  }
  update({});
- return {update,dispose,
+ return {update,dispose:fleet.dispose,
   traffic(){return cars.flatMap((p,id)=>p.parked?[]:[{id:'copley-'+id,point:xy(p.u,line(p.u,p.lane)),speed:p.velocity}])},
   poses(){return cars.map(({lane,u,velocity,parked})=>[lane,u,line(u,lane),velocity,!!parked])}};
 }

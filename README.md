@@ -4,14 +4,20 @@
 
 # Headway · Boston
 
-### Landings 9.1 · in active development
+### Daylight 10.1 · in active development
+
+**Look up Dartmouth Street from the library crossing.** The tower of Old South Church rises on the left of its rose window. Turn around and look for Trinity reflected in the neighboring glass. At Aquarium, walk to the granite arches on Long Wharf, then change the time without moving the camera. The light on the water follows.
+
+Closer to the rails, try **Commonwealth Avenue** for the B branch’s iron railings and curved silver shelter, or **Across the Charles** for the moving traffic alongside the Red Line. [What changed, how it works and where the reconstruction stops](docs/daylight.md).
+
+### Landings · four walks from the subway
 
 **Take the subway to the harbor.** Open **Rides & walks → Long Wharf**. Step off at Aquarium and follow the Waterfront signs up through the glass headhouse. Go past Chart House to the compass rose. Turn toward the water. When you’re ready, **To trains** walks you back to the Blue Line. Your original train will be long gone.
 
 | [![Massachusetts State House seen from Boston Common](assets/previews/BostonCommon.webp)](docs/landmark-common.md) | [![Old State House at the foot of the modern office towers](assets/previews/OldState.webp)](docs/landmark-state.md) |
 | :--- | :--- |
 | **Park Street → Boston Common**<br>Follow the red bricks uphill to the Shaw Memorial. Look across Beacon Street for the dome. | **State → Old State House**<br>Come out through the building itself. Round the corner for the balcony and the cobblestone ring. |
-| [![Trinity Church from the new Dartmouth Street plaza](assets/previews/CopleySquare.webp)](docs/landmark-copley.md) | [![The open harbor from the east end of Long Wharf](assets/previews/LongWharf.webp)](docs/landmark-wharf.md) |
+| [![Trinity Church from the new Dartmouth Street plaza](assets/previews/CopleySquare.webp)](docs/landmark-copley.md) | [![Chart House and the Harborwalk on Long Wharf](assets/previews/LongWharf.webp)](docs/landmark-wharf.md) |
 | **Copley → Copley Square**<br>Start at the library and cross Dartmouth Street. Listen for the fountain on the way to Trinity. | **Aquarium → Long Wharf**<br>Look across the slip to Central Wharf. Walk out to the edge of Boston Harbor. |
 
 These are continuous street walks with 17 viewpoints. **WASD** or the stick takes over. **E** pauses or resumes the guide. **T** brings you back. Search for **Trinity Church**, **Shaw Memorial** or **Chart House** to find the right station. In ordinary service, follow the exit signs. These are four modeled stretches of public space, not an open city or building interiors. [Playing the city walks, maps and references](docs/landmark-walks.md)

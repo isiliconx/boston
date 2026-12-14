@@ -19,28 +19,24 @@ export function congressPose(u){
 }
 export const congressOffsets=[0,30.5,58.7,113.1,177.9,196.4,243.7,269.1];
 const colours=[0xc5c5c2,0x263b4f,0x884943,0x25252e,0xe8e3d2,0x535352,0x694947,0x5f6b7b];
-export function congressTraffic({THREE:T,group,mat}){
+export function congressTraffic({group,quality}){
  // A few parked cars, tucked along the curb outside the cycle lane.
  const cars=congressOffsets.map((offset,i)=>({offset,paint:colours[i]}));
  for(const [i,z] of [-31,-38,-58,-79].entries()){
-  cars.push({x:25.35+(z+13)*.066,z,yaw:-1.505,paint:colours[(i*3+3)%8]});
+  cars.push({parked:true,x:25.35+(z+13)*.066,z,yaw:-1.505,paint:colours[(i*3+3)%8]});
  }
- const {batches,shadows,head,rear,dispose}=streetFleet(T,group,mat,cars,'State · Congress');
- const pos=new T.Vector3(),q=new T.Quaternion(),up=new T.Vector3(0,1,0),size=new T.Vector3(),m=new T.Matrix4();
+ const fleet=streetFleet(group,cars,'State · Congress',quality);
  let moving=[];
- function update({time=0,night=0}={}){
-  moving=[];head.emissiveIntensity=.045+night*1.18;rear.emissiveIntensity=.15+night*.74;
+ function update({time=0,night=0,rain=0,camera}={}){
+  moving=[];
   for(const [i,car] of cars.entries()){
    const mobile=car.offset!==undefined;
    const {x,z,yaw}=mobile?congressPose(4.74*time+car.offset):car;
    if(mobile)moving.push({id:'congress-'+i,point:[x,z],speed:4.74});
-   pos.set(x,-.112,z);q.setFromAxisAngle(up,yaw);
-   size.set(i%5===1?.96:1,i%4===1?1.085:1,i%4===0?1.04:1);
-   m.compose(pos,q,size);batches.forEach(o=>o.setMatrixAt(i,m));
-   pos.y=-.116;m.compose(pos,q,size);shadows.setMatrixAt(i,m);
+   fleet.set(i,x,-.117,z,yaw,mobile?time*4.74:0);
   }
-  batches.forEach(o=>o.instanceMatrix.needsUpdate=true);shadows.instanceMatrix.needsUpdate=true;
+  fleet.update({camera,night,rain});
  }
  update();
- return {update,traffic:()=>moving,dispose};
+ return {update,traffic:()=>moving,dispose:fleet.dispose};
 }

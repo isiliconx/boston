@@ -1,11 +1,13 @@
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {sculptHarborCraft,wharfBoatPalette} from './landmark-wharf-boats.js';
 const YAW=.2094395,C=.9781476,S=.2079117;
 const turn=(x,z,u,v)=>[x+C*u+S*v,z-S*u+C*v];
 const random=n=>{const r=Math.sin(n*211.43+.109)*4791.87;return r-Math.floor(r)};
 export function harborBoats(k,m){
- const T=k.THREE,objects=[];
- function boat(x,z,yaw,length,beam,kind=0,color=m.navy){
-  const g=new T.Group();g.name=kind===0?'Moored sailboat':kind===1?'Passenger ferry':'Harbor workboat';
+ const T=k.THREE,objects=[],owned=[];
+ const palette=wharfBoatPalette(T,m,a=>{owned.push(a);return a});
+ function boat(x,z,yaw,length,beam,kind=0,color=m.navy,design){
+  const g=new T.Group();g.name=design?.label??(kind===0?'Moored sailboat':kind===1?'Passenger ferry':'Harbor workboat');
   const by=new Map(),smooth=kind===0?1.34:1.88;
   function put(geo,mat,x,y,z,rx=0,ry=0,rz=0){
    const p=new T.Matrix4().compose(new T.Vector3(x,y,z),new T.Quaternion().setFromEuler(new T.Euler(rx,ry,rz)),new T.Vector3(1,1,1));
@@ -38,6 +40,8 @@ export function harborBoats(k,m){
    g.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(verts.length*2/3),2));
    put(g,material,0,0,0);
   };
+  if(design)sculptHarborCraft({T,k,p:palette,put,box,rod,kind,...design});
+  else{
   band(-.79,.58,.51,color);band(-.21,.18,.94,m.rust);band(-.03,.29,.94,m.stripe);
   band(.259,.38,1,m.white);band(.64,.09,1,color);band(.73,smooth-.73,1,m.white,true);
   const r=beam*.5;
@@ -113,14 +117,28 @@ export function harborBoats(k,m){
    }
    for(let i=0;i<4;i++)if(kind>0)put(new T.CylinderGeometry(.11,.11,.37,7),m.iron,-length*.35+i*length*.18,.50,sign*r*1.01,0,0,0);
   }
-  for(const [mat,geos] of by){const geom=mergeGeometries(geos);geos.forEach(g=>g.dispose());
-   const mesh=new T.Mesh(geom,mat);mesh.castShadow=kind!==0;mesh.receiveShadow=true;g.add(mesh)}
+  }
+  for(const [mat,geos] of by){
+   const geom=mergeGeometries(geos);geos.forEach(g=>g.dispose());
+   const mesh=new T.Mesh(geom,mat);
+   mesh.castShadow=design?(!mat.transparent&&[palette.yacht,palette.ferry,palette.white,palette.marine,palette.roof].includes(mat)):kind!==0;
+   mesh.receiveShadow=!mat.transparent;
+   g.add(mesh);
+  }
   g.position.set(x,-2.03,z);g.rotation.y=yaw;k.group.add(g);
   objects.push({g,x,z,yaw,kind});
  }
- boat(196,-6,.205,24.5,6.79,1,m.navy);boat(263,-24,.222,29,7.22,1,m.navy);
- boat(333,-60,1.95,17.8,5.18,2,m.signal);
- boat(112,-103,.215,16.25,5.84,2,m.navy);boat(216,-86,.25,25,7.15,1,m.navy);
+ boat(196,-6,.205,27,8.5,1,m.navy,{name:'GLORY',label:'MBTA Glory commuter ferry'});
+ boat(263,-24,.222,27,8.5,1,m.navy,{name:'CHAMPION',label:'MBTA Champion commuter ferry'});
+ boat(333,-60,1.95,12.50,3.68,2,m.signal,{name:'ENCORE',label:'Encore harbor shuttle'});
+ boat(112,-103,.215,16.25,5.84,2,m.navy);
+ // Berths on the north side, visible through the break between Chart
+ // House and the hotel. Keep bows clear of the access ramp.
+ for(let i=0;i<5;i++){
+  const x=138+i*8,z=-113-(i===3?2:0);
+  boat(x,z,1.70+i*.031,12.37+random(i+53)*3.56,3.81,0,i%2?m.navy:m.stripe);
+ }
+ boat(216,-86,.25,25,7.15,1,m.navy,{name:'HARBOR EXPRESS',label:'Harbor express ferry',scale:.907});
  for(let i=0;i<7;i++){
   const x=259+i*8.11,z=-92-i*2.97;
   boat(x,z,1.68+i*.059,9.22+3.5*random(i+42),3.3+random(i+15)*1.3,0,i%2?m.stripe:m.navy);
@@ -131,7 +149,7 @@ export function harborBoats(k,m){
   g.position.y=-2.11+Math.sin(theta)*(.061+kind*.025);
   g.rotation.set(.019*Math.sin(theta*.63),yaw+.012*Math.sin(theta*.32),.009*Math.cos(theta*.71));
   g.position.x=x+.08*Math.cos(theta*.37);g.position.z=z+.16*Math.sin(theta*.53);
- }},dispose(){for(const {g} of objects)g.traverse(o=>o.geometry?.dispose())}};
+ }},dispose(){for(const {g} of objects)g.traverse(o=>o.geometry?.dispose());for(const r of owned)r.dispose()}};
 
 
 }
@@ -203,6 +221,9 @@ export function harborFixtures(k,m){
  // boarding ramps; ladders, fender timbers and chains line the walk.
  float([114,2.7],[285,-31.6],3.12);
  for(const p of [[137,-6],[188,-16],[237,-26],[275,-32]])gangway(p,[p[0]+7.6,p[1]+6.2]);
+ float([131,-102],[175,-104],1.65);
+ for(let x=134;x<=174;x+=8)float([x,-103-(x-134)*.04],[x-2.7,-122],.84);
+ gangway([144,-95.5],[152,-103]);
  float([151,-87],[217,-104],3.15);gangway([195,-78],[203,-92]);
  float([246,-91],[326,-101],1.85);
  for(let t=0;t<8;t++){const a=[246+t*10,-92-t*1.25];float(a,[a[0]-2.9,a[1]-17.7],.90)}

@@ -3,7 +3,7 @@ import {carSideX,insideFloor,sideDoors} from './trainSpec.js';
 import {externalStyle,exteriorMaterials,frontOffset,sideServiceHatch,isCrrcStock,crrcSkirtHatch} from './trainExterior.js';
 import {trainStair} from './train-stairs.js';
 import {doorPortal,doorSill,pocketDoor} from './train-door.js';
-import {trimWindow,printedWindowCards} from './train-saloon-details.js';
+import {trimWindow,printedWindowCards,sideDisplay} from './train-saloon-details.js';
 import {saloonWindow,addSaloonReveal,doorWindowOpening,addDoorReveal} from './window-reveal.js';
 import {PCC_BELT,pccSideMarkings,pccRoofVent,pccPortal} from './pcc-trim.js';
 
@@ -136,7 +136,10 @@ function sideRun(batch,m,p,at,s,lo,hi,cabFront,cabBack,lowDetail){
       trimWindow(batch,m,p,s,a,b,!lowDetail);
     }
   }
-  if(!lowDetail)printedWindowCards(batch,m,p,at,s,lo,hi,ws);
+  if(!lowDetail){
+    printedWindowCards(batch,m,p,at,s,lo,hi,ws);
+    sideDisplay(batch,m,p,at,s,lo,hi,ws);
+  }
   const clen=hi-lo, mid=(hi+lo)*.5;
   if(isCrrcStock(p)&&clen>1.58&&!lowDetail){
     const z=mid+(mid<0?.11:-.14);
@@ -373,7 +376,14 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail,doorOrdinal,detail
       }
     }
     if(close){
-      const toe=low+.088;
+      const toe=low+.083;
+      if(detail){
+        // Use the existing moving stainless batch rather than making
+        // multiple extra drawables at every leaf throughout the consist.
+        const kickLo=low+.046,kickHi=low+.207;
+        leaf.shape(m.vent,rrect(edge0+.030,kickLo,edge1-.030,kickHi,.019,4),[],(z0,y)=>[ip(y)+s*.021,y,z0]);
+        leaf.shape(m.vent,rrect(edge0+.035,kickHi-.011,edge1-.035,kickHi+.004,.004,2),[],(z0,y)=>[ip(y)+s*.0194,y,z0]);
+      }
       if(detail)for(const d of [-1,1]){
         const zz=c+d*(Math.abs(edge1-edge0)*.5-.041);
         leaf.rod(m.exteriorGrey,[ip(toe)+s*.024,toe,zz],[ip(toe)+s*.016,toe,zz],.0052,6);

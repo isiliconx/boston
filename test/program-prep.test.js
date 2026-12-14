@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Group,Mesh,Scene,PointLight} from 'three';
 import {RailScene} from '../src/railworks.js';
-import {canPrepare,queuePrograms,finishPrograms,passageBatches} from '../src/program-prep.js';
+import {canPrepare,queuePrograms,finishPrograms,passageBatches,platformPrograms} from '../src/program-prep.js';
 
 function setup(){
  const scene=new Scene(),sub=new Group(),sun=new PointLight(),a=new Mesh(),b=new Mesh(),outside=new Mesh();
@@ -101,4 +101,47 @@ test('turning back clears a partially staged transfer without touching the sourc
  rail.chunks=[{a:90,b:108,make(){return {group:new Group(),dispose(){released++}}}}];
  rail.stageNext(100);rail.dispose();
  assert.equal(released,1);assert.equal(stage.children.length,0);
+});
+
+test('street cutouts warm on the clipped draw only and culling survives a failed prime',async()=>{
+ const {Group,Mesh,MeshStandardMaterial,Plane}=await import('three');
+ const {openingDrawList,primeCuts}=await import('../src/program-prep.js');
+ const scene=new Group(),street=new Group(),normal=new Mesh(),wall=new Mesh(),cut=new Mesh(),always=new Mesh();
+ scene.add(normal,street);street.add(wall,cut,always);street.visible=false;
+ cut.material=new MeshStandardMaterial({clippingPlanes:[new Plane()]});
+ always.material=[wall.material,cut.material];always.frustumCulled=false;
+ assert.deepEqual(openingDrawList(scene,street),[normal,wall]);
+ assert.deepEqual(openingDrawList(scene,null),[normal,wall,cut,always]);
+ assert.throws(()=>primeCuts(street,()=>{
+  assert.equal(cut.frustumCulled,false);assert.equal(always.frustumCulled,false);
+  assert.ok(wall.frustumCulled);throw Error('draw interrupted');
+ }),/draw interrupted/);
+ assert.ok(cut.frustumCulled);assert.equal(always.frustumCulled,false);
+});
+
+test('platform handoff retains only last program owners and releases every program on disposal',()=>{
+ const disposed=[],r={properties:new Map()},scripts=platformPrograms(r,2);
+ const make=(name,list)=>{
+  const mat={dispose(){disposed.push(name)}};
+  r.properties.set(mat,{programs:new Map(list.map((p,i)=>[i,p]))});
+  return mat;
+ };
+ const lamp={program:{},usedTimes:1},body={program:{},usedTimes:1};
+ const a=make('front',[lamp]),b=make('side',[body]);
+ for(const m of [a,a,b,make('duplicate',[body]),make('limited',[{program:{},usedTimes:1}])])scripts.release(m);
+ assert.equal(scripts.count,2);
+ assert.deepEqual(disposed,['duplicate','limited']);
+ scripts.dispose();scripts.dispose();
+ assert.equal(scripts.count,0);
+ assert.deepEqual(disposed,['duplicate','limited','front','side']);
+ assert.equal(lamp.usedTimes,1);assert.equal(body.usedTimes,1);
+});
+test('dead, shared and uncompiled programs and unsupported renderers take the normal disposal path',()=>{
+ const r={properties:new Map()},pool=platformPrograms(r);
+ let n=0;
+ for(const p of [{program:{},usedTimes:2},{program:null,usedTimes:1},{}]){
+  const m={dispose(){n++}};r.properties.set(m,{programs:new Map([['p',p]])});pool.release(m);
+ }
+ for(const simpler of [pool,platformPrograms(null),platformPrograms({})])simpler.release({dispose(){n++}});
+ assert.equal(n,6);assert.equal(pool.count,0);
 });

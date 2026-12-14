@@ -1,5 +1,8 @@
+import {dartmouthCurb,roadAxis} from './landmark-copley-curb.js';
 import {copleyCars,boylstonAt} from './landmark-copley-traffic.js';
 import {copleyBuildings} from './landmark-copley-buildings.js';
+import {finishMicroGLSL} from './landmark-copley-finish.js';
+import {photoLayer} from './materials.js';
 
 // MBTA door-coecl-bpl, measured Back Bay block rotated into x east, z south.
 // u follows Boylston ENE. v follows the Dartmouth Street frontage south.
@@ -112,12 +115,22 @@ export function buildDistrict(k){
  function finish(color,kind,scale,options={}){
   const m=mat(color,options.roughness||.89),map=pattern(kind,options);
   m.map=map;
-  const relief=(Math.min(.045,options.bump??.014)*44).toFixed(4);
+  const sampleName=kind==='ashlar'?'copley_sandstone':kind==='paver'||kind==='asphalt'?'copley_parkgrain':'copley_granite';
+  const measured=kind==='grass'||kind==='dirt'?null:photoLayer(sampleName);
+  const scan={value:measured||map},scanStrength={value:+!!measured};
+  const scanRate=kind==='ashlar'?.94:kind==='paver'||kind==='asphalt'?.38:.731;
+  const aged=kind==='ashlar'?.71:kind==='stone'?.55:kind==='paver'?.47:kind==='brick'?.643:kind==='asphalt'?.50:.01;
+  // Round exactly as the old GLSL literals did. Each material keeps its
+  // own texels and tuning, but the compiler now sees a single recipe.
+  const localFinish={value:new K.Vector4(
+   Number(scale.toFixed(4)),Number(scanRate.toFixed(4)),Number(aged.toFixed(4)),
+   Number((Math.min(.045,options.bump??.014)*44).toFixed(4))
+  )};
   m.onBeforeCompile=sh=>{
-   Object.assign(sh.uniforms,{copleyNight:activeNight,copleyRain:activeRain,copleyLibrary:aoCopley.lib,copleyTrinity:aoCopley.church,copleyInverse});
+   Object.assign(sh.uniforms,{copleyNight:activeNight,copleyRain:activeRain,copleyLibrary:aoCopley.lib,copleyTrinity:aoCopley.church,copleyInverse,cpScan:scan,cpScanStrength:scanStrength,cpFinish:localFinish});
    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vCopley; uniform mat4 copleyInverse;')
     .replace('#include <begin_vertex>','#include <begin_vertex>\nvCopley=(copleyInverse*modelMatrix*vec4(position,1.0)).xyz;\n#ifdef USE_INSTANCING\nvCopley=(copleyInverse*modelMatrix*instanceMatrix*vec4(position,1.0)).xyz;\n#endif\n');
-   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vCopley;\nuniform mat4 copleyInverse; uniform float copleyNight,copleyRain; uniform vec2 copleyLibrary,copleyTrinity;')
+   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vCopley;\nuniform mat4 copleyInverse; uniform float copleyNight,copleyRain; uniform vec2 copleyLibrary,copleyTrinity;\nuniform sampler2D cpScan;uniform float cpScanStrength;uniform vec4 cpFinish;'+finishMicroGLSL)
     .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
      vec2 d=vCopley.xz-copleyTrinity,dL=vCopley.xz-copleyLibrary;
      vec2 t=vec2(${c.toFixed(6)}*d.x-${s.toFixed(6)}*d.y,${s.toFixed(6)}*d.x+${c.toFixed(6)}*d.y);
@@ -131,21 +144,35 @@ export function buildDistrict(k){
      mat3 cpToView=mat3(viewMatrix)*transpose(mat3(copleyInverse));
      vec3 n=abs(transpose(cpToView)*vNormal);
      vec2 cp=n.y>0.6?vec2(${c.toFixed(5)}*vCopley.x-${s.toFixed(5)}*vCopley.z,${s.toFixed(5)}*vCopley.x+${c.toFixed(5)}*vCopley.z):vec2(n.x>n.z?vCopley.z:vCopley.x,vCopley.y);
-     vec2 tile=cp/${scale.toFixed(4)};
+     vec2 tile=cp/cpFinish.x;
      vec4 texel=texture2D(map,tile);
-     diffuseColor *= texel;
+     vec2 scanUV=cp/cpFinish.y+vec2(.217,.431);
+     vec3 photographic=texture2D(cpScan,scanUV).rgb;
+     vec2 climate=finishStone(cp,vCopley,n,cpFinish.z);
+     diffuseColor.rgb *= texel.rgb*climate.x*(1.+cpScanStrength*(photographic.r-.694)*.52);
+     diffuseColor.rgb *= mix(vec3(1.),vec3(.927,.931,.885),climate.y);
+     float wetCover=copleyRain*(.22+.49*n.y+.29*smoothstep(.30,.72,finishNoise(cp*.311)));
+     diffuseColor.rgb *= 1.-wetCover*(.145+.18*climate.y);
     #endif`)
+    .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      #ifdef USE_MAP
+       roughnessFactor=clamp(roughnessFactor - wetCover*.16 + (climate.y-.217)*.098 + finishGrain(cp,38.)*.047+(photographic.b-.78)*cpScanStrength*.241,.24,.98);
+      #endif`)
     .replace('#include <normal_fragment_maps>',`#ifdef USE_MAP
      vec2 slope=(vec2(texture2D(map,tile+vec2(.00390625,0.)).r,
-                       texture2D(map,tile+vec2(0.,.00390625)).r)-texel.rr)*${relief};
+                       texture2D(map,tile+vec2(0.,.00390625)).r)-texel.rr)*cpFinish.w;
+     vec2 micro=(vec2(texture2D(cpScan,scanUV+vec2(.001953125,0.)).g,
+                              texture2D(cpScan,scanUV+vec2(0.,.001953125)).g)
+                             -photographic.gg)*cpScanStrength*.531;
+     slope+=micro;
      vec3 grad=n.y>.6?vec3(${c.toFixed(5)}*slope.x+${s.toFixed(5)}*slope.y,0.,
                             -${s.toFixed(5)}*slope.x+${c.toFixed(5)}*slope.y):
                n.x>n.z?vec3(0.,slope.y,slope.x):vec3(slope,0.);
-     vec3 tilt=cpToView*clamp(grad,vec3(-.26),vec3(.26));
+     vec3 tilt=cpToView*clamp(grad+grad*climate.y*.216,vec3(-.26),vec3(.26));
      normal=normalize(normal-(tilt-normal*dot(tilt,normal)));
     #endif`);
   };
-  m.customProgramCacheKey=()=>kind+'/'+scale+'/'+relief;
+  m.customProgramCacheKey=()=>'copley-mapped-finish-v2';
   return m;
  }
  const cement=finish(0xbcb7a8,'paver',1.42,{base:207}),
@@ -184,6 +211,11 @@ export function buildDistrict(k){
  };
  road([-266,boylstonAt(-266)],[407,boylstonAt(407)],9.2); // Boylston
  road([65,-104],[56,235],6.75); // Dartmouth
+ // Extend the visual axis north of Newbury. No simulated cars or
+ // navigable paths are added to the off-district roadway here.
+ strip([65,-104],[73.32,-415],6.75,asphalt,-.145);
+ flat([[23,-415],[66.63,-415],[58.2,-104],[22,-104]],-.013,.146,cement);
+ flat([[80.1,-415],[151,-415],[153,-104],[71.8,-104]],-.014,.146,cement);
  // Continue the alignment beyond the last block. From a pedestrian's eye,
  // this narrow opening to the south is often the very center of the view.
  road([56,235],[48.92,502],6.75);
@@ -210,7 +242,15 @@ export function buildDistrict(k){
   line([u,v+3.05],[u+3.15,v+3.236],white,.09);
   line([u,v-3.11],[u+3.15,v-2.924],white,.083);
  }
- line([64,-106],[55,230],gold,.09);line([64.27,-106],[55.27,230],gold,.09);
+ // Short ribbons cannot disappear into the near clip as the eye pans
+ // along a 330 m edge. Leave the crosswalks and intersections open.
+ for(const [a,b] of [[-104,-19.03],[13.82,75.97],[102.67,224.22]]){
+  for(let v=a;v<b;v+=5.11){
+   const h=Math.min(v+5.11,b);
+   for(const du of [-.105,.105])line([roadAxis(v)+du,v],[roadAxis(h)+du,h],gold,.093);
+  }
+ }
+ for(const m of [white,gold]){m.polygonOffset=true;m.polygonOffsetFactor=-.24;m.polygonOffsetUnits=-1}
  // Ladder crosswalk across Dartmouth; both sidewalk ends are flush curb ramps.
  for(let i=0;i<9;i++)line([55.4+i*1.54,7.8],[55.4+i*1.54,12.2],white,.48);
  for(let i=0;i<10;i++){
@@ -247,35 +287,33 @@ export function buildDistrict(k){
  // square concrete texture. Stagger broad and narrow units along the
  // Dartmouth axis, with granite/sandstone color spread and narrow joints.
  const setts=mat(0xc6bca9,.92);
+ const paversScan=photoLayer('copley_parkgrain');
  setts.onBeforeCompile=sh=>{
   sh.uniforms.copleyInverse=copleyInverse;
   sh.uniforms.copleyRain=activeRain;
+  sh.uniforms.parkScan={value:paversScan??pattern('stone',{seed:6691,base:178})};
+  sh.uniforms.parkScanStrength={value:+!!paversScan};
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 slabP; uniform mat4 copleyInverse;')
    .replace('#include <begin_vertex>','#include <begin_vertex>\nslabP=(copleyInverse*modelMatrix*vec4(position,1.)).xyz;');
   sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
-   varying vec3 slabP;uniform float copleyRain;
-   float ashHash(vec2 P){return fract(sin(dot(P,vec2(127.1,313.7)))*43581.88);}
+   varying vec3 slabP;uniform mat4 copleyInverse;uniform float copleyRain,parkScanStrength;uniform sampler2D parkScan;
+   ${finishMicroGLSL}
    `).replace('#include <color_fragment>',`#include <color_fragment>
     vec2 p=vec2(${c.toFixed(6)}*slabP.x-${s.toFixed(6)}*slabP.z,${s.toFixed(6)}*slabP.x+${c.toFixed(6)}*slabP.z);
     p=mat2(.9966,.0824,-.0824,.9966)*p;
-    float y=p.y/.307, row=floor(y), even=mod(row,2.), rx=p.x/.489+(.55*even+ashHash(vec2(row,2.))*.71);
-    float ix=floor(rx), variant=ashHash(vec2(floor(ix*.5),row)+6.1), unit=ashHash(vec2(ix,row));
-    float uneven=(abs(fract(rx)-.5)*2.);
-    float jointV=abs(fract(y)-.5)*2.;
-    float edge=smoothstep(.966,.997+max(fwidth(y),.001)*.79,jointV);
-    edge=max(edge,smoothstep(.98,.998+max(fwidth(rx),.001)*.76,uneven)*step(.19,variant));
-    float tone=.77+.407*unit;
-    vec3 brown=vec3(.905,.832,.75),gray=vec3(1.00,1.014,1.03);
-    vec3 slate=vec3(.726,.746,.748);
-    vec3 variation=(unit<.157?slate:unit>.29&&unit<.66?brown:gray)*tone;
-    float grit=ashHash(floor(p*148.));
-    float coarse=sin(.71*p.x+.82*p.y)*sin(.94*p.x-.61*p.y);
-    diffuseColor.rgb*=variation*(.955+.072*grit+.045*coarse);
-    diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.49,.465,.414),.73*edge);
-    diffuseColor.rgb*=1.-copleyRain*.145;
-   `);
+    vec3 granite=texture2D(parkScan,p/.497).rgb;
+    diffuseColor.rgb *= streetSetts(p,copleyRain)*(1.+(granite.r-.694)*parkScanStrength*.61);
+    `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+    roughnessFactor=clamp(.91-.349*copleyRain + .098*(finishNoise(p*1.13)-.5)+.22*parkScanStrength*(granite.b-.78),.43,.981);
+    `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+     vec2 s=(vec2(texture2D(parkScan,p/.497+vec2(.001953125,0.)).g,
+                  texture2D(parkScan,p/.497+vec2(0.,.001953125)).g)-granite.gg);
+     mat3 basis=mat3(viewMatrix)*transpose(mat3(copleyInverse));
+     vec3 panelSlope=basis*vec3(${c.toFixed(6)}*s.x+${s.toFixed(6)}*s.y,0.,-${s.toFixed(6)}*s.x+${c.toFixed(6)}*s.y);
+     normal=normalize(normal-panelSlope*parkScanStrength*.831);
+    `);
  };
- setts.customProgramCacheKey=()=> 'copley-august-stone-grid';
+ setts.customProgramCacheKey=()=> 'copley-photographic-setts-v1';
  park([[534,371],[706,357],[1154,375],[1329,394],[1525,365],[1794,370],[2050,353],[2057,446],[1845,560],[1540,708],[1371,1081],[646,1039],[535,968],[521,640]],.021,.055,setts);
  const palest=finish(0xc9bba7,'paver',3.72,{base:225,bump:.011});
  strip(plan(558,375),plan(735,1032),1.99,palest,.053);
@@ -409,26 +447,55 @@ export function buildDistrict(k){
 
  // Fountain: two slate lips and slanted granite wing walls, shallow water,
  // thin individual plunging strands and a subtle interference pattern, not a pond.
- const water=mat(0x4b7773,.18,.59),jet=mat(0xb9e7da,.2,.26);
- jet.transparent=true;jet.opacity=.73;
+ const water=mat(0x557b75,.235,.05),jet=mat(0xb9e7da,.21,.04);
+ jet.transparent=true;jet.opacity=.59;
  const pool=[[139.7,20.7],[161.4,21.3],[161.2,27.22],[154.8,31.5],[145.8,31.06],[139.73,26.98]];
  const F0=151,FV=25.6;
  flat(pool,.30,.38,stone);
  const inner=pool.map(([u,v])=>[F0+(u-F0)*.94,FV+(v-FV)*.89]);
  const uWater={value:0};
  water.onBeforeCompile=sh=>{
-  sh.uniforms.copleyTime=uWater;sh.uniforms.copleyInverse=copleyInverse;
+  Object.assign(sh.uniforms,{copleyTime:uWater,copleyInverse,cpPoolNight:activeNight,cpPoolRain:activeRain});
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 cpw; uniform mat4 copleyInverse;').replace('#include <begin_vertex>','#include <begin_vertex>\ncpw=(copleyInverse*modelMatrix*vec4(position,1.0)).xyz;');
-  sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float copleyTime; varying vec3 cpw;')
+  sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
+   uniform float copleyTime,cpPoolNight,cpPoolRain;uniform mat4 copleyInverse;varying vec3 cpw;
+   ${finishMicroGLSL}
+   `)
    .replace('#include <color_fragment>',`#include <color_fragment>
-    float wave=sin(cpw.x*3.69+cpw.z*2.47+sin(cpw.z*1.4+cpw.x*1.77)*1.03+copleyTime*2.4)*.89
-      +sin(cpw.z*8.64-cpw.x*6.22-copleyTime*3.5)*.38;
-    float crest=pow(0.6+0.285*wave,10.0)*.53;
-    diffuseColor.rgb *= 0.89+0.08*wave;
-    diffuseColor.rgb += crest*vec3(0.23,0.39,0.46);
+    const float cPool=${c.toFixed(6)}, sPool=${s.toFixed(6)};
+    vec2 uvPool=vec2(cPool*cpw.x-sPool*cpw.z,sPool*cpw.x+cPool*cpw.z);
+    vec2 poolDist=vec2((fract((uvPool.x-141.4)/.586+.5)-.5)*.586,uvPool.y-22.10);
+    float waterHit=length(poolDist*vec2(.8,1.));
+    float waterFoam=exp(-15.*waterHit)*(.44+.56*finishGrain(uvPool+vec2(copleyTime*.12,0.),43.));
+    float poolSilt=finishNoise(uvPool*.47+vec2(8.11,4.93));
+    float darkEdge=1.-smoothstep(.035,.51,min(uvPool.y-21.267,160.51-uvPool.x));
+    diffuseColor.rgb*=.73+.21*poolSilt-.145*darkEdge;
+    diffuseColor.rgb+=waterFoam*vec3(.092,.156,.157);
+   `)
+   .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+    float speed=copleyTime,impactFade=exp(-4.9*waterHit);
+    float q0=dot(uvPool,vec2(1.972,3.591))+speed*3.56;
+    float q1=dot(uvPool,vec2(-8.16,9.44))+speed*4.24;
+    float q2=dot(uvPool,vec2(14.39,2.47))-speed*4.37;
+    float q3=waterHit*39.-speed*11.;
+    vec2 waveSlope=cos(q0)*vec2(.027,.049)+cos(q1)*vec2(-.024,.028)+cos(q2)*vec2(.021,.0036)
+     +cos(q3)*impactFade*normalize(poolDist+vec2(.0001,.00014))*.131;
+    waveSlope*=1.+cpPoolRain*.54;
+    vec3 localNormal=normalize(vec3(-cPool*waveSlope.x-sPool*waveSlope.y,1.,sPool*waveSlope.x-cPool*waveSlope.y));
+    normal=normalize(mat3(viewMatrix)*transpose(mat3(copleyInverse))*localNormal);
+   `)
+   .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+    vec3 localEye=(copleyInverse*vec4(cameraPosition,1.)).xyz;
+    vec3 ray=normalize(localEye-cpw);
+    vec3 spec=reflect(-ray,localNormal);
+    float fWater=pow(clamp(1.-dot(ray,localNormal),0.,1.),4.7);
+    vec3 coolSky=mix(vec3(.096,.151,.184),vec3(.028,.067,.137),smoothstep(.04,.93,spec.y));
+    float softCloud=finishOctaves(spec.xz*4.7+spec.y*vec2(5.12,2.99));
+    coolSky+=vec3(.083,.114,.142)*smoothstep(.24,.68,softCloud);
+    totalEmissiveRadiance+=coolSky*(1.-cpPoolNight*.96)*(.13+fWater*.71);
    `);
  };
- water.customProgramCacheKey=()=> 'copley-fountain-01';
+ water.customProgramCacheKey=()=> 'copley-fountain-wave-slope';
  flat(inner,.317,.025,water);
  for(let i=0;i<pool.length;i++)strip(pool[i],pool[(i+1)%pool.length],.245,stone,.43);
  // Granite sluice framed by the original plaza's obelisks.
@@ -444,7 +511,7 @@ export function buildDistrict(k){
   for(let i=0;i<5;i++){
    const arc=t=>[u, .63-.309*t*t,21.03+1.1*t];segment(arc(i/5),arc((i+1)/5),.010+j%3*.003,jet,5);
   }
-  circle(u,.325,22.12,.036,.054,.019,jet,7);
+  circle(u,.320,22.12,.021,.029,.006,jet,7);
  }
  // Four classic traffic standards around the Dartmouth/Boylston crossing.
  const greenPhase=t=>((t%48+48)%48)<20;
@@ -469,7 +536,8 @@ export function buildDistrict(k){
  for(let j=0;j<7;j++){
   lamp(50.5-.61*j,104+j*21.6,5.16);lamp(68.45-.61*j,110+j*21.6,5.16);
  }
- const cars=copleyCars({K,group,xy,mat,yaw},greenPhase);
+ const lampLight=dartmouthCurb({put,circle,segment,mat,strip,letter,quality:k.quality});
+ const cars=copleyCars({group,xy,yaw,quality:k.quality},greenPhase);
  const buildings=copleyBuildings({K,put,circle,segment,mesh,flat,sheet,letter,mat,finish,tree,yaw,xy,rng,copleyInverse,quality:k.quality});
  return {
   update(env){
@@ -482,7 +550,7 @@ export function buildDistrict(k){
     m.color.set(j===now?[0xeb3e1d,0xffb824,0x52d660][j]:0x30291f);
     m.emissive.copy(m.color);m.emissiveIntensity=j===now?.82:0;
    }
-   cars.update(env);
+   lampLight(activeNight.value);cars.update(env);
    buildings.update(env);
   },
   traffic:()=>cars.traffic(),

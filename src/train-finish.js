@@ -43,7 +43,7 @@ const response=`
  float vl=clamp(dot(rn,rv),0.,1.);
  float facing=pow(1.-vl,3.);
  float wallGap=max(0.,railVolume.x-rside);
- float spill=0.,specularStrip=0.,contour=0.;
+ float spill=0.,specularStrip=0.,contour=0.,enamelStrip=0.;
  for(int ri=0;ri<2;ri++){
   float sx=railVolume.x*abs(railStock.x)*(ri==0?-1.:1.);
   vec2 v=vec2(sx-rp.x,height);
@@ -62,6 +62,10 @@ const response=`
   float lobe=work/max(.005,width);
   float field=1./(1.+lobe*lobe);
   float gaps=(1.-.58*dash(hitZ,1.36,.012));
+  // Diffusers are broad luminaires with two soft shoulders and a narrower
+  // core. The slot geometry may be resolved, but the image broadens with
+  // the physical reflector-to-lens distance.
+  enamelStrip+=edge*gaps*exp(-work*work/(.0021+.00145*min(16.,t*t)));
   specularStrip+=edge*field*gaps;
   contour+=edge/(1.+25.*work*work);
  }
@@ -93,6 +97,12 @@ const response=`
  vec3 tint=railLight+vec3(.056,.079,.103)*outsideLight;
  tint*=1.+trainShadow+.06*doorSpill;
  float interior=railSurface.x;
+ float closeBay=1.-smoothstep(.035,.16,abs(rp.x)-railVolume.x+.19);
+ float ledgeLine=railStock.y-.045-rp.y;
+ float windowContact=abs(rn.x)*closeBay*step(0.,ledgeLine)*exp(-max(0.,ledgeLine)*19.);
+ float jambDepth=abs(rn.z)*(1.-smoothstep(.14,.49,wallGap));
+ float jambContact=jambDepth*(.36+.64*exp(-abs(rp.y-railStock.y)*2.8));
+ float footContact=(1.-smoothstep(.015,.075,ry))*(.15+.65*smoothstep(.42,1.09,rside));
  bool crrc=railMotion.z<-.5;
  float gloss=railSurface.z;
  vec3 strip=vec3(1.08,1.035,.962)*(specularStrip*gloss+contour*gloss*.124);
@@ -133,7 +143,8 @@ const response=`
    float seam=dash(rp.z+.30,1.52,.0013);
    float wax=clamp(.64+.33*scatter+.22*fine,0.,1.18);
    finish=(finish*.80+bounced*.95+vec3(.0061,.0060,.0057))*dirt*(1.-.15*seam*detailFade(rp.z,9.));
-   finish+=strip*(.23+.27*foot)*wax*(1.-shadeSeat*.89);
+   finish+=strip*(.12+.19*foot)*wax*(1.-shadeSeat*.90);
+   finish+=tint*.036*enamelStrip*(.23+.48*foot)*wax*(1.-shadeSeat*.90);
    finish+=vec3(.019,.018,.016)*broad*(.28+foot)*wax;
    finish+=vec3(.038,.036,.031)*doorSpill*smoothstep(.07,1.28,rside);
    finish=finish*(.792+.21*scatter+.141*fine+.066*tread-grime);
@@ -153,7 +164,9 @@ const response=`
     vec3 flake=vec3(.060,.071,.080)*field*(.94+.083*scatter+.06*fine);
     finish=finish*vec3(.61,.65,.684)+flake*.78*(1.-shadeSeat);
     finish+=vec3(.009,.012,.014)*(.82+.18*fine);
-    finish*=.774-.46*shadeSeat;
+    finish*=.83-.49*shadeSeat;
+    float floorVariation=(.93+.13*railNoise(rp.xz*vec2(1.71,1.83)));
+    finish=finish*vec3(.932,.917,.873)*floorVariation;
    }
    if(railStock.z>.5)finish=finish*.73+vec3(.0027,.004,.007);
   }else{
@@ -163,10 +176,12 @@ const response=`
    float cove=(1.-smoothstep(0.,.43,abs(rside-railVolume.x*.527)))*upper;
    float cavity=mix(1.,slot,upper);
    switch(int(interior)){
-    case 3: // moulded seats, shadowed return and narrow specular rim
+    case 3:{ // moulded seats, shadowed return and narrow specular rim
      base=.66+.34*max(0.,rn.y);
      finish=finish*occlusion*.81+bounced*.86;
-     finish*=base;
+     finish*=base*(1.-windowContact*.156);
+     float glazeVariation=.82+.18*railNoise(rp.zy*vec2(17.9,27.));
+     finish*=glazeVariation+.027;
      if(railMotion.z>.5){
       // Fleet-specific moquette: woven flecks on the legacy Red seats.
       vec2 uv=vec2(rp.z,ry+.819*rside);
@@ -180,7 +195,7 @@ const response=`
       finish+=strip*.074;
      }else{
       float curl=1.-smoothstep(.0,.090,abs(ry-.445));
-      finish+=strip*.49+vec3(.053,.045,.043)*facing;
+      finish+=strip*.29+vec3(.039,.031,.026)*facing+diffuseColor.rgb*tint*.035*enamelStrip;
       if(railStock.z>.5){
        // Dark molded shells and a hard specular flick from the inboard
        // turnover. Keep navy in the deepest Blue Line shadow.
@@ -191,10 +206,16 @@ const response=`
       finish+=vec3(.025,.019,.013)*curl*wallLamp;
      }
      if(crrc){
-      float crest=pow(1.-vl,2.)*.094+.017*max(0.,rn.y);
-      finish=finish*vec3(1.22,1.04,1.06)+diffuseColor.rgb*vec3(.172,.039,.050)+vec3(1.,.744,.704)*crest*.55;
+      float crest=pow(1.-vl,3.)*.069+.012*max(0.,rn.y);
+      float crease=pow(max(0.,1.-abs(ry-.539)*3.9),2.)*.19;
+      finish=finish*vec3(.677,.491,.49)*(1.-crease)+diffuseColor.rgb*vec3(.094,.007,.009);
+      finish+=vec3(1.,.68,.61)*crest*.28+vec3(1.,.67,.58)*strip*.077;
+     }else if(railStock.w>.5&&railStock.w<1.5){
+      float grain=railNoise(vec2(rp.z*118.,rp.y*153.));
+      finish=finish*vec3(.777,.886,.848)*(.955+.077*grain)+diffuseColor.rgb*vec3(.005,.022,.017);
      }
      break;
+    }
     case 4: // tubular or folded strip
      // A narrow vinyl highlight rides on the yellow/steel tube as the eye
      // moves. The inside face sees the cream ceiling, not a flat sky probe.
@@ -204,12 +225,13 @@ const response=`
      finish=finish*.78+bounced*.89+tint*diffuseColor.rgb*warm;
      finish*=1.-.16*exp(-abs(height-.128)*13.);
      finish+=strip*(.26+.52*facing)+tint*(.005+swath+longitudinal*.127+.18*pow(abs(dot(rn,normalize(vec3(.52,.71,.21)))),18.));
-     if(crrc){
-      vec3 enamel=vec3(1.,.595,.005);
-      float gleam=.35*smoothstep(-.47,.36,rr.y)+.31*pow(1.-vl,3.);
-      float body=1.02+.45*max(.0,rn.y)+.17*rn.x*sign(rp.x);
-      finish=finish*vec3(.792,.61,.082)+enamel*(body+.22*spill)*.485;
-      finish+=strip*.12+vec3(1.,.98,.83)*(.10*longitudinal+.23*gleam);
+     if(crrc||(railStock.w>.5&&railStock.w<1.5)){
+      vec3 enamel=vec3(.667,.373,.0013);
+      float gleam=.25*smoothstep(-.47,.36,rr.y)+.30*pow(1.-vl,4.);
+      float body=.68+.37*max(.0,rn.y)+.24*rn.x*sign(rp.x);
+      finish=finish*vec3(.535,.354,.021)+enamel*(body+.22*spill)*.363;
+      finish+=strip*.049+vec3(.84,.65,.159)*(.09*longitudinal+.24*gleam);
+      finish+=vec3(.94,.715,.15)*enamelStrip*.064;
      }
      if(railStock.x<0.){
       // Brushed stainless has a dark core with narrow reflected bands.
@@ -225,8 +247,8 @@ const response=`
      float roll=1.-smoothstep(.0,.17,abs(rside-railVolume.x*.29));
      float shape=.81+.13*wallLamp+.12*roll-.24*margin;
      float scuff=railNoise(rp.xz*vec2(6.4,3.12));
-     vec3 indirect=vec3(.171,.130,.100)*(.76+.28*warmEdge)*(.898+.178*scuff);
-     finish=(finish*.286+indirect*.84)*shape;
+     vec3 indirect=vec3(.145,.101,.076)*(.73+.33*warmEdge)*(.923+.126*scuff);
+     finish=(finish*.214+indirect*.88)*shape;
      finish+=vec3(.025,.009,.006)*pow(1.-vl,2.)*roll+vec3(.033,.029,.022)*wallLamp;
      finish+=vec3(.010,.018,.018)*trainShadow;
      float shadowEdge=.66+.34*smoothstep(.0,.37,abs(rside-railVolume.x*.522));
@@ -242,23 +264,42 @@ const response=`
       float broken=.32+.68*exp(-14.*abs(fract(stripeZ/1.36+.43)-.5));
       float streak=exp(-20.*abs(stripeX-railVolume.x*.64));
       float reflected=broken*streak*step(.04,-rr.y);
-      finish=finish*vec3(.70,.72,.77)+vec3(.026,.034,.042)*(.91+.38*soffit);
-      finish+=vec3(.38,.197,.003)*reflected+vec3(.048,.030,.009)*soffit*pow(1.-vl,2.);
+      float acrylic=.027+.015*railNoise(vec2(rp.x*30.3,rp.z*.63));
+      finish=finish*vec3(.78,.757,.726)+vec3(.029,.024,.021)*(.91+.38*soffit);
+      finish+=vec3(.291,.131,.003)*(reflected*acrylic*13.3)+vec3(.038,.015,.007)*soffit*pow(1.-vl,2.);
+      finish+=vec3(.041,.012,.010)*exp(-abs(rside-railVolume.x*.325)*1.69)*smoothstep(.06,.72,-rn.y);
+      finish+=tint*enamelStrip*.037;
      }
      break;
     }
     case 6:{
      float pattern=railNoise(vec2(rp.z*6.,ry*2.5));
      float stretch=railNoise(vec2(rp.z*46.,ry*3.2));
-     float vertical=.92+.084*pattern+.043*stretch;
+     float vertical=.85+.129*pattern+.077*stretch;
      float kick=smoothstep(.1,.38,ry)*.22+.78;
      // Vertical strip reflections on the brushed inner leaf.
      float bars=exp(-abs(rr.z-.062)*11.)*.021+.027*exp(-abs(rr.z+.42)*14.);
      float edgeStroke=smoothstep(.08,.34,doors);
      float prints=railNoise(vec2(rp.z*11.7,ry*8.7))*.026;
-     finish=(finish*.64+bounced*.75+vec3(.058,.054,.049))*vertical*kick;
-     finish*=1.-.14*edgeStroke-floorFade*prints;
-     finish+=strip*.20+bars+vec3(.020,.022,.024)*facing;
+     float lowerErosion=(1.-smoothstep(.11,.37,ry))*.20*railNoise(vec2(rp.z*24.3,ry*71.));
+     finish=(finish*.469+bounced*.60+vec3(.036,.033,.031))*vertical*kick;
+     finish*=1.-.19*edgeStroke-floorFade*prints-lowerErosion-jambContact*.29;
+     finish+=strip*.18+bars+vec3(.013,.014,.015)*facing;
+     finish+=tint*enamelStrip*.032;
+     break;
+    }
+    case 7:{
+     // Formed stainless insert in the saloon, not a carbody receiving the
+     // outside sky contribution. Horizontal brushing catches the warm
+     // fluorescent lines, with occlusion at the molded kick and reveal.
+     float brushA=railNoise(vec2(rp.z*4.7,rp.y*255.));
+     float brushB=railNoise(vec2(rp.z*62.,rp.y*29.));
+     float hair=(.90+.13*brushA+.048*brushB);
+     float steelImage=exp(-abs(rr.y-.521)*7.84)*.102+exp(-abs(rr.y-.124)*14.4)*.039;
+     float strap=pow(max(0.,1.-abs(rr.x-.32*sign(rp.x))*.98),8.5)*.071*enamelStrip;
+     float cd=(1.-windowContact*.42-jambContact*.29-footContact*.22);
+     finish=(finish*.347+bounced*.475+vec3(.018,.016,.014)*(.65+.35*spill))*hair*cd;
+     finish+=tint*steelImage*(.51+.49*brushA)*(1.-windowContact*.34)+strip*.304+tint*strap;
      break;
     }
     default:
@@ -270,23 +311,23 @@ const response=`
      float revealShadow=.29*wall*exp(-gap*6.8)*step(rp.y,ledgeHeight);
      float capShadow=.23*wall*exp(-abs(doors-.81)*18.1)*smoothstep(.26,1.08,ry);
      float bins=wall*(1.-smoothstep(.10,.37,ry))*.17;
-     finish=(finish*(.48+.22*occlusion)+bounced*.614+diffuseColor.rgb*tint*surround*.89)*lambert*cavity;
+     finish=(finish*(.32+.19*occlusion)+bounced*.516+diffuseColor.rgb*tint*surround*.75)*lambert*cavity;
      float recess=wall*exp(-abs(rp.y-(ceiling-.239))*8.8)*.068;
      float subtle=railNoise(vec2(rp.z*9.1,ry*5.77));
      float blank=(.93+.085*subtle), shadeEnd=.91+.09*endwall;
-     finish*=(1.-revealShadow-capShadow-bins-recess)*blank*shadeEnd;
+     finish*=(1.-revealShadow-capShadow-bins-recess-windowContact*.208-jambContact*.234-footContact*.05)*blank*shadeEnd;
      finish+=vec3(.005,.004,.003)*wash;
-     finish+=tint*(cove*.221+rim*.012)+strip*.35+vec3(.015)*facing;
+     finish+=tint*(cove*.179+rim*.010)+strip*.24+vec3(.010)*facing;
      finish*=1.-.089*exp(-abs(height-.145)*19.);
      if(crrc){
       float wall=abs(rn.x)*smoothstep(.10,.42,ry);
       float panel=1.-smoothstep(.13,.213,abs(height));
       float nearShell=smoothstep(.02,.43,wallGap);
-      finish+=diffuseColor.rgb*(.039+.042*wall+.028*panel);
-      finish+=tint*(.046*nearShell+.031*rim);
+      finish+=diffuseColor.rgb*(.012+.016*wall+.013*panel)*vec3(.99,.857,.702);
+      finish+=tint*(.024*nearShell+.020*rim);
       // Long ceiling slots pick up the yellow of the nearest support.
       float support=dash(rp.z+railVolume.w-.43,1.36,.042);
-      finish+=vec3(.153,.072,.002)*panel*wallLamp*(.48+.52*support);
+      finish+=vec3(.096,.039,.002)*panel*wallLamp*(.52+.48*support);
      }
    }
   }
@@ -353,11 +394,15 @@ export function finishStock(m,p){
    p.heavyOld||p.id==='type7'?new T.Vector3(.946,.822,.633):p.id==='type8'?new T.Vector3(.87,.83,.764):
    p.id==='type9'?new T.Vector3(.807,.843,.79):p.id==='orange'?new T.Vector3(.841,.833,.796):new T.Vector3(.867,.831,.754)};
  for(const [key,params]of Object.entries({
-  ceiling:[5,.33,.16],leaf:[6,.34,.21],endCap:[1,.4,.10],vent:[1,.345,.22],ivory:[1,.42,.10],polymer:[1,.55,.062],deck:[2,.54,p.id==='red18'?.46:.242],seat:[3,.315,.255],
+  ceiling:[5,.33,.16],leaf:[6,.34,.21],endCap:[1,.4,.10],vent:[7,.345,.28],perforated:[7,.37,.18],doorInset:[7,.27,.38],wallSeam:[1,.52,.025],ceilingTray:[7,.35,.25],ivory:[1,.42,.10],polymer:[1,.55,.062],deck:[2,.54,p.id==='red18'?.46:.242],seat:[3,.315,.255],
   rail:[4,.20,.72],silver:[0,.28,.46],chrome:[0,.15,1.10],shell:[0,.37,p.metal?.41:.19],paint:[0,.45,.22],trim:[0,.42,.28]
  })){
-  const material=m[key],surface={value:new T.Vector3(...params)};
-  material.customProgramCacheKey=()=>'rolling-stock-area-v17';
+  const material=m[key];
+  if(!material)continue;
+  const surface={value:new T.Vector3(...params)};
+  const multicolored=material.userData.trainSeatAccent;
+  const amberColor=multicolored?{value:new T.Color(0xe7ab28)}:null;
+  material.customProgramCacheKey=()=>multicolored?'rolling-stock-area-v18/orange-seat':'rolling-stock-area-v18';
   material.onBeforeCompile=s=>{
    Object.assign(s.uniforms,{railEnv:env,railMotion:motion,railSurface:surface,railVolume:envelope,railLight:light,railDoor:door,railStock});
    s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>
@@ -367,7 +412,24 @@ export function finishStock(m,p){
      .replace('#include <project_vertex>',`#include <project_vertex>
      vTrainLocal=position;vTrainNormal=normal;
      vTrainLook=transpose(mat3(modelViewMatrix))*(-mvPosition.xyz);`);
-   s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+code).replace('#include <opaque_fragment>',response);
+   s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+code).replace('#include <opaque_fragment>',multicolored?
+    '\n vec3 cushionProfile=mix(railSurface,vec3(3.,.335,.251),vSeatAmber);\n'+response.replaceAll('railSurface','cushionProfile'):response);
+   if(multicolored){
+    // Match the amber plastic's old palette without a second mesh or a
+    // separate set of seat positions. Preserve the orange shell defaults.
+    s.uniforms.trainSeatAmberColor=amberColor;
+    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\n attribute float seatAmber; varying float vSeatAmber;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\n vSeatAmber=seatAmber;');
+    s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n varying float vSeatAmber; uniform vec3 trainSeatAmberColor;')
+      .replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.rgb=mix(diffuseColor.rgb,trainSeatAmberColor,vSeatAmber);')
+      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(roughnessFactor,.33,vSeatAmber);')
+      .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance*=1.-vSeatAmber;')
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        #ifdef USE_CLEARCOAT
+          material.clearcoat=mix(material.clearcoat,.34,vSeatAmber);
+          material.clearcoatRoughness=min(1.,material.clearcoatRoughness+.015*vSeatAmber);
+        #endif`);
+   }
   };
  }
 }

@@ -1,3 +1,5 @@
+import {FrontSide} from 'three';
+import {utdcFace,utdcPanes,utdcFront} from './train-utdc.js';
 import {frame,rrect,silk,mix,clamp} from './trainGeo.js';
 import {bodyHalf,roofY} from './trainBody.js';
 import {carSideX} from './trainSpec.js';
@@ -38,8 +40,24 @@ function faceLamp(b,m,p,Z,x,y,r=.096,key='headlight',seg=18,framed=true) {
     if(framed)for(const k of [-1,1])faceBolt(b,m,Z,direction,x+k*r*1.10,y,.010,.066);
   }
 }
+// Parked and moving blades share their stops. A top hinge travels
+// down toward the windscreen; a sill-mounted hinge travels up.
+export function bladePose({x,y,w,h,s},phase) {
+  const swing=1-2*phase;
+  const armX=x+s*w*.382*swing,armY=y+h*(.456+.099*(1-swing*swing));
+  const rake=s*w*.095*swing;
+  return {armX,armY,rake,from:[armX-rake,armY-h*.246],to:[armX+rake,armY+h*.333]};
+}
 function wiper(b,m,p,Z,x,y,w,h,s) {
   const dir=Z(x,y)<0?-1:1;
+  if(p.id==='red17'){
+    const {armX,armY,from,to}=bladePose({x,y,w,h,s},0);
+    const at=(u,v,d)=>[u,v,Z(u,v)+dir*d];
+    b.rod(m.rubber,at(x,y,.072),at(armX,armY,.079),.017,7);
+    b.rod(m.chrome,at(x,y,.076),at(armX,armY,.083),.008,6);
+    b.rod(m.rubber,at(...from,.060),at(...to,.060),.012,6);
+    return;
+  }
   const a=[x,y,Z(x,y)+dir*.032];
   const x2=x+s*w*.47,y2=y+h*.52;
   const end=[x2,y2,Z(x2,y2)+dir*.048];
@@ -51,6 +69,7 @@ const rect=(x0,y0,x1,y1,r=.045)=>[x0,y0,x1,y1,r];
 function faceWindows(p,front=true,simplified=false) {
   const hw=p.width*.5;
   const isPCC=p.heritage, isBlue=p.id==='blue', isT7=p.id==='type7', isT8=p.id==='type8', isT9=p.id==='type9';
+  if(p.id==='red17'&&!simplified)return utdcPanes();
   let wins=[];
   if(isPCC){
     const wb=p.windowBottom-.018,wt=p.windowTop-.015;
@@ -72,7 +91,11 @@ function faceWindows(p,front=true,simplified=false) {
   }
   return wins;
 }
-function wiperAnchors(p,wins) {
+function wiperAnchors(p,wins,front=true) {
+  if(p.id==='red17'){
+    const a=utdcFace.blade;
+    return [front?a:{...a,x:-a.x,s:-a.s}];
+  }
   const hw=p.width*.5;
   if(p.articulated&&wins.length===1)return [
     {x:-hw*.26,y:wins[0][1]+.06,w:hw*.46,h:.79,s:-1},
@@ -83,6 +106,12 @@ function wiperAnchors(p,wins) {
   ]);
 }
 export function windshieldWipers(p) { return wiperAnchors(p,faceWindows(p)); }
+// Other trains seen from a platform don't have an interactive desk.
+// Keep a parked pair (or single arm) until the player takes the controls.
+export function restingWipers(b,m,p){
+  const Z=(x,y)=>frontOffset(p,x,y)-bodyHalf(p);
+  for(const a of windshieldWipers(p))wiper(b,m,p,Z,a.x,a.y,a.w,a.h,a.s);
+}
 export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',detail='high',linked=false}) {
   exteriorMaterials(m,p,detail);
   const lowDetail=detail==='low';
@@ -92,6 +121,7 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
   // Batch the fixed clear lenses separately from the lights whose cab role can change.
   if(isT9&&!m.exteriorAuxLens)m.exteriorAuxLens=Object.assign(m.exteriorLens.clone(),{name:'CAF fixed auxiliary clear lenses'});
   const simplified=!operating&&!p.articulated&&!p.heritage;
+  const utdc=p.id==='red17'&&!simplified?utdcFace:null;
   const crrc=isCRRC?crrcFaceLayout(p):null;
   const Z=(x,y,off=0)=>sign*(H-frontOffset(p,x,y)+off);
   const pr=offset=>Object.assign((x,y)=>[x,y,Z(x,y,offset)],{resolution:isCRRC?(simplified?[.405,.735]:lowDetail?[.160,.560]:[.132,.41]):simplified?[.447,.846]:lowDetail?[.409,.675]:[p.heritage?.155:.229,.590]});
@@ -104,6 +134,21 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
     }
     frame(b,k,a-f,c-f,b0+f,d+f,r+f,f*1.95,pr(off));
     b.shape(m.glass,rrect(a+f*.46,c+f*.46,b0-f*.46,d-f*.46,r),[],pr(off-.020));
+    if(operating&&!lowDetail){
+      // The inside gasket meets the same opening, but is part of the
+      // liner behind the glass rather than paint on the exterior nose.
+      frame(b,m.doorInset,a-.033,c-.033,b0+.033,d+.033,r+.024,.033,pr(-.066));
+      frame(b,m.rubber,a-.006,c-.006,b0+.006,d+.006,r+.006,.017,pr(-.039));
+      // Connect the two seals through the reveal. The opening stays at
+      // the edge of the glazing; no colored exterior paint can be seen
+      // through a gap between overlapping gaskets at a driver's angle.
+      const inner=rrect(a+.014,c+.014,b0-.014,d-.014,Math.max(.02,r-.012),5);
+      const i0=pr(-.041),i1=pr(off-.011);
+      for(let i=0;i<inner.length;i++){
+        const u=inner[i],v=inner[(i+1)%inner.length];
+        b.quad(m.rubber,i0(...u),i1(...u),i1(...v),i0(...v));
+      }
+    }
   };
   const wins=faceWindows(p,front,simplified);
   const hull=skinOutline(p), holes=wins.map(a=>rrect(...a));
@@ -188,9 +233,10 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
     const stripe=[[-lim(low),low],[lim(low),low],[lim(hi),hi],[-lim(hi),hi]];
     b.shape(m.exteriorColor,stripe,[],pr(.017));
     faceStitch(b,m.exteriorGrey,pr(.026),[[-lim(hi),hi],[lim(hi),hi]],.015);
+    if(utdc)utdcFront(b,m,p,Z,sign,wins,pr,lowDetail);
     const x=hw*.256;
-    frame(b,m.exteriorDark,-x,mid+.037,x,p.windowTop+.048,.064,.017,pr(.029));
-    if(!simplified)for(const s of [-1,1]){
+    if(!utdc)frame(b,m.exteriorDark,-x,mid+.037,x,p.windowTop+.048,.064,.017,pr(.029));
+    if(!simplified&&!utdc)for(const s of [-1,1]){
       const a=s*(x+.020),y=mid+.65,z=Z(a,y)+sign*.051;
       b.rod(m.chrome,[a,y-.48,z],[a,y+.44,z],.011,7);
       if(!lowDetail&&(isBlue||p.id==='red18'))endSafetyRails(b,m,p,Z,sign,s);
@@ -200,7 +246,7 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
         b.rod(m.exteriorGrey,[s*hw*.56,mid+.44,Z(s*hw*.56,mid+.44)+sign*.054],[o,mid+.44,zi],.018,6);
       }
     }
-    if(!simplified&&!lowDetail)bufferShroud(b,m,p,Z,sign);
+    if(!simplified&&!lowDetail&&!utdc)bufferShroud(b,m,p,Z,sign);
   }
   if(isPCC) {
     const y=externalStyle(p).band[1];
@@ -224,8 +270,8 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
   if(simplified)passengerEnd({b,m,p,atlas,sign,H,Z,window:wins[0],low:lowDetail});
   if(!simplified) {
     const textureRight=[sign,0,0];
-    const y=crrc?.sign.y??p.windowTop+(isT9?.448:isT8?.259:isT7?.246:isPCC?.169:isBlue?.298:.241);
-    const w=crrc?.sign.w??hw*(isT9?1.48:isPCC?1.09:isT7?1.32:isBlue?.956:isLegacy?.862:1.02),h=crrc?.sign.h??(isT9?.218:isPCC?.194:.181);
+    const y=utdc?.signY??crrc?.sign.y??p.windowTop+(isT9?.448:isT8?.259:isT7?.246:isPCC?.169:isBlue?.298:.241);
+    const w=utdc?.signWidth??crrc?.sign.w??hw*(isT9?1.48:isPCC?1.09:isT7?1.32:isBlue?.956:isLegacy?.862:1.02),h=utdc?.signHeight??crrc?.sign.h??(isT9?.218:isPCC?.194:.181);
     if(!isPCC||front){
       const rim=rrect(-w*.5-.032,y-h*.5-.031,w*.5+.032,y+h*.5+.031,.035,5);
       const edge=rrect(-w*.5-.017,y-h*.5-.016,w*.5+.017,y+h*.5+.016,.030,5);
@@ -238,20 +284,26 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
       for(let j=0;j<8;j++){
         const L=j/8,R=(j+1)/8,x0=sign*(-w*.5+w*L),x1=sign*(-w*.5+w*R),a=y-h*.5,c=y+h*.5;
         const proj=pr(.068);
-        b.quad(crrc?atlas.destination:atlas.material,proj(x0,a),proj(x1,a),proj(x1,c),proj(x0,c),[[mix(u0,u1,L),v0],[mix(u0,u1,R),v0],[mix(u0,u1,R),v1],[mix(u0,u1,L),v1]]);
+        b.quad(atlas.destination??atlas.material,proj(x0,a),proj(x1,a),proj(x1,c),proj(x0,c),[[mix(u0,u1,L),v0],[mix(u0,u1,R),v0],[mix(u0,u1,R),v1],[mix(u0,u1,L),v1]]);
       }
     }
-    const serialY=crrc?.serial.y??(isBlue?p.windowTop-.112:isT7?wins[0][1]-.28:isT8?1.025:isT9?1.117:isPCC?1.432:isLegacy?p.windowTop+.165:mid+.64);
-    const serialX=isBlue||isLegacy?-sign*hw*(isLegacy?.691:.585):isT7?-sign*hw*.548:0;
-    const serW=crrc?.serial.w??(isPCC?.356:isBlue||isLegacy?.372:.305);
+    const serialY=utdc?.serialY??crrc?.serial.y??(isBlue?p.windowTop-.112:isT7?wins[0][1]-.28:isT8?1.025:isT9?1.117:isPCC?1.432:isLegacy?p.windowTop+.165:mid+.64);
+    const serialX=utdc?-sign*utdc.serialX:isBlue||isLegacy?-sign*hw*(isLegacy?.691:.585):isT7?-sign*hw*.548:0;
+    const serW=utdc ? .306 : crrc?.serial.w??(isPCC?.356:isBlue||isLegacy?.372:.305);
     if(isCRRC){
       b.box(m.exteriorDark,serialX,serialY,Z(0,serialY)+sign*.046,serW+.017,crrc.serial.h+.013,.019);
       for(const s of [-1,1])faceBolt(b,m,Z,sign,s*(serW*.5-.013),serialY+.043,.005,.078);
     }
-    silk(b,atlas,'serial',[serialX,serialY,Z(serialX,serialY)+sign*.076],serW,crrc?.serial.h??.179,textureRight);
+    // The Blue Line's outside glass decal shouldn't be read backward
+    // from the driver's seat. Share the atlas but face it toward the platform.
+    const serialFace=isBlue?{rects:atlas.rects,material:m.blueSerial??=Object.assign(atlas.material.clone(),
+      {side:FrontSide,name:'outside Blue Line fleet numeral'})}:atlas;
+    silk(b,serialFace,'serial',[serialX,serialY,Z(serialX,serialY)+sign*.076],serW,utdc ? .128 : crrc?.serial.h??.179,textureRight);
     if(!p.articulated&&!p.heritage&&wins.length===3){
-      const wy=wins[1][3]-.138;
-      const wz=Z(0,wy)-sign*.042;
+      // The inside marker belongs on the header: it should not block
+      // the leftward rail/platform view from the seat.
+      const wy=operating?wins[1][3]+.072:wins[1][3]-.138;
+      const wz=Z(0,wy)-sign*(operating?.074:.042);
       b.box(m.rubber,0,wy,wz,.254,.081,.006);
       for(const k of [-1,1])silk(b,atlas,'exit',[0,wy,wz+sign*k*.004],.249,.075,[sign*k,0,0]);
       if(isCRRC){
@@ -264,7 +316,7 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
         silk(b,atlas,'exit',[0,y,Z(0,y)+sign*.041],.211,.036,textureRight);
       }
     }
-    if(!(front&&lights==='lead'))for(const {x,y,w,h,s} of wiperAnchors(p,wins))wiper(b,m,p,Z,x,y,w,h,s);
+    if(!(front&&lights==='lead'))for(const {x,y,w,h,s} of wiperAnchors(p,wins,front))wiper(b,m,p,Z,x,y,w,h,s);
   }
   if(isPCC) {
     const ly=front?1.198:1.438;
@@ -287,6 +339,17 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
         faceLamp(b,m,p,Z,x,y,.077,head);
         faceLamp(b,m,p,Z,s*hw*.775,y+.005,.047,tail,14);
         if(!simplified)faceLamp(b,m,p,Z,s*hw*.683,p.windowTop+.186,.034,lights==='lead'?'amber':'exteriorRedLens',12);
+      } else if(utdc){
+        // The older car can show red classification lamps and white
+        // headlights together. Keep those independent of the actual tail.
+        if(lights==='lead')m.utdcClass??=Object.assign(m.taillight.clone(),{
+          name:'01700 classification lights',emissiveIntensity:3.21});
+        const mark=lights==='lead'?'utdcClass':tail;
+        faceLamp(b,m,p,Z,s*utdc.lampX,utdc.lampY,.107,head);
+        faceLamp(b,m,p,Z,s*utdc.redX,utdc.lampY,.052,mark,14);
+        faceLamp(b,m,p,Z,s*utdc.redX,utdc.highY,.071,mark,14);
+        if(s===-sign)faceLamp(b,m,p,Z,s*.587,utdc.serialY,.038,lights==='lead'?'amber':'exteriorLens',12);
+        else faceLamp(b,m,p,Z,s*.602,utdc.highY,.053,'exteriorLens',14);
       } else if(isLegacy) {
         faceLamp(b,m,p,Z,x*1.05,y,.088,head);
         faceLamp(b,m,p,Z,x*.59,y+.018,.048,tail,16);

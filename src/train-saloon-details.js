@@ -27,6 +27,39 @@ export function trimWindow(b,m,p,s,a,c,detail){
  }
 }
 
+// CRRC information display: a glazed cassette projecting from the molded
+// side liner beside the big sash. It is not printed onto the carriage glass.
+export function sideDisplay(b,m,p,atlas,s,lo,hi,windows){
+ if(p.id!=='red'||hi-lo<2.32||!windows.length)return;
+ const inner=windows.find(([a,c])=>c-a>.77);
+ if(!inner)return;
+ const [a,c]=inner,turn=(((lo+hi)*.5)>0?1:-1);
+ const z=turn>0?a+.198:c-.198;
+ const y=Math.min(p.windowTop-.232,p.windowBottom+.405);
+ const W=.418,H=.271,loZ=z-W*.5,hiZ=z+W*.5,top=y+H*.5,low=y-H*.5;
+ const point=(u,v,t)=>[on(p,s,v,.089)-s*t,v,u];
+ // Molded return lands on the solid pier, filling a small part of the
+ // sash edge. Keep the waist of the cassette close to the liner rather
+ // than hanging a separate black monitor in the passenger aisle.
+ const ear=side=>side===turn?.047:.089;
+ for(const side of [-1,1]){
+  const e=side<0?loZ:hiZ,d=ear(side);
+  b.quad(m.ivory,point(e+side*d,p.windowBottom+.026,-.004),
+   point(e+side*.008,low+.001,.054),point(e+side*.008,top,.046),point(e+side*d,top+.051,-.004));
+ }
+ b.quad(m.ivory,point(loZ-ear(-1),top+.048,-.004),point(hiZ+ear(1),top+.048,-.004),
+  point(hiZ+.004,top,.049),point(loZ-.004,top,.049));
+ b.quad(m.ivory,point(loZ-ear(-1),p.windowBottom+.023,-.004),point(hiZ+ear(1),p.windowBottom+.023,-.004),
+  point(hiZ+.005,low,.055),point(loZ-.005,low,.055));
+ const x=on(p,s,y,.089),center=x-s*.036;
+ b.round(m.ivory,center,y,z,.026,H+.011,W+.015,.010);
+ b.round(m.rubber,center-s*.013,y+.002,z,.008,H-.014,W-.013,.0038);
+ b.round(m.lcdFace,center-s*.0173,y+.002,z,.003,H-.024,W-.028,.0014);
+ silk(b,atlas,'sideLCD',[center-s*.0195,y+.002,z],W-.038,H-.037,[0,0,s]);
+ b.rod(m.doorInset,[center-s*.008,top+.002,z-.178],[center-s*.008,top+.002,z+.178],.0026,6);
+ b.box(m.wallSeam,x-s*.014,p.windowBottom+.020,z,.011,.005,W+.061);
+}
+
 export function printedWindowCards(b,m,p,atlas,s,lo,hi,windows){
  if(p.heritage||hi-lo<1.58)return;
  const cells=[];

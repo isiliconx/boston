@@ -3,6 +3,7 @@
 // B: firsthand photo sets linked in docs/stations.md.
 // C: Brookline/MBTA March 2026 sheets 15, 17–24, adapted within the existing deck.
 const fittings={
+ 'Green-B/bostonuniversitycentral':{barrier:'campusIron'},
  'Green-B/blandfordstreet':{outbound:'none',shelterBench:false,barrier:'low',paving:'asphalt'},
  'Green-B/packardscorner':{outbound:'none',shelterBench:false,barrier:'splitWall',paving:'asphalt'},
  'Green-B/griggsstreet':{outbound:'none',shelterBench:false,barrier:'splitWall',paving:'asphalt',junction:[.82]},

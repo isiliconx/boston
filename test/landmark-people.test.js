@@ -14,7 +14,7 @@ const places=[common,state,copley,wharf];
 test('riders round district corners inside each walkable corridor with no looping jumps',()=>{
  for(const district of places){
   const {cast,graph}=sceneWalks(district);
-  assert(cast.length<=12);
+  assert(cast.length<=14);
   for(const {walk,id} of cast){
    if(!walk)continue;
    let old=walk.sample(0),meters=0,idle=0,high=0;
@@ -66,7 +66,7 @@ test('street actors hold position under reduced motion, offer local traffic poin
 });
 
 test('pedestrians yield before a stationary viewpoint, keep period after skipped frames, and never obstruct the Old State House portal',()=>{
- const group=new Group(),rows=[],crowd=streetPeople({district:state,group,look:'medium',actorFactory(o){const r=makeFake(o);rows.push(r);return r[0]}});
+ const group=new Group(),rows=[],crowd=streetPeople({district:state,group,quality:'medium',actorFactory(o){const r=makeFake(o);rows.push(r);return r[0]}});
  const cam=new PerspectiveCamera(66,1.7,.05,800);
  const n=rows[0][0].root.position;
  cam.position.set(n.x,1.72,n.z+1.1);
@@ -131,6 +131,21 @@ test('the guide never walks through someone standing at a view',()=>{
     const sep=Math.hypot(at[0]-person.view.at[0],at[1]-person.view.at[1]);
     assert(sep>1.27,district.id+' visitor '+person.id+' from view: '+sep);
    }
+  }
+ }
+});
+
+test('new chat pairs have elbow room along the public walks at every quality tier',()=>{
+ for(const district of places)for(const quality of ['low','medium','high']){
+  const {cast,graph}=sceneWalks(district,quality),ids=new Set(cast.map(a=>a.id));
+  assert.equal(ids.size,cast.length);
+  assert(cast.length<=(quality==='low'?9:quality==='high'?18:14));
+  const chat=cast.filter(a=>a.view?.chat);
+  assert.equal(chat.length,2);
+  assert(Math.hypot(chat[0].view.at[0]-chat[1].view.at[0],chat[0].view.at[1]-chat[1].view.at[1])>1.35);
+  for(const p of chat){
+   const a=graph.nearest(p.view.at);
+   assert(a.d<a.e.r+.12,district.id+' chat pair must stay on public walking surface');
   }
  }
 });

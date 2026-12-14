@@ -3,7 +3,7 @@ import {ConnectedView,pickOpening,passageLook,WALK_PITCH} from './continuous-vie
 import {setWorkingEnd,startsEmpty,consistAim} from './reverse-cab.js';
 import {ArrivalView} from './arrival-view.js';
 import {rampSightline} from './harvard-ramps.js';
-import {canPrepare,queuePrograms,finishPrograms} from './program-prep.js';
+import {canPrepare,queuePrograms,finishPrograms,openingDrawList,platformPrograms} from './program-prep.js';
 import {doorwayField,speakerField} from './cabin-ear.js';
 import {drawingSize} from './drawing-size.js';
 import {PeopleFrustum} from './skin-budget.js';
@@ -95,9 +95,9 @@ export class World{
     if(!canPrepare(this.renderer))return;
     const {scene,camera,view,walker,train,quality}=this;
     const car=view==='passenger'&&!walker.outside&&!walker.cross?train.cars[this.carIndex]:null;
-    // The reflected carriage has no station lamps. Queue that lighting
-    // variant on its actual target before the scene. A frustum-only
-    // warm-up stutters when the passenger walks out onto the platform.
+    // Mirror and direct views keep the same station light count. Queue
+    // the actual reflection target before the visible scene: that covers
+    // any hidden trim and also the separate Low output color space.
     const mirror=this.windowMirror.queueOpening(scene,camera,car,quality,target=>
       queuePrograms(this.renderer,scene,camera,target,car.group),onFoot);
     const jobs=[...mirror,...this.preparePrograms()];
@@ -111,8 +111,8 @@ export class World{
       jobs.push(...this.preparePrograms(scene,variants));
     }
     if(entry){
-      const pair=this.sightlines(entry),passage=entry.hall.scene,models=[];
-      passage.traverse(o=>{if(o.material)models.push(o)});
+      const pair=this.sightlines(entry),passage=entry.hall.scene;
+      const models=openingDrawList(passage,entry.hall.street?.root);
       // The view through the opening is always linear even when the main
       // buffer is sRGB on a low-power device. Prepare the correct variants.
       jobs.push(...queuePrograms(this.renderer,passage,camera,pair.a.target,models));
@@ -168,14 +168,16 @@ export class World{
     // Once out of sight the old one must not keep two sets of rolling stock
     // in VRAM. Platform walkers remain owned by the station until transfer.
     for(const car of this.train.cars)car.group.visible=false;
-    this.departedDisposed=true;this.cabinet.dispose();this.train.dispose();
+    this.departedDisposed=true;this.cabinet.dispose();
+    this.platformPrograms??=platformPrograms(this.renderer);
+    this.train.dispose(this.platformPrograms.release);
   }
   setIncoming(info){
     const valid=info?.visible&&info.path&&info.vehicle;
     const key=valid?info.vehicle.id+'/'+info.path.id:null;
     if(this.incoming&&key!==this.incoming.key){
       this.platformPeople.releaseConsist?.(this.incoming.train);
-      this.incoming.people.dispose();this.incoming.train.dispose();this.incoming=null;
+      this.incoming.people.dispose();this.incoming.train.dispose(this.platformPrograms?.release);this.incoming=null;
     }
     if(!key)return;
     if(!this.incoming){
@@ -197,7 +199,7 @@ export class World{
   setReturning(info,frame){
     const key=info?.visible&&info.path&&info.vehicle?info.vehicle.id+'/'+info.path.id:null;
     if(this.returning&&key!==this.returning.key){
-      this.returning.people.dispose();this.returning.train.dispose();this.returning=null;
+      this.returning.people.dispose();this.returning.train.dispose(this.platformPrograms?.release);this.returning=null;
     }
     if(!key)return;
     if(!this.returning){
@@ -246,6 +248,7 @@ export class World{
     if(!sameRoster)this.platformPeople.dispose();
     this.commuters.dispose();
     this.cabinet.dispose();this.train.dispose();
+    this.platformPrograms?.dispose();this.platformPrograms=null;
     // An empty arrival deck has no hidden driving stock. The first arrival
     // becomes the actual train object only after the doorway crossing.
     this.train=empty?{cars:[],total:0,dispose(){}}:this.incoming.train;
@@ -620,7 +623,13 @@ export class World{
       }else this.connection?.hide();
       this.prepassCalls=renderer.info.render.calls;this.prepassTriangles=renderer.info.render.triangles;
       renderer.info.reset();
-      if(this.optics&&!this.ungraded)this.optics.draw(hall.scene,camera,open?0:1-light,open?night:night*light,null,this.lens);
+      if(this.optics&&!this.ungraded){
+       const street=this.passage.street,stationFloor=!street||street.stage!=='outside';
+       const common=hall.profile?.gateway?.def?.id==='common';
+       const floor=stationFloor?{height:1.60,tolerance:.127,strength:.17,wet:0}:
+        {height:1.60,tolerance:common?.30:.223,strength:common?.038+.148*wet:.086+.417*wet,wet};
+       this.optics.draw(hall.scene,camera,open?0:1-light,open?night:night*light,floor,this.lens);
+      }
       else renderer.render(hall.scene,camera);
     }
     // Train sound leaks into the passage from the platform ends. No
@@ -764,7 +773,10 @@ export class World{
             rain>.15?{height:delta+.16,tolerance:.65,strength:.32*rain,wet:rain}:null;
           const motion=mode==='passenger'&&!this.reduced&&!a.cross&&run.speed>.35?
             {car:train.cars[this.carIndex],speed:run.speed}:null;
-          this.optics.draw(scene,camera,tunnel,night,floor,this.lens,motion);
+          const lamps=tunnel>.025||night>.04?{
+            main:visible?train:null,next:incoming?.train,back:returning?.train,other:this.opposing.active
+          }:null;
+          this.optics.draw(scene,camera,tunnel,night,floor,this.lens,motion,lamps);
         }
         else renderer.render(scene,camera);
       }finally{this.peopleFrustum.end()}
@@ -805,6 +817,6 @@ export class World{
     this.inputAbort.abort();this.releaseThreshold();this.releaseKeys?.();this.cabinet.dispose();
     this.windowMirror.dispose();this.platformSigns.dispose();this.setIncoming(null);this.setReturning(null);this.platformPeople.dispose();
     this.bridge.dispose();this.commuters.dispose();this.rail.dispose();this.train.dispose();this.city.dispose();this.opposing.dispose();this.atmo.dispose();
-    this.riderPrograms?.dispose();this.optics?.dispose();this.scene.clear();this.renderer.resetState();this.renderer.dispose();
+    this.platformPrograms?.dispose();this.riderPrograms?.dispose();this.optics?.dispose();this.scene.clear();this.renderer.resetState();this.renderer.dispose();
   }
 }

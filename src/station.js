@@ -80,7 +80,7 @@ function smallShelter(b,x,y,d,w,l,p,side,bright,post=true){
   for(const a of [0,.27,1.17,h-.03])b.box(alum,x+side*(w*.5-.035),y+a,z,.078,.046,l);
   if(post) bench(b,x+side*w*.17,y,z,side,{modern:true,bright});
   lamp(b,x,y+h-.13,z,.18,Math.min(1.13,l*.5),{bright:false});
-  if(p.streetKit)fitStreetShelter(b,p.streetKit,x,y,d,w,l,h);
+  if(p.streetKit)fitStreetShelter(b,p.streetKit,x,y,d,w,l,h,side);
 }
 function largeShelter(b,deck,begin,end,p,bright,y,maxD,quality) {
   const hasRib=p.shelter==='rib',slant=p.shelter==='slant',peak=p.shelter==='peak',taper=p.shelter==='taper';
@@ -322,14 +322,20 @@ function addPlatformDeck(b,p,deck,stop,begin,end,y,inside,bright,quality,directi
     b.strip(begin,end,[(d,s)=>[back(d,s)-side*.085,minTrackY],(d,s)=>[back(d,s),y-.009]],trackLedge,{tileU:1.25,tileD:2.3,shade:cutLight});
   } else if(!inside) {
     b.strip(begin,end,[(d,s)=>[back(d,s),-1.12],(d,s)=>[back(d,s),y]],nose,{tileU:1.3,tileD:1.75,shade:cutLight});
-    const guard=surface('steel',p.column,bright*.52), cement=surface('concrete','#91978b',bright*.4,ds);
+    // From the curb side a single front-facing strip leaves orphan
+    // posts. Use closed profiles for generic rear rails on both platforms.
+    const guard=surface('steel',p.column,bright*.52,ds), cement=surface('concrete','#91978b',bright*.4,ds);
     if(p.kind!=='charles'&&!streetRearBarrier(b,p.streetLayout,deck,begin,end,y,direction)){
       b.strip(begin,end,[(d,s)=>[back(d,s),y],(d,s)=>[back(d,s),y+.14]],cement,{tileU:.14,tileD:3.0});
       for(let d=begin+.2;d<end;d+=2.15){
         const x=back(d,b.frameAt(d).spacing??4.35);
         b.box(guard,x,y+.59,d,.047,1.18,.05);
       }
-      for(const h of [.26,.66,1.14])b.strip(begin,end,[(d,s)=>[back(d,s),y+h],(d,s)=>[back(d,s),y+h+.032]],guard,{tileU:.08,tileD:2.1});
+      for(const h of [.26,.66,1.14]){
+        const r=h>1?.023:.016;
+        b.strip(begin,end,[[0,0],[1,0],[1,1],[0,1],[0,0]].map(([u,v])=>
+          (d,s)=>[back(d,s)+r*(2*u-1),y+h+v*.037]),guard,{tileU:.172,tileD:2.1});
+      }
     }
   }
   for(const d of [begin,end]){

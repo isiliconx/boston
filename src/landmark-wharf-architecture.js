@@ -1,3 +1,4 @@
+import {chartFinishing,customFinishing} from './landmark-wharf-craft.js';
 import {atlanticStreet} from './landmark-wharf-atlantic.js';
 import {eastShore,eastBoston,cityBehind} from './landmark-wharf-survey.js';
 const C=.9781476,S=.2079117,YAW=.2094395;
@@ -214,28 +215,28 @@ function warehouse(k,m,params){
  b(l/2,.22,.055,l+.22,.44,.18,m.plinth);
  b(l/2,e-.085,.079,l+.19,.17,.22,m.granite);
  const bays=Math.round(l/bay),floorCount=Math.ceil((e-2.6)/3.05);
- for(let i=0;i<bays;i++){
-  let u=(i+.5)*l/bays;
+ if(style==='chart')for(let i=0;i<bays;i++){
+  const u=(i+.5)*l/bays;
   for(let j=0;j<floorCount;j++){
    const ground=j===0,y=ground?1.6:1.65+j*2.89;
    const w=ground?1.51:1.18,h=ground?2.64:1.55;
    frontWindow(f,m,u,y,.04,w,h,{style,lit:noise(i*19+j*3+l)>.76,glass:ground&&i%3===1?m.glass:undefined,arch:j===0});
-   if(j||style==='chart'){
+   if(j===0){
     b(u-w*.5-.22,y,.105,.32,h,.045,j?'#333b37':0x424841);
     b(u+w*.5+.22,y,.105,.32,h,.045,m.iron);
-    for(let r=-3;r<=3;r++)b(u,y+r*.14,.112,w,.012,.03,m.steel);
+    for(let r=-2;r<=2;r++)b(u,y+r*.42,.112,w,.018,.03,m.steel);
    }
   }
   if(i%3===0)b(u,4.43,-d-.055,1.28,1.63,.08,m.darkGlass);
  }
  for(let g=0;g<4;g++)for(let j=0;j<floorCount;j++){
   const v=(-d)*(g+.5)/4,y=1.45+j*2.89;
-  sidePane(f,m,.032,y,v,1.18,j?1.55:2.14,-1,m.darkGlass);
-  sidePane(f,m,l-.025,y,v,1.18,j?1.55:2.14,1,m.darkGlass);
+
+  sidePane(f,m,l+.025,y,v,1.18,j?1.55:2.14,1,m.darkGlass);
  }
- for(let u=3.17;u<l;u+=6.53){
-  b(u,h+.23,-d*.61,.55,.73,.61,material);
-  b(u,h+.65,-d*.61,.66,.16,.69,m.granite);
+ if(style!=='chart')for(const u of [7.83,15.66,23.48,47.35,55.14,62.96]){
+  b(u,h-.127,-d*.61,.55,1.521,.61,m.brick);
+  b(u,h+.65,-d*.61,.66,.16,.69,m.chart);
  }
  if(sign){
   const label=m.labelMaterial([sign],'#e8dfc9','#582f25',46,'bold');
@@ -264,10 +265,10 @@ export function chartHouse(k,m){
  roofline(roofMesh,f,m.roof,-2.66,.17,-6.01,-3.74,2.45,3.42);
  roofline(roofMesh,f,m.roof,-2.66,.17,-3.74,-1.40,3.42,2.47);
  roofMesh.face(m.paintGreen,[p(-2.659,2.454,-1.4),p(-2.659,3.41,-3.74),p(-2.659,2.454,-6.01)]);
- const label=m.labelMaterial(['CHART HOUSE'],'#ddc694','#30383b',64);
+ const label=m.labelMaterial(['CHART HOUSE'],'#edd6a3','#282b32',77,'bold');
  b(-.155,8.05,-5.67,7.14,.91,.097,label,-Math.PI*.5);
- const letter=m.labelMaterial(['SEAFOOD   ·   STEAKS'],'#d0b784','#30383b',40);
- b(-.154,7.08,-5.67,6.16,.56,.087,letter,-Math.PI*.5);
+ const letter=m.labelMaterial(['SEAFOOD  •  STEAKS  •  PRIME RIB'],'#e1c691','#282b32',54);
+ b(-.154,7.08,-5.67,7.14,.56,.087,letter,-Math.PI*.5);
  sidePane(f,m,-2.616,1.4,-3.54,1.73,1.43,-1,m.entranceGlass);
  b(-2.65,1.02,-2.09,.084,1.96,.75,m.entranceGlass);
  b(-2.72,.97,-2.35,.039,.095,.17,m.zinc);
@@ -297,6 +298,7 @@ export function chartHouse(k,m){
    }
   }
  }
+ chartFinishing(k,m,f,roofMesh);
  roofMesh.finish();
 }
 export function customHouseBlock(k,m){
@@ -321,34 +323,7 @@ export function customHouseBlock(k,m){
   mesh.face(m.roof,[p(u-1.51,14.75,-18.2),p(u-1.51,14.75,-11.1),p(u,16.17,-11.1),p(u,16.17,-18.2)]);
   mesh.face(m.roof,[p(u,16.17,-18.2),p(u,16.17,-11.1),p(u+1.51,14.75,-11.1),p(u+1.51,14.75,-18.2)]);
  }
- // The dark iron shutters, big rectangular loading bays and horizontal
- // granite courses are characteristic of the seven adjoining warehouses.
- for(let i=0;i<6;i++){
-  const u=11.82+i*11.82;
-  b(u,6.22,.11,.18,11.99,.27,m.granitePale);
-  const rim=(x)=>[p(x,12.02,-.05),p(x,16.52,-9.95),p(x,12.02,-19.87)];
-  mesh.face(m.granite,rim(u-.071));mesh.face(m.granite,rim(u+.071).reverse());
-  k.rod(p(u,12.05,-.055),p(u,16.51,-9.95),.11,m.granitePale,6);
-  k.rod(p(u,16.51,-9.95),p(u,12.05,-19.87),.11,m.granitePale,6);
- }
- for(const y of [3.06,6.08,8.97,11.76])b(35.5,y,.126,71.18,.115,.25,m.granitePale);
- for(let i=0;i<7;i++){
-  const u=5.8+i*9.89; b(u,1.71,.216,1.57,3.05,.1,m.darkGlass);
-  b(u,2.79,.31,1.68,.28,.24,m.granitePale);
-  b(u,1.23,.29,1.92,.084,.28,m.granitePale);
-  for(const u2 of [u-.91,u+.91])b(u2,1.56,.24,.17,2.99,.31,m.granitePale);
- }
- const board=m.labelMaterial(['CUSTOM HOUSE BLOCK','LONG WHARF • BOSTON'],'#ddd9c6','#303830',28);
- b(35.5,3.83,.25,6.3,.77,.046,board);
- for(const u of [32.9,37.9]){
-  b(u,1.29,.234,.71,2.58,.68,m.granite);
-  b(u,.14,.235,.84,.28,.74,m.granitePale);
-  b(u,2.61,.24,.83,.18,.78,m.granitePale);
- }
- b(35.4,2.85,.245,5.82,.28,.66,m.granite);
- b(35.4,1.51,.117,3.90,2.12,.11,m.glass);
- for(const u of [34.2,35.41,36.62])b(u,1.45,.220,.049,2.17,.07,m.zinc);
-
+ customFinishing(k,m,f,mesh);
  // Harbor-facing end received period masonry, not street-facing glass.
  for(const y of [3.08,6.10,8.97,11.85])b(71.14,y,-9.95,.19,.12,20.18,m.granitePale);
  mesh.finish();
@@ -561,10 +536,7 @@ export function contextBuildings(k,m){
  tower(k,m,-121,-215,24,34,24,0,.69);
  tower(k,m,-158,-226,34,59,28,0,.70);
  tower(k,m,-150,-117,32,37,24,0,.58);
- // Sail loft mass on Lewis Wharf behind the marina and Columbus Park.
- const f=frameAt(k,112,-233),{b}=f;
- b(73,4.24,-8.2,104,8.48,20,m.brick);b(73,9.17,-8.2,104,1.36,20,m.slate);
- for(let i=0;i<27;i++)for(const y of [2.31,5.34,7.75])b(23+i*3.78,y,1.86,1.33,1.6,.095,m.finish);
+ commercialWharf(k,m);
  // Custom House Tower, a distinct pale stepped landmark, not a generic tower.
  const fx=frameAt(k,-330,15),{b:cb}=fx;
  cb(0,9.04,0,23,18.08,32,m.granitePale);cb(0,52,0,14.9,80,16,m.granitePale);
@@ -605,4 +577,94 @@ function farNeighborhood(k,m){
   }
  }
  build(k.quality==='low'?eastBoston.slice(0,117):eastBoston,true);build(k.quality==='low'?cityBehind.slice(0,73):cityBehind,false);walls.finish();roof.finish();
+}
+
+// The view *across* the slip from Long Wharf. Use the long granite
+// warehouse's actual diagonal, not the alignment of Custom House Block.
+// Local axes from the bundled waterfront footprint 31963; heights are
+// relative to the quay. The much smaller yacht club sits on pilings.
+function commercialWharf(k,m){
+ const L=Math.hypot(128.2,50.6),a=-Math.atan2(50.6,128.2),C=Math.cos(a),S=Math.sin(a);
+ const p=(u,y,v)=>[76.5+u*C+v*S,y,-270.2-u*S+v*C];
+ const b=(u,y,v,w,h,d,mat)=>k.box(...p(u,y,v),w,h,d,mat,a);
+ const mesh=batchFaces(k),{face}=mesh;
+ const panel=(u,y,v,w,h,mat)=>face(mat,[p(u-w/2,y-h/2,v),p(u+w/2,y-h/2,v),p(u+w/2,y+h/2,v),p(u-w/2,y+h/2,v)]);
+ const roof=(start,end,z,d,y,r,mat)=>{
+  const ridge=z-d/2;
+  face(mat,[p(start,y,z),p(end,y,z),p(end,r,ridge),p(start,r,ridge)]);
+  face(mat,[p(start,r,ridge),p(end,r,ridge),p(end,y,z-d),p(start,y,z-d)]);
+  for(const x of [start,end]){
+   const v=[p(x,y,z),p(x,r,ridge),p(x,y,z-d)];
+   face(m.granite,x===start?v:v.reverse());
+  }
+ };
+ // A granite gable and deep eaves, with a semicircular attic opening.
+ b(L*.5,5.80,-9.15,L,12.1,18.3,m.granite);
+ b(L*.5,11.82,-9.15,L+.28,.33,18.8,m.granitePale);
+ b(L*.5,.117,-9.15,L+.12,.37,18.38,m.plinth);
+ roof(-.08,L+.08,.19,18.68,11.97,16.22,m.roof);
+ b(L*.5,16.24,-9.14,L+.23,.15,.34,m.zinc);
+ const center=p(L+.14,12.34,-9.15);
+ for(let j=0;j<12;j++){
+  const point=q=>p(L+.14,12.34+Math.sin(q)*1.8,-9.15-3.01*Math.cos(q));
+  face(m.darkGlass,[center,point(j*Math.PI/12),point((j+1)*Math.PI/12)]);
+ }
+ for(let level=0;level<3;level++){
+  const y=2.31+3.36*level;
+  for(const z of [-15,-11,-7,-3.2])b(L+.09,y,z,.19,1.79,1.71,m.darkGlass);
+  b(L+.82,y-1.03,-9.15,1.68,.23,10.8,m.slate);
+  b(L+1.61,y-.31,-9.15,.118,.10,10.8,m.iron);
+  for(let j=0;j<9;j++)b(L+1.61,y-.63,-13.72+j*1.16,.091,.84,.095,m.iron);
+ }
+ const bays=28,pitch=L/bays;
+ for(let i=0;i<bays;i++){
+  const u=(i+.5)*pitch;
+  // Recessed balcony stacks alternate with paired granite openings.
+  for(let j=0;j<3;j++){
+   const y=2.37+j*3.53,s=i%2===0;
+   const pane=(i*9+j*5)%13<2?m.warmGlass:(i+j)%6===0?m.blueGlass:m.darkGlass;
+   if(s){
+    panel(u,y,.07,2.21,2.36,pane);panel(u,y+.01,.11,.10,2.29,m.paint);
+    b(u,y-1.11,.55,3.05,.165,1.11,m.iron);
+    b(u,y-.27,1.054,3.05,.09,.092,m.iron);
+    for(const d of [-1.478,0,1.478])b(u+d,y-.673,1.054,.087,.89,.089,m.iron);
+   }else for(const d of [-1.048,1.048]){
+    panel(u+d,y,.064,1.285,1.84,pane);
+    panel(u+d,y+.92,.087,1.55,.213,m.granitePale);
+    panel(u+d,y-.92,.087,1.57,.156,m.granitePale);
+   }
+  }
+  if(i%2===0){
+   const tall=i%8===4,h=tall?16.45:14.05,v=tall?.48:-.56;
+   b(u,(h+11.71)*.5,v-2.96,4.43,h-11.71,5.94,m.brick);
+   b(u,h,v-2.96,4.77,.22,6.20,m.slate);
+   panel(u,h-1.06,v+.05,3.68,1.55,m.darkGlass);
+   for(const d of [-1.78,-.89,.0,.89,1.78])panel(u+d,h-1.06,v+.093,.103,1.64,m.finish);
+   if(tall)b(u+1.909,h+.43,-3.9,.658,1.08,.84,m.brick);
+  }
+ }
+ // The lower white clubhouse, gables, dark yacht-club trim and supports
+ // below the first floor leave the main warehouse visible behind it.
+ for(const [x,z,w,d,e,h] of [[187.7,-191.5,18.7,13.8,6.4,8.4],[204.0,-191.0,13.7,12.6,5.9,7.77],[216.4,-195.2,11.6,13.1,5.47,7.11]]){
+  const ang=.202,c=Math.cos(ang),s=Math.sin(ang),q=(u,y,v)=>[x+c*u+s*v,y,z-s*u+c*v];
+  const box=(u,y,v,X,Y,Z,M)=>k.box(...q(u,y,v),X,Y,Z,M,ang);
+  box(0,1.43,0,w,2.86,d,m.stripe);
+  box(0,(e+2.9)/2,0,w,e-2.9,d,m.paint);
+  box(0,2.8,.66,w+.61,.22,d+2.07,m.stripe);
+  for(const t of [-1,1]){
+   const outer=t*(w*.5+.36);
+   const side=[q(outer,e,d*.53),q(0,h,d*.53),q(0,h,-d*.53),q(outer,e,-d*.53)];
+   face(m.paintGreen,t>0?side.reverse():side);
+  }
+  face(m.paint,[q(-w/2,e,d*.50),q(w/2,e,d*.50),q(0,h,d*.50)]);
+  const count=Math.floor(w/2.72);
+  for(let j=0;j<count;j++){
+   const u=(j-(count-1)*.5)*2.72;
+   box(u,1.54,d*.5+.1,1.85,1.81,.226,m.darkGlass);
+   box(u,4.36,d*.5+.1,1.904,1.65,.208,m.stripe);
+   box(u,4.36,d*.5+.218,1.706,1.36,.061,m.blueGlass);
+   box(u-.83,.09,d*.5+1.07,.289,4.6,.312,m.wood);
+  }
+ }
+ mesh.finish();
 }

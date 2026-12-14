@@ -1,4 +1,6 @@
-// Original tile, brick, slate and granite textures, generated on demand.
+import {dressedStone,warehouseSurface} from './street-fabric.js';
+// Calibrated scans for the pavers and red walls; all other wharf textures
+// are generated in local metres on demand.
 export function makeWharfMaterials(k){
  const T=k.THREE, owned=[];
  const add=m=>{owned.push(m);return m};
@@ -40,6 +42,7 @@ export function makeWharfMaterials(k){
  const ground=(id,color,mortar,cols,rows,j,mode,roughness=.9)=>m(0xffffff,roughness,0,{map:tex(id,color,mortar,cols,rows,j,mode)});
  function masonry(id,color,mortar,cols,rows,width,height,gr=.16,mode='run'){
   const pattern=tex(id,color,mortar,cols,rows,gr,mode),out=m(0xffffff,.89);
+  if((id===4||id===5)&&warehouseSurface(out,pattern,id===4?1.11:.919))return out;
   out.onBeforeCompile=s=>{
    s.uniforms.wharfMasonry={value:pattern};
    s.vertexShader='varying vec3 vWharfPos; varying vec3 vWharfNormal;\n'+s.vertexShader;
@@ -50,8 +53,8 @@ export function makeWharfMaterials(k){
       wharfPos=instanceMatrix*wharfPos;
       wharfNormal=mat3(instanceMatrix)*wharfNormal;
     #endif
-    vWharfPos=(modelMatrix*wharfPos).xyz;
-    vWharfNormal=mat3(modelMatrix)*wharfNormal;
+    vWharfPos=wharfPos.xyz;
+    vWharfNormal=wharfNormal;
    `);
    s.fragmentShader='uniform sampler2D wharfMasonry; varying vec3 vWharfPos; varying vec3 vWharfNormal;\n'+s.fragmentShader;
    s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>',`
@@ -67,8 +70,8 @@ export function makeWharfMaterials(k){
   return out;
  }
  const grey=ground(1,[153,149,139],[104,105,97],4,5,.18,'run');
- const paving=ground(2,[166,157,143],[106,104,94],5,6,.12,'run');
- const pavers=ground(3,[142,87,72],[103,91,74],13,21,.11,'run');
+ const paving=add(dressedStone('slabs',3.1,3.1,.87)??ground(2,[166,157,143],[106,104,94],5,6,.12,'run'));
+ const pavers=add(dressedStone('harborwalk',2.7,2.6,.97)??ground(3,[142,87,72],[103,91,74],13,21,.11,'run'));
  const brick=masonry(4,[151,92,70],[120,103,88],10,23,2.32,1.71);
  const chart=masonry(5,[141,82,62],[105,91,74],10,24,2.34,1.64);
  const granite=masonry(6,[151,145,128],[106,102,93],6,7,5.34,2.79,.19);
@@ -78,11 +81,12 @@ export function makeWharfMaterials(k){
  const granitePale=masonry(9,[180,177,157],[112,111,104],7,8,6.68,3.79,.12);
  const mulch=ground(10,[72,92,49],[75,90,56],24,29,.20,'run');
  const road=ground(11,[66,69,66],[61,65,63],1,1,.34,'stack');
- const plaza=ground(12,[164,159,145],[109,109,100],4,4,.13,'stack',.82);
+ const plaza=add(dressedStone('slabs',3.35,3.35,.96)??ground(12,[164,159,145],[109,109,100],4,4,.13,'stack',.82));
  const timber=ground(13,[125,106,83],[77,71,63],15,2,.19,'board');
  const concrete=masonry(14,[175,171,150],[123,125,108],4,6,17.2,10.1,.12,'stack');
  function glazed(id,color,roughness,metalness,interior){
   const pane=m(color,roughness,metalness);
+  if(id!==6)pane.userData.cityGlazing=true;
   pane.onBeforeCompile=s=>{
    s.vertexShader='varying vec2 vWharfGlassUv; varying vec3 vWharfGlassCenter; varying vec3 vWharfGlassWorld;\n'+s.vertexShader;
    s.vertexShader=s.vertexShader.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>

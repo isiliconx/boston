@@ -11,6 +11,9 @@ import {tailorMaterial} from './rider-weave.js';
 import {makeWornBag} from './people-bags.js';
 import {faceAccessory,fitAccessory} from './rider-wear.js';
 import {attachGait} from './people-gait.js';
+import {personShadow} from './people-shadow.js';
+import {groundedFinish,skinBalance,tameEyeReflectance} from './people-finish.js';
+import {posturePhrase} from './people-idle.js';
 import {attachCabinArms} from './people-arms.js';
 import {peopleModels,whenPeopleReady} from './people-assets.js';
 
@@ -51,18 +54,6 @@ export function crowdRandom(seed){
  return ()=>{seed=Math.imul(seed,1664525)+1013904223|0;return (seed>>>0)/4294967296;};
 }
 const tuned=new Map(), grayscale=new Map(), localSurfaces=new Map();
-let shadowTexture=null;
-function texShadow(){
- if(shadowTexture||typeof document==='undefined')return shadowTexture;
- const c=document.createElement('canvas');c.width=c.height=64;
- const q=c.getContext('2d'), g=q.createRadialGradient(32,32,5,32,32,31);
- // One broad ambient penumbra and two much tighter articulated shoe
- // contacts. Keep the dark core under the sole as the heel lifts.
- g.addColorStop(0,'rgba(9,10,14,.75)');g.addColorStop(.36,'rgba(9,10,14,.54)');
- g.addColorStop(.70,'rgba(7,9,12,.16)');g.addColorStop(1,'rgba(8,10,14,0)');
- q.fillStyle=g;q.fillRect(0,0,64,64);
- shadowTexture=new T.CanvasTexture(c);return shadowTexture;
-}
 function textileMap(map,finish){
  if(!map?.image||typeof document==='undefined')return map;
  const key=map.uuid+'/'+(finish??'plain');
@@ -120,21 +111,25 @@ function materialFor(m,style,i,near){
  if(/shoes01/.test(n)&&i!==1)c.color.multiplyScalar(.45);
  if((n.includes('original bottom')||n.includes('tailored trousers'))&&style.bottom)c.color.setHex(style.bottom);
  if(n.endsWith('.body')||n.includes('skin')){
-  if(style.skin)c.color.multiply(new T.Color(style.skin));
+  skinBalance(c,style.skin);
   if(n.endsWith('.body'))organicSurface(c,{style:i,near});
-  c.roughness=Math.max(.63,c.roughness);c.envMapIntensity=.51;
+  groundedFinish(c,'skin',{style:i,near});
  }
  if(/hair roots|short01|ponytail|afro01/.test(n)&&style.hair)c.color.multiply(new T.Color(style.hair));
  if(n.endsWith('afro01'))c.alphaTest=.135;
- if(/\.(short01|ponytail01|afro01)$/.test(n))organicSurface(c,{hair:true,style:i,near});
+ if(/\.(short01|ponytail01|afro01)$/.test(n)){
+  organicSurface(c,{hair:true,style:i,near});
+  groundedFinish(c,'hair',{style:i,near});
+ }
  if(n.includes('.eyebrow')||n.includes('.eyelashes')){
   // These two single-sheet hair cards encode individual hair coverage in
   // alpha. A binary cut erased eyebrows and fused eyelashes at a distance.
   c.transparent=true;c.depthWrite=false;c.forceSinglePass=true;
   c.alphaTest=.046;c.opacity=n.includes('.eyebrow')?.91:.735;c.roughness=.91;
  }
- if(n.endsWith('.low-poly'))riderEyes(c,i);
- if(/top|bottom|casualsuit|elegantsuit/.test(n))c.envMapIntensity=.60;
+ if(n.endsWith('.low-poly')){riderEyes(c,i);tameEyeReflectance(c);}
+ if(/(original (top|bottom|tailored)|satin full-length|tailored trousers)/.test(n))groundedFinish(c,'cloth',{style:i,near});
+ if(/\.shoes0/.test(n))groundedFinish(c,'shoe',{style:i,near});
  c.needsUpdate=true;tuned.set(key,c);return c;
 }
 // Fill for the platform and carriage only applies to people. Under daylight
@@ -276,14 +271,14 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
  root.name='Rider · '+look.name;
  const isBrowser=typeof document!=='undefined';
  let disposed=false, rig=null,mixer=null,head=null, pelvis=null,skinActors=[],last=0,ready=false,mode=initialPose,active=null, sat=false, bagGroup=null, baseHeight=look.height;
- let gaitSign=1,spine=null,phone=null,gaitIK=()=>{},armsIK=()=>null,focusAlpha=1,currentLight=null,gripContact=null,feet=[];
+ let gaitSign=1,spine=null,phone=null,gaitIK=()=>{},armsIK=()=>null,focusAlpha=1,currentLight=null,gripContact=null;
  const fades=new Map(),coverage={value:1};
  function restoreMaterials(){
   visual.traverse(o=>{
    if(!o.userData.npcFadeBase)return;
    o.material=o.userData.npcFadeBase;delete o.userData.npcFadeBase;
   });
-  focusAlpha=coverage.value=1;
+  focusAlpha=coverage.value=1;contactShadow?.mask(1);
  }
  function masked(m){
   if(!fades.has(m.uuid))fades.set(m.uuid,riderCoverageMaterial(m,coverage));
@@ -294,17 +289,7 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
  let crossed=null,layers=null,gaze=()=>{},focus=()=>{},riderProp=null;
  let poses=new Set();
  function releasePalettes(){for(const s of poses)s.dispose();poses.clear()}
- const shadowGeo=shadow&&isBrowser?new T.PlaneGeometry(.85,.75):null;
- let shadowMesh;const soles=[];
- if(shadowGeo){
-  const mat=new T.MeshBasicMaterial({map:texShadow(),transparent:true,depthWrite:false,color:0xffffff,polygonOffset:true,polygonOffsetFactor:-2});
-  shadowMesh=new T.Mesh(shadowGeo,mat);
-  shadowMesh.visible=false;shadowMesh.position.y=.008;shadowMesh.rotation.x=-Math.PI*.5;root.add(shadowMesh);
-  for(let i=0;i<2;i++){
-   const contact=new T.Mesh(shadowGeo,mat.clone());contact.visible=false;contact.rotation.x=-Math.PI*.5;contact.scale.set(.297,.552,1);
-   contact.material.opacity=.70;root.add(contact);soles.push(contact);
-  }
- }
+ const contactShadow=shadow&&isBrowser?personShadow(root):null;
  function install(which=lod){
   if(disposed)return;
   const map=peopleModels();
@@ -344,10 +329,11 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
   riderProp=createRiderProp(visual,activity,phase,which);
   rig.updateWorldMatrix(true,true);
   bagGroup=makeWornBag(visual,spine,rig,look,carried);
+  contactShadow?.attach(rig);
   gaitIK=attachGait(visual,rig,look.height,rest);
   layers=poseLayers(rig);gaze=headGaze(head,spine??pelvis,visual);
   focus=riderFocus(rig,phase+.271*i);
-  armsIK=attachCabinArms(rig,visual);feet=['l','r'].map(s=>rig.getObjectByName('foot_'+s));
+  armsIK=attachCabinArms(rig,visual);
   mixer=new T.AnimationMixer(rig);
   for(const k of Object.keys(actions))delete actions[k];
   for(const c of p.clips){actions[c.name]=mixer.clipAction(c);}
@@ -377,7 +363,7 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
   sat=sitNext;
   mixer.update(0);
  }
- function animate(dt,{pose=mode,speed=0,lookYaw=0,lookDown=0,progress,reduced=false,sway=0,quality=lod,ground,absoluteFeet,shortStep=false,cabin=false,lighting=cabin?'cabin':'outdoor',grip,lap=false,reader=false}={}){
+ function animate(dt,{pose=mode,speed=0,lookYaw=0,lookDown=0,progress,reduced=false,sway=0,quality=lod,ground,contactGround,contactSun,sun,sunAmount,chat=0,absoluteFeet,shortStep=false,cabin=false,lighting=cabin?'cabin':'outdoor',grip,lap=false,reader=false}={}){
   if(disposed)return;
   if(quality!==lod){
    const old=active?.time;
@@ -406,8 +392,8 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
    });
   }
   const wanted=modeClip(pose),walking=wanted.startsWith('Walk')&&pose!=='phone';
-  visual.rotation.z=reduced?0:sway;
-  if(shadowMesh)shadowMesh.visible=true;
+  const micro=posturePhrase(last,phase+.31*i,{still:reduced,walking,reading:pose==='phone'||reader,seated:sat,locked:Boolean(grip||lap||shortStep||absoluteFeet)});
+  visual.rotation.z=reduced?0:sway+micro.shoulder*.31;
   if(walking && active)active.setEffectiveTimeScale(clamp(speed/(pose==='brisk'?1.62:pose==='carry'?1.19:1.24),.12,1.52));
   const playhead=reduced?0:last;
   if(mode==='phone'&&active){active.paused=true;active.time=.63+.059*Math.sin(playhead*.62+phase);}
@@ -425,30 +411,21 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
    }
   }
   mixer.update(reduced?0:dt);layers?.record();last+=dt;
-  const carries=activity==='coffee'&&/^(idle|sit|walk|brisk)$/.test(pose);
+  const carries=activity==='coffee'&&carried!=='tote'&&/^(idle|sit|walk|brisk)$/.test(pose);
   const useActivity=!grip&&!shortStep&&!absoluteFeet&&(carries||activity==='book'&&cabin&&pose==='sit')?activity:null;
   if(phone)phone.visible=!useActivity&&(pose==='carry'||pose==='phone'||sat&&reader);
-  gaitIK(dt,{walk:walking,idle:pose==='idle'||pose==='phone',speed,ground,absoluteFeet,reduced,phase:playhead+phase,shortStep});
+  gaitIK(dt,{walk:walking,idle:pose==='idle'||pose==='phone',speed,ground,absoluteFeet,reduced,phase:playhead+phase,shortStep,weight:micro.weight,heel:micro.heel});
   rig.updateWorldMatrix(true,true);
   const relaxed=!sat&&!grip&&!lap&&!shortStep&&!absoluteFeet&&
    (pose==='idle'||pose==='walk'||pose==='brisk'||(!phone&&(pose==='phone'||pose==='carry')));
-  gripContact=grip||lap||relaxed||useActivity?armsIK({grip,lap,relaxed,walking,seated:sat,phase:playhead+phase,reduced,activity:useActivity,stance:rest,dt}):null;
+  gripContact=grip||lap||relaxed||useActivity?armsIK({grip,lap,relaxed,walking,seated:sat,phase:playhead+phase,reduced,activity:useActivity,stance:rest,toteSide:bagGroup?.handSide??0,chat,dt}):null;
   riderProp?.update(gripContact);
-  if(shadowMesh){
-   shadowMesh.material.opacity=(cabin?.36:lighting==='platform-tunnel'?.50:.45)*focusAlpha;
-   for(const [i,sole]of soles.entries()){
-    const joint=feet[i];sole.visible=!!joint&&!absoluteFeet&&quality==='near';
-    if(!sole.visible)continue;
-    const pos=root.worldToLocal(joint.getWorldPosition(worldAt));
-    sole.position.set(pos.x,.011,pos.z+.048);
-    sole.material.opacity=(cabin?.83:lighting==='platform-tunnel'?.90:.85)*focusAlpha*(1-clamp((pos.y-.10)*4.15,0,.94));
-   }
-  }
+  contactShadow?.update({alpha:focusAlpha,lighting,sun,sunAmount,contactGround,contactSun,seated:sat,shortStep});
   const f=reduced?0:Math.sin(last*.79+phase)*.036;
-  focus(last,reduced,reader||pose==='phone'||pose==='carry',lookDown,lookYaw);
-  gaze({yaw:lookYaw+f,pitch:lookDown+(reduced?0:.024*Math.sin(last*.52+phase)),seated:sat});
+  focus(last,reduced,reader||pose==='phone'||pose==='carry',lookDown+micro.pitch,lookYaw+micro.yaw);
+  gaze({yaw:lookYaw+micro.yaw+f,pitch:lookDown+micro.pitch+(reduced?0:.024*Math.sin(last*.52+phase)),seated:sat});
   bagGroup?.update({seated:sat,floor:pose==='sit'&&cabin&&bagGroup.kind!=='sling'&&phase%3.1<.79,
-   side:phase%1>.5?1:-1,phase});
+   side:phase%1>.5?1:-1,phase,reduced,stopped:!walking});
 
  }
  function fadeNear(eye){
@@ -474,13 +451,13 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
     o.material=Array.isArray(o.material)?o.material.map(masked):masked(o.material);
    });
   }
-  focusAlpha=coverage.value=a*a*(3-2*a);
+  focusAlpha=coverage.value=a*a*(3-2*a);contactShadow?.mask(focusAlpha);
  }
  function dispose(){
   if(disposed)return;disposed=true;stopListening();
   releasePalettes();mixer?.stopAllAction();if(rig)mixer?.uncacheRoot(rig);
   root.removeFromParent();root.clear();
-  shadowGeo?.dispose();shadowMesh?.material.dispose();for(const m of soles)m.material.dispose();for(const m of fades.values())m.dispose();fades.clear();
+  contactShadow?.dispose();for(const m of fades.values())m.dispose();fades.clear();
  }
  return {root,upper:visual,style:look,animate,fadeNear,dispose,get ready(){return ready;},get contact(){return gripContact?.world?gripContact:null;},get rig(){return rig;},get bones(){return {head,pelvis};},get height(){return baseHeight;},get carry(){return carried||false;},get hull(){return rig?restBounds(rig):null;},get gaitSign(){return gaitSign;}};
 }

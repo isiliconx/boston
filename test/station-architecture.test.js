@@ -192,6 +192,9 @@ test('street equipment is directionally applied, and Back of the Hill is bare on
 });
 
 test('Commonwealth and Beacon street profiles vary without changing their boarding surfaces',t=>{
+  const old=globalThis.document;
+  globalThis.document={createElement:()=>({getContext:()=>ctx()})};
+  t.after(()=>{if(old)globalThis.document=old;else delete globalThis.document;});
   const seen=new Set(),bareBoth=/^(Sutherland Road|Chiswick Road|Chestnut Hill Avenue|South Street)$/;
   const bareOutbound=/^(Blandford Street|Packard's Corner|Griggs Street|Allston Street|Warren Street)$/;
   let rays=0,doors=0;
@@ -235,7 +238,8 @@ test('Commonwealth and Beacon street profiles vary without changing their boardi
       doors++;seen.add(route+'/'+stop.id);r.dispose();
     }
   }
-  assert.equal(seen.size,36);
+  assert.equal(seen.size,38);
+  for(const id of ['70144','70145'])assert.ok(seen.has('Green-B/'+id));
   t.diagnostic(`${rays} clearance rays across ${seen.size} direction/stop pairs; ${doors} boards`);
 });
 

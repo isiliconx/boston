@@ -1,3 +1,5 @@
+import {serviceCourt} from './landmark-wharf-court.js';
+import {windTexture,harborWind,harborMirrorCache} from './harbor-wind.js';
 import {compactWharfKit} from './landmark-wharf-batch.js';
 import {Reflector} from 'three/addons/objects/Reflector.js';
 import {makeWharfMaterials} from './landmark-wharf-surfaces.js';
@@ -102,41 +104,13 @@ function compass(k){
  return {dispose(){map.dispose();mat.dispose();geom.dispose()}};
 }
 function sea(k){
- const T=k.THREE,shader=Reflector.ReflectorShader;let sky=new T.Color(0x9ab6c3);
- const uniforms={...shader.uniforms,clock:{value:0},sun:{value:new T.Vector3(.35,.74,-.57)},skyWash:{value:sky},gloom:{value:0},wet:{value:0}};
+ const T=k.THREE,shader=Reflector.ReflectorShader;const sky=new T.Color(0x9ab6c3);
+ const uniforms={...shader.uniforms,harborSlopes:{value:null},clock:{value:0},sun:{value:new T.Vector3(.35,.74,-.57)},skyWash:{value:sky},gloom:{value:0},wet:{value:0}};
  const waterShader={...shader,uniforms,
  vertexShader:shader.vertexShader
  .replace('varying vec4 vUv;', 'varying vec4 vUv; varying vec3 pWorld;')
  .replace('vUv = textureMatrix', 'pWorld = (modelMatrix * vec4(position, 1.0)).xyz; vUv = textureMatrix'),
- fragmentShader:/* glsl */ `
- uniform sampler2D tDiffuse; uniform float clock,gloom,wet; uniform vec3 sun,skyWash;
- varying vec4 vUv; varying vec3 pWorld;
- float ripple(vec2 p,vec2 u,float f,float speed){return sin(dot(p,u)*f+clock*speed);}
- void main(){
-  vec2 p=pWorld.xz;
-  float t=clock;
-  float c1=ripple(p,vec2(.69,.43),2.1,1.15),c2=ripple(p,vec2(-.44,.91),3.9,-1.9);
-  float c3=ripple(p,vec2(.33,-.75),9.7,3.33),c4=ripple(p,vec2(.86,.38),14.1,-3.2);
-  float w1=ripple(p,vec2(.81,.33),.36,.78),w2=ripple(p,vec2(-.47,.67),.71,-.71);
-  vec3 v=normalize(cameraPosition-pWorld);
-  float dist=distance(cameraPosition,pWorld);
-  float att=1.-smoothstep(130.,830.,dist);
-  vec2 n2=vec2(w1*.092+w2*.078+c1*.043+c2*.021+c3*.014, w1*.05-w2*.082+c1*.026-c2*.045+c4*.022)*(1.+wet*.35);
-  vec3 n=normalize(vec3(n2.x,1.,n2.y)); float ndv=clamp(dot(n,v),0.,1.);
-  vec2 r=vUv.xy/vUv.w+n2*.062*att+vec2(c3,c4)*.0016*att;
-  vec3 reflectColor=texture2D(tDiffuse,clamp(r,.002,.998)).rgb*.76;
-  float fres=pow(1.-ndv,4.8);
-  float facet=clamp(.52+c1*.06+c2*.065+c3*.09+c4*.09+w1*.13,0.,1.);
-  vec3 body=mix(vec3(.025,.112,.116),vec3(.068,.209,.212),facet)*mix(1.,.21,gloom);
-  vec3 reflected=mix(reflectColor,skyWash,clamp(.05+dist*.00032,0.,.64));
-  float spec=pow(max(dot(reflect(-normalize(sun),n),v),0.),115.)*.72*(1.-wet*.86)*(1.-gloom);
-  float peak=pow(max(0.,c1*c2*.37+w1*.54+c3*.23),3.7)*.043*att;
-  vec3 col=mix(body,reflected,.19+fres*.73)+spec*vec3(1.,.82,.63)+peak*(1.-gloom);
-  col=mix(col,skyWash,smoothstep(420.,2200.,dist)*.68);
-  gl_FragColor=vec4(col,1.);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
- }`
+ fragmentShader:harborWind
  };
  // Omit water beneath the mainland at Aquarium, not merely its colour:
  // a full rectangular reflector sends a floating band of harbor through
@@ -145,30 +119,26 @@ function sea(k){
  const ocean=new T.Shape([[-3350,-2600],[3350,-2600],[3350,2600],[-3350,2600]].map(q=>new T.Vector2(...q)));
  ocean.holes.push(new T.Path([[-1320,-92],[-1320,20],[-1190,20],[-1190,-92]].map(q=>new T.Vector2(...q))));
  const plane=new T.ShapeGeometry(ocean);
- const mirror=new Reflector(plane,{textureWidth:k.quality==='low'?224:384,textureHeight:k.quality==='low'?224:384,clipBias:.002,multisample:0,shader:waterShader});
+ const mirror=new Reflector(plane,{textureWidth:k.quality==='low'?256:k.quality==='medium'?448:640,textureHeight:k.quality==='low'?176:k.quality==='medium'?288:400,clipBias:.002,multisample:0,shader:waterShader});
  mirror.rotation.x=-Math.PI*.5;mirror.position.set(1250,-2.03,-40);
  mirror.name='Harbor water · moving Fresnel reflection';mirror.renderOrder=1;
  k.group.add(mirror);const u=mirror.material.uniforms;
+ u.harborSlopes.value=windTexture(T);
  const reflect=mirror.onBeforeRender;
- let renderedTime=-1,prevPos=null,prevDir=null;
+ const redraw=harborMirrorCache(k.quality);let weather='clear';
  mirror.onBeforeRender=function(renderer,scene,camera,...rest){
-  // Reflection update only when the viewpoint changes or time advances.
-  // At static stops, one real mirrored scene every 140 ms leaves the
-  // fine waves running smoothly in the surface shader every frame.
-  if(camera.isPerspectiveCamera){
-   const now=u.clock.value,pos=camera.position,dir=camera.quaternion;
-   if(prevPos&&prevDir&&Math.abs(now-renderedTime)<(k.quality==='low'?.23:.14)
-     &&prevPos.distanceToSquared(pos)<.32&&prevDir.angleTo(dir)<.064)return;
-   renderedTime=now;
-   if(!prevPos){prevPos=new T.Vector3();prevDir=new T.Quaternion()}
-   prevPos.copy(pos);prevDir.copy(dir);
-  }
+  // Static viewpoints can reuse the last reflection for 140 ms. The
+  // filtered short waves still run every frame, independent of the mirror.
+  if(camera.isPerspectiveCamera&&
+     !redraw(camera,u.clock.value,u.sun.value,u.gloom.value,weather))return;
   return reflect.call(this,renderer,scene,camera,...rest);
  };
- return {update({time,night=0,rain=0,sun:s}){u.clock.value=time||0;u.gloom.value=typeof night==='number'?night:0;u.wet.value=typeof rain==='number'?rain:0;
-   if(s?.isVector3)u.sun.value.copy(s);
-   u.skyWash.value.set(0xa8b8bf).lerp(sky.set(0x15212f),u.gloom.value*.94)
-  },dispose(){mirror.dispose();plane.dispose()}};
+ return {update({time,night=0,rain=0,sun:s,horizon,weather:skyMode='clear'}){u.clock.value=time||0;u.gloom.value=typeof night==='number'?night:0;u.wet.value=typeof rain==='number'?rain:0;
+   if(s?.isVector3)u.sun.value.copy(s).applyQuaternion(k.group.quaternion);
+   weather=skyMode;
+   if(horizon?.isColor)u.skyWash.value.copy(horizon).multiplyScalar(.78);
+   else u.skyWash.value.set(0xa8b8bf).lerp(sky.set(0x15212f),u.gloom.value*.98);
+  },dispose(){u.harborSlopes.value.dispose();mirror.dispose();plane.dispose()}};
 }
 export function buildDistrict(k){
  const m=makeWharfMaterials(k);
@@ -198,16 +168,33 @@ export function buildDistrict(k){
   const a=mainland[i],b=mainland[(i+1)%mainland.length];
   if(Math.min(a[0],b[0])>67&&Math.min(a[1],b[1])>-296)edge(k,a,b,m);
  }
- const inlay=compass(k);
+ // Clay pavers wrap around the west corner and run in a broad band
+ // between the granite storefronts and the light grey boarding apron.
+ const south=[[145,-25.68],[198,-36.97],[265,-51.19],[271,-36.28],[159,-13.08],[144,-10.09]];
+ flat(k,south,.006,m.pavers,2.7,2.6,.208);
+ // Granite curb and red paved dining terrace at the Gardiner Building.
+ // The through path is well south of this apron; its grade doesn't change.
+ const place=(u,v)=>along(165.1,-33.1,u,v);
+ const apron=[[-3.17,-6.14],[24.6,-6.14],[24.6,5.36],[-1.44,5.36],[-2.02,5.23],[-2.57,4.98],[-2.95,4.54],[-3.17,3.99]].map(([u,v])=>place(u,v));
+ flat(k,apron,.054,m.pavers,2.7,2.6,.208);
+ for(let i=1;i<apron.length;i++){
+  const a=apron[i],b=apron[(i+1)%apron.length],angle=Math.atan2(a[1]-b[1],b[0]-a[0]);
+  const d=Math.hypot(a[0]-b[0],a[1]-b[1]),parts=Math.ceil(d/1.23);
+  for(let q=0;q<parts;q++){
+   const u=(q+.5)/parts;
+   k.box(a[0]+(b[0]-a[0])*u,.022,a[1]+(b[1]-a[1])*u,d/parts-.008,.073,.167,m.coping,angle);
+  }
+ }
+ const inlay=compass(k),court=serviceCourt(k,m,flat);
  marriott(k,m);chartHouse(k,m);customHouseBlock(k,m);aquarium(k,m);contextBuildings(k,m);
  const fixtures=harborFixtures(k,m),street=waterfrontStreetProps(k,m);
  const boats=harborBoats(k,m),water=sea(k);
- const shadowMats=new Set([m.brick,m.chart,m.granite,m.concrete,m.aqConcrete,m.aqMetal,m.aqDarkMetal,m.roof,m.roofWarm,m.slate,m.wood]);
+ const shadowMats=new Set([m.brick,m.chart,m.granite,m.concrete,m.aqConcrete,m.aqMetal,m.aqDarkMetal,m.roof,m.roofWarm,m.slate,m.wood,m.iron,m.green,m.conifer,m.paintGreen,m.slatedark,m.steel,m.stripe]);
  let classified=false,staticBatch;
  return {
   update(state){
    // By the first draw the kit has made its shared instance batches. Only
-   // big local solids belong in the shadow/depth pass: distant skylines,
+   // nearby structures and furnishings enter the shadow pass. Far skylines,
    // flags, rudders, labels and tiny moorings should not double draw.
    if(!classified){
     classified=true;k.group.traverse(o=>{
@@ -215,12 +202,12 @@ export function buildDistrict(k){
     });
     staticBatch=compactWharfKit(k,m);
    }
-   water.update(state);boats.update(state);fixtures.update(state);street.update(state);staticBatch.update();
+   water.update(state);boats.update(state);court.update(state);fixtures.update(state);street.update(state);staticBatch.update();
    const rain=state.rain||0,night=state.night||0;
    m.pavers.roughness=.90-.29*rain;m.plaza.roughness=.82-.31*rain;
    m.warmGlass.emissiveIntensity=.33*Math.pow(night,1.5);
    m.farMasonry.emissiveIntensity=.17*night;m.farTower.emissiveIntensity=.248*night;
   },
-  dispose(){water.dispose();boats.dispose?.();inlay.dispose();fixtures.dispose();street.dispose();staticBatch?.dispose();m.dispose()}
+  dispose(){water.dispose();boats.dispose?.();inlay.dispose();court.dispose();fixtures.dispose();street.dispose();staticBatch?.dispose();m.dispose()}
  };
 }

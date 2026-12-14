@@ -1,3 +1,4 @@
+import {dressedStone} from './street-fabric.js';
 
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {masonry,print,stateNoise} from './landmark-state-materials.js';
@@ -6,11 +7,12 @@ export const at=(u,v)=>[east*u+south*v,-south*u+east*v];
 export function buildStateHouse(k){
  const {THREE:T,group,mat}=k;
  const rand=stateNoise(83), Y=9.18, u1=2.48,u0=-31.9, D=11.94;
- const brick=masonry(T),stone=masonry(T,{muted:true,kind:'stone'}),slate=masonry(T,{kind:'slate'});
+ const brick=dressedStone('meetinghouse',1.82,1.7)??masonry(T),stone=masonry(T,{muted:true,kind:'stone'}),slate=masonry(T,{kind:'slate'});
  const stoneEdge=mat(0xaea496,.91),plinth=mat(0x66605a,.98),ivory=mat(0xddd4b8,.74),chalk=mat(0xe8e2d6,.7),
  blueBlack=mat(0x202826,.5),black=mat(0x1c1a17,.81),lintel=mat(0x85412d,.9),drip=mat(0x43352b,.95),
  gold=mat(0xbd8c35,.36,.57),paleGold=mat(0xe0b95c,.42,.41),bronze=mat(0x514434,.69,.35),
  glass=[0x373c3b,0x464948,0x50564e,0x6d6858,0x33312a].map(c=>mat(c,.31,.18));
+ for(const pane of glass)pane.userData.cityGlazing=true;
  const sets=new Map();
  function batch(g,m){
   if(g.index){const copy=g.toNonIndexed();g.dispose();g=copy}

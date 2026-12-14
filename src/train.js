@@ -5,7 +5,7 @@ import { Batch, clamp } from './trainGeo.js';
 import { FLEET, normalizeRoute, chooseFleet, serialFor, insideFloor, carSideX } from './trainSpec.js';
 import { trainMaterials, trainAtlas, releaseTrainPatterns } from './trainPaint.js';
 import { bodyHalf,cabOffset,roofY,overheadEquipment,sectionBody,underside } from './trainBody.js';
-import { endFace,frontOffset } from './trainFace.js';
+import { endFace,frontOffset,restingWipers } from './trainFace.js';
 import {setCrrcLampNight} from './train-lamps.js';
 import {movePocket,pocketDoor,pocketMaterials,bowdoinButton} from './train-door.js';
 import {buildRunningGear,bindRunningGear} from './train-running.js';
@@ -120,6 +120,10 @@ function makeTemplate(p,serial,headsign,branch,role,detail,path,linkedFront,link
       g.add(group);
     }
     batch.finish(g);
+    if(j===0&&role==='lead'&&!low){
+      const w=new Batch(),arms=new T.Group();
+      arms.name='wipers-at-rest';restingWipers(w,m,p);w.finish(arms);g.add(arms);
+    }
     root.add(g);
   }
   if(p.articulated) {
@@ -134,11 +138,12 @@ function makeTemplate(p,serial,headsign,branch,role,detail,path,linkedFront,link
   root.name=p.series+' / '+serial;
   return {root,doorNames,m,at,pockets,running,refs:0,serial};
 }
-function disposeTemplate(template) {
+const releaseMaterial=material=>material.dispose();
+function disposeTemplate(template,release) {
   template.root.traverse(o=>{if(o.isMesh)o.geometry.dispose();if(o.isInstancedMesh)o.dispose();});
-  template.pockets?.dispose();template.running.material.dispose();template.running.depth.dispose();
-  template.at.texture?.dispose();template.at.material.dispose();template.at.destination?.dispose();
-  for(const m of Object.values(template.m))m.dispose();
+  template.pockets?.dispose();release(template.running.material);template.running.depth.dispose();
+  template.at.texture?.dispose();release(template.at.material);if(template.at.destination)release(template.at.destination);
+  for(const m of Object.values(template.m))release(m);
 }
 
 export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
@@ -202,7 +207,7 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
       pm.glass.userData.wet.value=moist;
       pm.glass.userData.time.value=time;
       setCrrcLampNight(pm,night);
-      if(template.at.destination)template.at.destination.userData.ledNight.value=pm.headlight.userData.crrcNight.value;
+      if(template.at.destination?.userData.ledNight)template.at.destination.userData.ledNight.value=pm.headlight.userData.crrcNight.value;
       pm.shell.roughness=.35-moist*.095;
       pm.paint.roughness=.43-moist*.095;
       pm.portDoor.emissiveIntensity=(!release&&side<=0&&amount>.015)?1.84:.013;
@@ -231,7 +236,8 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
     }
     lineUpDrawbars(drawbars);
   }
-  function dispose() {
+  function dispose(release=releaseMaterial) {
+    if(typeof release!=='function')release=releaseMaterial;
     if(disposed)return;
     disposed=true;
     train.restoreReverseCab?.();
@@ -244,7 +250,7 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
       if(info.markings){info.markings.material.dispose();info.markings.destination?.dispose();info.markings.texture?.dispose()}
       if(--info.template.refs===0) {
         templates.delete(info.key);
-        disposeTemplate(info.template);
+        disposeTemplate(info.template,release);
       }
     }
     internal.length=0;

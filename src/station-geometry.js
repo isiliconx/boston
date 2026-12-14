@@ -109,13 +109,39 @@ export function maker(frame, base) {
     l.quaternion.copy(frameAt(d).quaternion).multiply(new T.Quaternion().setFromEuler(new T.Euler(-Math.PI*.5,0,aim)));
     group.add(l);return l;
   }
+  let densePlatform=false;
+  function compactFixtures() {densePlatform=true;}
+  function packSmallBatches(){
+    // Most repeated hardware stays instanced. In the visually dense stations,
+    // combining tiny same-material batches gives a better draw-call/VRAM
+    // tradeoff. Keep the exact vertices, UVs, materials and shadow flags.
+    for(const [mat,byShape] of inst){
+      if(mat.isMeshBasicMaterial||mat.transparent||mat.vertexColors)continue;
+      const baked=acc.get(mat)??[];
+      if(Number(baked.length>0)+byShape.size<2)continue;
+      if(baked.length&&Boolean(mat.userData?.stationRoofCaster)!==Boolean(mat.userData?.stationHardwareCaster))continue;
+      let vertices=baked.reduce((sum,g)=>sum+g.attributes.position.count,0);
+      for(const [g,items] of byShape)vertices+=g.attributes.position.count*items.length;
+      if(vertices>5000)continue;
+      const extras=[];
+      for(const [g,items] of byShape)for(const {matrix} of items)extras.push(g.clone().applyMatrix4(matrix));
+      const fused=mergeGeometries([...baked,...extras]);
+      for(const geom of extras)geom.dispose();
+      if(!fused)continue;
+      for(const geom of baked)geom.dispose();
+      inst.delete(mat);
+      acc.set(mat,[fused]);
+      if(!baked.length)fused.userData.stationCaster=Boolean(mat.userData?.stationHardwareCaster);
+    }
+  }
   function finalize() {
+    if(densePlatform)packSmallBatches();
     for(const [mat,geos] of acc) {
       const out=geos.length===1?geos[0]:mergeGeometries(geos);
       if(!out)throw new Error('Station geometry format mismatch');
       if(geos.length>1)for(const g of geos)g.dispose();
       const m=new T.Mesh(out,mat);m.receiveShadow=!mat.transparent;
-      m.castShadow=!mat.transparent&&Boolean(mat.userData?.stationRoofCaster);
+      m.castShadow=!mat.transparent&&Boolean(out.userData?.stationCaster??mat.userData?.stationRoofCaster);
       group.add(m);owns.push(out);
     }
     for(const [mat,bg] of inst)for(const [g,arr] of bg){
@@ -127,6 +153,7 @@ export function maker(frame, base) {
       m.instanceMatrix.needsUpdate=true;
       if(m.instanceColor)m.instanceColor.needsUpdate=true;
       m.computeBoundingSphere();m.receiveShadow=!mat.transparent&&!mat.isMeshBasicMaterial;
+      m.castShadow=!mat.transparent&&Boolean(mat.userData?.stationHardwareCaster);
       group.add(m);
     }
     group.position.copy(base);
@@ -139,7 +166,7 @@ export function maker(frame, base) {
     };
     return {group,dispose};
   }
-  return {group,at,frameAt,profile,strip:makeStrip,plate,box,cyl,orb,capsule,rod,sign,light,area,finalize};
+  return {group,at,frameAt,profile,strip:makeStrip,plate,box,cyl,orb,capsule,rod,sign,light,area,compactFixtures,finalize};
 }
 export function archPoints(center, radius, crown) {
   const spring=crown-radius*.80, bottom=-.56;

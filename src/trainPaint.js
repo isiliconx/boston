@@ -63,6 +63,23 @@ function getPatterns() {
       }
       c.putImageData(p,0,0);
     }),
+    perforated:canvas(128,128,(c,w,h)=>{
+      // Repeat four mill-drilled staggered rows of the seat plenum. Mips
+      // average to satin gray, so the perforations don't sparkle far away.
+      const r=random(8903),pixels=c.createImageData(w,h);
+      for(let j=0;j<w*h;j++){
+       const a=212+2*Math.sin((j/w)*.79)+(r()-.5)*7;
+       pixels.data.set([a,a+1,a+1,255],j*4);
+      }
+      c.putImageData(pixels,0,0);
+      for(let row=-1;row<=4;row++)for(let col=-1;col<=4;col++){
+       const x=col*32+(row%2?16:0),y=row*32;
+       const hole=(color,a,b,r0)=>{c.fillStyle=color;c.beginPath();c.arc(x+a,y+b,r0,0,Math.PI*2);c.fill();};
+       hole('#c8cbca',.22,1.1,9.7);
+       hole('#818482',0,-.4,8.9);
+       hole('#25292a',-.30,-.84,7.5);
+      }
+    }),
     deck:canvas(1024,1024,(c,w,h)=>{
       // Flecked transit rubber, granular filler, dull shoe marks and small
       // hairlines. No dark tile grid: the seams are in the actual deck.
@@ -121,8 +138,8 @@ export function trainMaterials(p) {
   const palette={
     shell:p.metal?phys('brushed carbody',p.shell,.35,.62,{map:t.steel,bumpMap:t.steel,bumpScale:.003,envMapIntensity:1.22,anisotropy:.39,anisotropyRotation:Math.PI*.50}):
       st('brushed carbody',p.shell,.42,.04,{map:t.grunge,bumpMap:t.grunge,bumpScale:.004,envMapIntensity:.9}),
-    silver:st('powder-finished trim',0xb1bcbf,.34,.49,{map:t.steel}),
-    chrome:st('polished stainless fittings',0xcdd5d7,.23,.61,{envMapIntensity:1.43}),
+    silver:st('powder-finished trim',0x899397,.43,.42,{map:t.steel}),
+    chrome:st('polished stainless fittings',0xb3bcc0,.31,.63,{envMapIntensity:1.43}),
     primer:st('weathered chassis',0x2d3032,.91,.25,{map:t.grunge}),
     rubber:st('rubber and gaskets',0x15191a,.78,.04),
     wheel:st('wheel treads',0x646766,.49,.68),
@@ -140,15 +157,20 @@ export function trainMaterials(p) {
     bellowsValley:st('accordion valleys · neoprene cloth',0x33383a,.835,.025,{map:t.grunge,bumpMap:t.grunge,bumpScale:.0012}),
     bellowsCrest:st('raised accordion folds · rubberized cloth',0x555c5b,.735,.085,{map:t.grunge,bumpMap:t.grunge,bumpScale:.0017}),
     readerLED:e('contactless reader and request signal',0x168db6,.18),
-    leaf:st('etched inner door leaf',p.id==='blue'?0xaeb6bc:0xbdc0bc,p.id==='blue'?.30:.385,.30,{map:t.doorSteel,bumpMap:t.doorSteel,bumpScale:.0007}),
-    ivory:st('interior wall liners',p.wall,.49,.024,{emissive:p.wall,emissiveIntensity:crrc?.050:blue?.034:.063}),
-    vent:st('satin brushed steel fascia',0x9fa29d,.386,.39,{map:t.steel,envMapIntensity:1.06}),
+    leaf:st('etched inner door leaf',p.id==='blue'?0xaeb6bc:0xa9aeaa,p.id==='blue'?.30:.405,.34,{map:t.doorSteel,bumpMap:t.doorSteel,bumpScale:.0007}),
+    ivory:st('interior wall liners',p.wall,.49,.024,{emissive:p.wall,emissiveIntensity:crrc?.012:blue?.024:.039}),
+    vent:st('satin brushed steel fascia',0x90908a,.395,.33,{map:t.steel,envMapIntensity:.93}),
+    doorInset:phys('liner return · brushed steel',0xaaa9a1,.41,.53,{map:t.doorSteel,bumpMap:t.doorSteel,bumpScale:.00036,anisotropy:.51,anisotropyRotation:Math.PI*.5,envMapIntensity:.92}),
+    wallSeam:st('warm off-white shadow seams',0x9b9685,.554,.03,{map:t.grunge}),
+    perforated:st('brushed steel perforated heater',0xa5a6a1,.552,.27,{map:t.perforated,bumpMap:t.perforated,bumpScale:.00036,envMapIntensity:.91}),
+    ceilingTray:st('satin overhead inspection tray',0xa7a393,.45,.195,{map:t.doorSteel}),
+    lcdFace:phys('glazed saloon information panel',0x20272a,.19,.16,{clearcoat:.67,clearcoatRoughness:.28,envMapIntensity:.90}),
     endCap:st('powder-coated equipment wall',p.id==='orange'?0xb89d64:0xb7a9a1,.439,.044),
     threshold:st('abrasive door threshold',p.id==='red'||p.id==='orange'?0x405b70:0xf2bb3d,.66,.01,{map:t.grunge}),
-    grip:st('silicone hand loops',crrc?0xb5b2a9:0x313032,.49,.068,{emissive:p.id==='red'||p.id==='orange'?0xa5a09b:0x000000,emissiveIntensity:.14}),
+    grip:st('silicone hand loops',crrc?0x686969:0x313032,.49,.068,{emissive:p.id==='red'||p.id==='orange'?0x353638:0x000000,emissiveIntensity:.02}),
     polymer:st('interior fixtures',p.polymer??0x667474,.6,.02,{emissive:p.polymer??0x667474,emissiveIntensity:.10}),
-    seat:phys('seat inserts',p.seats,p.heavyOld||p.id==='red18'?.56:blue?.238:.31,.03,{clearcoat:p.heavyOld||p.id==='red18'?.035:.37,clearcoatRoughness:.281,emissive:p.seats,emissiveIntensity:.058}),
-    rail:st('passenger handrails',p.rail,.265,p.rail===0xd6dad9?.56:.08,{emissive:p.rail,emissiveIntensity:.11}),
+    seat:phys('seat inserts',p.seats,p.heavyOld||p.id==='red18'?.56:blue?.238:.31,.03,{clearcoat:p.heavyOld||p.id==='red18'?.035:.37,clearcoatRoughness:.281,emissive:p.seats,emissiveIntensity:.025}),
+    rail:st('passenger handrails',p.rail,.265,p.rail===0xd6dad9?.56:.08,{emissive:p.rail,emissiveIntensity:.018}),
     lamps:e('interior light diffusers',p.lamps??(blue?0xebf6ff:former?0xffefd8:0xfff7e8),2.15),
     indicator:e('red control indications',0xd12509,.6),
     portDoor:e('port door interlock marker',0x962811,.01),
@@ -158,6 +180,7 @@ export function trainMaterials(p) {
     amber:e('annotation and markers',0xeaa018,1.35),
     dial:st('driver display surfaces',0x253641,.52,.03,{emissive:0x356575,emissiveIntensity:.37}),
   };
+  if(p.id==='orange')palette.seat.userData.trainSeatAccent=true;
   if(blue)Object.assign(palette,{
     releaseBezel:st('Blue Line door release blue surround',0x2276b2,.39,.18),
     releaseLens:st('Blue Line door release lens',0x6e7b83,.25,.17),
@@ -249,6 +272,16 @@ export function trainAtlas(p,serial,headsign,branch='',scale=1,path) {
     const led=(w,h)=> {
       const name=(branch?branch+'  ':'')+String(headsign||p.fallback).slice(0,28).toUpperCase();
       if(crrc){crrcDestination(c,w,h,name);return;}
+      if(p.id==='red17'){
+        // Translucent red roller in a folded metal capsule; not an LED grid.
+        const gradient=c.createLinearGradient(0,0,0,h);
+        gradient.addColorStop(0,'#671317');gradient.addColorStop(.44,'#ce262d');
+        gradient.addColorStop(.78,'#ad1c26');gradient.addColorStop(1,'#681319');
+        c.fillStyle='#231f1e';c.fillRect(0,0,w,h);
+        c.fillStyle=gradient;c.beginPath();c.roundRect(4,2,w-8,h-4,Math.round(h*.29));c.fill();
+        fit(c,name,w/2,h*.54,w-29,h*.992,'900 sans-serif','#fff5e8');
+        return;
+      }
       if(p.id==='pcc'){
         c.fillStyle='#191e21';c.fillRect(0,0,w,h);
         const roll=c.createLinearGradient(0,0,0,h);
@@ -306,6 +339,22 @@ export function trainAtlas(p,serial,headsign,branch='',scale=1,path) {
     tile('harbor',2,252,650,223,(w,h)=>poster(c,w,h,0));
     tile('music',2,482,650,223,(w,h)=>poster(c,w,h,1));
     tile('placard',745,123,386,116,(w,h)=>ventLabel(c,w,h));
+    if(p.id==='red')tile('sideLCD',659,508,369,205,(w,h)=>{
+      const g=c.createLinearGradient(0,0,w,h);
+      g.addColorStop(0,'#19282b');g.addColorStop(1,'#303c47');
+      c.fillStyle=g;c.fillRect(0,0,w,h);
+      c.fillStyle='#943b46';c.fillRect(0,0,w,38);
+      fit(c,'RED LINE',w*.5,19,w-34,22,'800 sans-serif','#e7e6db');
+      fit(c,'THIS TRAIN TO',w*.5,64,w-28,17,'680 sans-serif','#9daab2');
+      fit(c,String(headsign||'SERVICE').toUpperCase(),w*.5,104,w-24,32,'750 sans-serif','#caced0');
+      c.strokeStyle='#a6adb0';c.lineWidth=3;
+      c.beginPath();c.moveTo(w*.16,h*.757);c.lineTo(w*.857,h*.757);c.stroke();
+      for(let j=0;j<6;j++){
+        c.fillStyle=j===1?'#bdaba0':'#66747c';c.beginPath();c.arc(w*(.16+.696*j/5),h*.757,4.5,0,Math.PI*2);c.fill();
+      }
+      fit(c,'WATCH THE GAP WHEN BOARDING',w*.5,h*.943,w-25,12,'620 sans-serif','#89959b');
+    });
+
     tile('notice',795,254,498,252,(w,h)=>{
       c.fillStyle='#e5e3d9';c.fillRect(0,0,w,h);
       c.fillStyle='#253748';c.fillRect(0,0,w,59);fit(c,'SERVICE INFORMATION',w/2,30,w-20,26,'750 sans-serif');
@@ -414,8 +463,11 @@ export function trainAtlas(p,serial,headsign,branch='',scale=1,path) {
     for(const k of ['destination','serial','sideSerial','accessible','exit','warning','door','priority','map','placard','music','harbor','notice','verticalCaution','endNotice','saloonBoard','tapHere','doorExit','cabOnly','bayArts','bayCourtesy'])rects[k]=[0,0,1,1];
     if(p.id==='blue')rects.bowdoinGlyph=[0,0,1,1];
     if(p.id==='pcc')rects.pccMedallion=[0,0,1,1];
+    if(p.id==='red')rects.sideLCD=[0,0,1,1];
     if(crrc)for(const k of ['doorGlass','helpPoint',...jambTags.map(id=>'jamb'+id)])rects[k]=[0,0,1,1];
   }
   const material=new T.MeshBasicMaterial({name:'vehicle lettering',map:tex,color:tex?0xffffff:0x656768,side:T.DoubleSide,transparent:false,alphaTest:tex?.56:0,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
-  return {rects,material,destination:crrc?crrcDestinationMaterial(tex):null,texture:tex,signs:[],dynamic:!!path&&!!tex};
+  const destination=crrc?crrcDestinationMaterial(tex):p.id==='red17'?Object.assign(material.clone(),{
+    name:'01700 translucent red destination roll',color:new T.Color(1.62,1.5,1.34)}):null;
+  return {rects,material,destination,texture:tex,signs:[],dynamic:!!path&&!!tex};
 }

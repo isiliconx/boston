@@ -14,7 +14,8 @@ const kendall=[
  ['Cambridge atlas · George W. and Walter S. Bromley, 1903','Cambridge,_Massachusetts,_Kendall_Square_Area,_1903.jpg'],
  ['MIT campus aerial · U.S. War Department, NARA','Massachusetts_Institute_of_Technology_campus_aerial_War_Department_1925.jpg']
 ];
-const material=['Floor Tiles 08','Rounded Square Tiled Wall','Metal Plate 02','Wood Planks','Red Brick'];
+const material=['Floor Tiles 08','Rounded Square Tiled Wall','Metal Plate 02','Wood Planks','Red Brick','Red Brick 03','Brick Pavement 04','Concrete Pavement 03',
+ 'Pavement 02','Stone Tile Wall','Sandstone Blocks 04','Tree Bark 03','Island Tree 02','Leafy Grass'];
 const cc0=miniLink('CC0','https://creativecommons.org/publicdomain/zero/1.0/');
 const by4=miniLink('CC BY 4.0','https://creativecommons.org/licenses/by/4.0/');
 const links=items=>items.map(([name,url])=>'<li>'+miniLink(name,url)+'</li>').join('');
@@ -23,7 +24,8 @@ export function visualCredits(){
  return '<details><summary>Street, station and people assets</summary>'+
  '<p>Reprojected aerials and canopy samples; reconstructed street lighting.</p><ul>'+links(terrain)+'</ul>'+
  '<p>Additional material scans from Poly Haven, '+cc0+': '+
- material.map(n=>miniLink(n,'https://polyhaven.com/a/'+n.toLowerCase().replaceAll(' ','_'))).join(', ')+'. Cropped and color adjusted.</p>'+
+ material.map(n=>miniLink(n,'https://polyhaven.com/a/'+n.toLowerCase().replaceAll(' ','_'))).join(', ')+'. Additional ground material: '+miniLink('Grass 001 · ambientCG','https://ambientcg.com/view?id=Grass001')+
+ ' ('+cc0+'). Cropped and color adjusted.</p>'+
  '<p>Public-domain material in the reconstructed Kendall/MIT history panels:</p><ul>'+
  links(kendall.map(([name,file])=>[name,'https://commons.wikimedia.org/wiki/File:'+file]))+'</ul>'+
  '<p>Innerscene locomotion characters: '+names.join(', ')+' ('+cc0+'). Adapted clothing, textures, poses and motion. Crowd size and behavior are simulated, not live ridership data.</p></details>';

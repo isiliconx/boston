@@ -2,9 +2,10 @@ import * as T from 'three';
 import {addBox,building,polygon,groundPolygon,boundsOf,unpack,lamp} from './city-geometry.js';
 import {hash} from './city-materials.js';
 import {addCoolidgeStreetscape} from './city-streetfront.js';
+import {BU_CENTRAL_ROOF_ID,addBUCentralArchitecture,addBUCentralFrontage} from './city-bu-central.js';
 
 // Building IDs are the actual MassGIS survey outlines, not invented rectangular lots.
-export const TOUR_BUILDING_IDS=new Set([6094,4600193,18902973,18901507,97284,97285,99811]);
+export const TOUR_BUILDING_IDS=new Set([6094,BU_CENTRAL_ROOF_ID,18902973,18901507,97284,97285,99811]);
 const col=s=>new T.Color(s),up=[0,1,0];
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const m=(x,y,t)=>x+(y-x)*t;
@@ -116,28 +117,6 @@ function marsh(bat,terrain){
  quad(bat.trim,arc,0,arc.l,y+.36,y+4.18,.046,col(0xc5bfa9));
  for(let a=1.32;a<arc.l-1;a+=2.52)pointedGlass(bat,arc,a,y+.14,1.61,2.92,0x4a4d44);
 }
-function buGarage(bat,terrain,R){
- const [a,b,c,d]=boundsOf(R.shape[0]),y=terrain((a+c)/2,(b+d)/2)-.08;
- shell(bat,R.shape,y,14.6,0xaaa49b,0x70736d,(F)=>{
-  quad(bat.trim,F,0,F.l,y,y+14.6,0,col(0xa3988e));
-  const N=Math.max(1,Math.round(F.l/4.10)),w=F.l/N;
-  for(let i=0;i<N;i++){
-   const a=i*w;
-   quad(bat.retail,F,a+.22,a+w-.25,y+.36,y+3.21,.026,col(i%4===0?0x4b4d44:0x424947));
-   if(F.n[2]<-.6){
-    quad(bat.trim,F,a+.29,a+w-.23,y+3.06,y+3.30,.054,col(i%4===2?0x35534a:i%4===3?0x794940:0x666659));
-    quad(bat.trim,F,a+w*.5-.043,a+w*.5+.043,y+.37,y+3.19,.034,col(0x928d7f));
-   }
-   for(let k=0;k<3;k++){
-    const yy=y+4.93+2.79*k;
-    quad(bat.trim,F,a+.32,a+w-.33,yy,yy+1.23,.022,col(k===2?0x4d514c:0x444747));
-    quad(bat.trim,F,a+.30,a+w-.30,yy+1.19,yy+1.36,.042,col(0xaca799));
-   }
-   pilaster(bat,F,a+.06,y,14.4,.34,.24,0xa59d91);
-  }
-  for(const h of [3.40,4.61,7.38,10.19,13.91])quad(bat.trim,F,0,F.l,y+h,y+h+.185,.066,col(0xb6aea0));
- });
-}
 function miltonMill(bat,R,y,id){
  const red=id!==18902973;
  const n=id===99811?5:id===18901507?3:id===18902973?3:4,h=R.h,step=(h-.66)/n;
@@ -183,8 +162,8 @@ export function addTourArchitecture(bat,data,terrain){
   }
   marsh(bat,terrain);count++;
  }
- const g=roofPrint(data,'-11,1',4600193);
- if(g){buGarage(bat,terrain,g);count++;}
+ const g=roofPrint(data,'-11,1',BU_CENTRAL_ROOF_ID);
+ if(g){addBUCentralArchitecture(bat,g,terrain);count++;}
  for(const id of [18902973,18901507,97284,97285,99811]){
   const R=roofPrint(data,'-2,24',id);
   if(!R)continue;
@@ -241,6 +220,7 @@ export function addTourContext(bat,path,frame,terrain){
   return {slot,trees,name,point:center(d)};
  }
  if(path.route==='Green-B'){
+  addBUCentralFrontage(bat,terrain);
   const plaza=[[-3866,626.7],[-3798,637.7],[-3799.1,651.3],[-3868.2,640],[-3866,626.7]];
   plane(bat,plaza,terrain,0x998175);
   for(let i=0;i<=12;i++){

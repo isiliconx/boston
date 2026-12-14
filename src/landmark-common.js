@@ -2,6 +2,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {rng} from './city-materials.js';
 import {churchVestibule,bronzePatina,shawFigures,groundWeathering} from './landmark-common-craft.js';
+import {forestLayer} from './forest-appearance.js';
 import {basemap} from './landmark-common-data.js';
 const [buildings,roads,dem]=basemap;
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -67,7 +68,12 @@ export function buildDistrict(k){
   const tex=material(seed,palette,kind,period);textures.push(tex);
   const m=sm(0xffffff,.88);m.map=tex;m.bumpMap=tex;m.bumpScale=bump;return m;
  }
- const grass=textured(14,['#627744','#647e42','#57713f','#74834d','#8d9155','#496635'],'grass',.96,.028);
+ const sodMap=forestLayer('sod',{repeat:1/1.4}),sodNormal=forestLayer('sod_normal',{color:false,repeat:1/1.4});
+ const grass=sodMap?sm(0xf1f1e6,.91):textured(14,['#627744','#647e42','#57713f','#74834d','#8d9155','#496635'],'grass',.96,.028);
+ if(sodMap){
+  textures.push(sodMap);grass.map=sodMap;
+  if(sodNormal){textures.push(sodNormal);grass.normalMap=sodNormal;grass.normalScale.set(.49,.49)}
+ }
  grass.vertexColors=true;
  groundWeathering(grass,'sod');
 
@@ -205,36 +211,77 @@ export function buildDistrict(k){
    }
   }
  }
- ribbon(pave,dense(sidewalk),5.8,.071);
- const plaza=[[.5,18],[8,8],[28,-12],[20,-22],[-3,-23],[-9,-13],[-11,5],[-7,18]];
- const plazaCenter=[7,-3];
+ // Current-condition geometry: a wide concrete apron, inset repair bays,
+ // rounded lawn noses, and a single inlaid trail beside the street fence.
+ function soften(pts,trim,closed=false){
+  return pts.flatMap((p,i)=>{
+   if(!closed&&(i===0||i===pts.length-1))return[p];
+   const a=pts[(i-1+pts.length)%pts.length],b=pts[(i+1)%pts.length];
+   const slide=q=>{const f=Math.min(.34,trim/Math.hypot(p[0]-q[0],p[1]-q[1]));return p.map((v,j)=>mix(v,q[j],f))};
+   const u=slide(a),v=slide(b);
+   return Array.from({length:8},(_,j)=>{
+    const t=j/7;
+    return p.map((_,k)=>mix(mix(u[k],p[k],t),mix(p[k],v[k],t),t));
+   });
+  });
+ }
+ const walk=soften(sidewalk,3.2);
+ ribbon(pave,dense(walk,1.1),5.8,.071);
+ const plaza=soften([[-2,23],[9,20],[22,5],[30,-7],[22,-17],[15,-26],[5,-24],[-4,-19],[-10,-12],[-12,1],[-6,12],[-10,18]],4.1,true);
  function pavetile(m,a,b,c,h){
   const len=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-  if(Math.max(len(a,b),len(a,c),len(b,c))>1.33){
+  if(Math.max(len(a,b),len(a,c),len(b,c))>1.45){
    const half=(u,v)=>[(u[0]+v[0])*.5,(u[1]+v[1])*.5],ab=half(a,b),bc=half(b,c),ac=half(a,c);
    pavetile(m,a,ab,ac,h);pavetile(m,ab,b,bc,h);pavetile(m,ac,bc,c,h);pavetile(m,ab,bc,ac,h);
   }else groundQuad(m,a,b,c,a,h);
  }
- for(let i=0;i<plaza.length;i++)pavetile(pave,plazaCenter,plaza[i],plaza[(i+1)%plaza.length],.054);
- for(const path of district.paths)ribbon(path===district.paths[0]?pave:drySand,dense(path.points),path.width*2+.98,.035);
- ribbon(drySand,dense(route.slice(5)),4.6,.045);
- ribbon(pave,dense(route.slice(0,6)),4.9,.055);
- // Hand-laid Freedom Trail bricks descend from the Beacon Street overlook, not a UI overlay.
- function redLine(points,offset=.67){
-   for(let j=1;j<points.length;j++){
-   const a=points[j-1],b=points[j],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz),ux=dx/len,uz=dz/len;
-   const probe=(d,s)=>[a[0]+ux*d-uz*(s+offset),a[1]+uz*d+ux*(s+offset)];
-   ribbon(drySand,dense([probe(0,0),probe(len,0)],.62),.254,.093);
-   const N=Math.ceil(len/.222);
-   for(let i=0;i<N;i++)for(let lane=0;lane<2;lane++){
-    const at=Math.max(0,(i-(lane*.5))*len/N);
-    const end=Math.min(len,(i+1-lane*.5)*len/N-.006),s=lane*.113-.113;
-    if(end-at>.02)groundQuad(terracotta[Math.floor(r()*6)],probe(at,s),probe(end,s),probe(end,s+.109),probe(at,s+.109),.098);
-   }
+ const fillPaving=(m,polygon,h)=>{
+  const idx=T.ShapeUtils.triangulateShape(polygon.map(v=>new T.Vector2(...v)),[]);
+  for(const [a,b,c] of idx)pavetile(m,polygon[a],polygon[b],polygon[c],h);
+ };
+ fillPaving(pave,plaza,.081);
+ const repairs=[groundWeathering(pave.clone(),'path'),groundWeathering(pave.clone(),'path'),brick.clone()];
+ for(const [i,color] of [0xdfdbd2,0xc8c7c0,0xae9585].entries()){
+  repairs[i].color.setHex(color);materials.push(repairs[i]);
+ }
+ for(const [x,z,w,d,o,m] of [[-.8,-7.1,6.8,4.1,-.70,0],[9.5,2,3.7,7.2,-.68,1],[3,-15,5.4,5.8,-.68,1],[14,-8.6,3,2.15,-.7,2],[6.4,11.3,2.6,4.2,-.7,2],[-4.56,-2.57,3.2,1.3,-.7,2],[5.1,-7.2,1.15,1.55,-.7,2],[20.5,-4.8,5.6,6.1,-.7,0]]){
+  const f=(a,b)=>[x+a*Math.cos(o)-b*Math.sin(o),z+a*Math.sin(o)+b*Math.cos(o)];
+  fillPaving(repairs[m],[f(-w/2,-d/2),f(w/2,-d/2),f(w/2,d/2),f(-w/2,d/2)],.119);
+ }
+ const trimSoil=groundWeathering(textured(2813,['#797259'],'plain',.6,.029),'path');
+ // A shallow, earth-colored reveal instead of severed upright turf.
+ for(let i=0;i<plaza.length;i++){
+  const a=plaza[i],b=plaza[(i+1)%plaza.length];
+  if(a[0]>13&&a[1]>-16)continue;
+  let dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz);
+  const [x,z]=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  const outside=inPlaza(x+dz/l*.3,z-dx/l*.3)?-1:1;
+  ribbon(trimSoil,[[a[0]+outside*dz/l*.18,a[1]-outside*dx/l*.18],[b[0]+outside*dz/l*.18,b[1]-outside*dx/l*.18]],.41,-.023);
+ }
+ const gardenPaths=district.paths.map(path=>soften(path.points,2.15));
+ for(const [i,path] of district.paths.entries())ribbon(i===0?pave:drySand,dense(gardenPaths[i],1.02),path.width*2+.66,.035);
+ ribbon(drySand,dense(soften(route.slice(5),2.25),1),4.6,.045);
+ // Staggered running bond by cumulative stationing; the two brick courses
+ // stay paired through corners without the old per-segment end gaps.
+ function redLine(points){
+  const p=dense(soften(points,.95),.26),station=[0];
+  for(let i=1;i<p.length;i++)station.push(station[i-1]+Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]));
+  const len=station.at(-1),tangentAt=(d)=>{
+   d=clamp(d,0,len);let lo=0,hi=station.length-1;
+   while(hi-lo>1){const m=(hi+lo)>>1;if(station[m]<d)lo=m;else hi=m}
+   return p[lo].map((v,j)=>mix(v,p[hi][j],(d-station[lo])/(station[hi]-station[lo])));
+  };
+  const probe=(d,v)=>{
+   const a=tangentAt(d-.11),b=tangentAt(d+.11),c=tangentAt(d),dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz);
+   return [c[0]-dz*v/l,c[1]+dx*v/l];
+  };
+  ribbon(ledge,p,.250,.113);
+  for(let i=0;i<=Math.ceil(len/.219);i++)for(let lane=0;lane<2;lane++){
+   const at=Math.max(0,(i-.5*lane)*.219),end=Math.min(len,(i+1-.5*lane)*.219-.0035),s=lane*.111-.111;
+   if(end-at>.008)groundQuad(terracotta[Math.floor(r()*6)],probe(at,s),probe(end,s),probe(end,s+.109),probe(at,s+.109),.116);
   }
  }
- redLine([[5,17],[4,4],[4,-10],[11,-24],...route.slice(7)]);
- redLine([[11,-24],[14,-17],[21,-9],[33,-9]],-.32);
+ redLine([[21,3.56],[27.55,-4.6],[25.70,-8.2],[18.83,-17.75],[11.52,-27.8],[-.6,-43.45],[-17.48,-65.42],[-35.5,-87.45],[-53.42,-110.42],[-63.9,-122.0],[-72,-124.0],[-81,-119.45],[-89,-115.6],[-100,-110.6]]);
  const rd=document.createElement('canvas');rd.width=rd.height=512;
  const dc=rd.getContext('2d');dc.fillStyle='#98866a';dc.fillRect(0,0,512,512);
  dc.translate(256,256);dc.fillStyle='#77624b';dc.beginPath();dc.arc(0,0,234,0,Math.PI*2);dc.fill();
@@ -335,7 +382,8 @@ export function buildDistrict(k){
  // Most of the actual nave is northwest of the tower. Its side and its entrance see different streets.
  const churchBase=floor(48,-29)+.18;
  form(48,-29,churchBase,.665,({B,C,R,Q})=>{
-  B(0,6,-4,8.9,12.75,8.2,brick);
+  // The connector stays behind the steeple's masonry plane and the west sash.
+  B(0,6,-4,8.36,12.75,8.2,brick);
   B(0,8.3,-21,19.2,16.1,35.4,brick);
   B(0,1.03,-21,19.4,2.06,35.8,granite);
   B(0,16.65,-20.9,19.65,.33,36.3,trim);
@@ -712,6 +760,41 @@ export function buildDistrict(k){
  );
  const storefronts=[];
  const skip=new Set([32923,31558,32155,33423,33404,33387,33454,32638]);
+ // One profile per mapped block, not one shop kit repeated up the hill.
+ // 32166 is the Amory–Ticknor corner. The other small buildings match
+ // the frontage rhythm of the Park Street historic district, not a cadastral
+ // survey of every surviving door and sash.
+ const parkFront=new Map([
+  [32926,'granite'],[32927,'brownstone'],[32928,'brickPier'],[32924,'carriage'],
+  [32168,'federal'],[33598,'terrace'],[32166,'ticknor'],[32167,'brownstone']
+ ]);
+ const clay=brick.clone(),dullBrick=brick.clone(),warmStone=granite.clone();
+ clay.color.setHex(0xffb7a1);dullBrick.color.setHex(0xc1aba4);warmStone.color.setHex(0xd0b8a2);
+ materials.push(clay,dullBrick,warmStone);
+ const darkGlass=sm(0x384852,.28,.12),shadowGlass=sm(0x46514e,.38,.05);
+ darkGlass.userData.cityGlazing=true;shadowGlass.userData.cityGlazing=true;
+ const blackFrame=sm(0x2a302b,.54,.19),puttyFrame=sm(0x9c9185,.69);
+ const beaconClad=sm(0x66564c,.96),beaconReveal=sm(0x574a42,.84),beaconPane=sm(0x333c45,.53,.18);
+ const beaconWarm=sm(0x515251,.58,.06);
+ const frontage={
+  // wall, lintel, frame, floors to roof, bay spacing, sash aspect, opening style
+  granite:[granite,ledge,puttyFrame,3,4.05,1.58,'arch'],
+  brownstone:[warmStone,warmStone,blackFrame,4,2.94,1.21,'bay'],
+  brickPier:[dullBrick,ledge,blackFrame,4,2.90,1.06,'pier'],
+  carriage:[brick,granite,blackFrame,2,3.64,1.04,'arch'],
+  federal:[clay,granite,puttyFrame,3,2.63,1.15,'sash'],
+  terrace:[brick,ledge,blackFrame,4,2.73,1.20,'band'],
+  ticknor:[clay,warmStone,blackFrame,3,2.68,1.20,'balcony']
+ };
+ function skylineRoof(poly,top,rise,m){
+  const x=poly.reduce((a,b)=>a+b[0],0)/poly.length,z=poly.reduce((a,b)=>a+b[1],0)/poly.length;
+  const ring=poly.map(([u,v])=>[mix(u,x,.29),mix(v,z,.29)]);
+  for(let i=0;i<poly.length;i++){
+   const j=(i+1)%poly.length,[a,b]=poly[i],[c,d]=poly[j],[e,f]=ring[i],[g,h]=ring[j];
+   q(m,[c,top,d],[a,top,b],[e,top+rise,f],[g,top+rise,h]);
+  }
+  cap(ring,top+rise,m);
+ }
  function cap(poly,y,m){
   const p=poly.map(v=>new T.Vector2(...v)),idx=T.ShapeUtils.triangulateShape(p,[]).flat();
   // ShapeUtils produces counterclockwise x,z, which needs up-facing winding.
@@ -721,7 +804,10 @@ export function buildDistrict(k){
  for(const [raw,kind,style,id,rings] of buildings){
   const poly=bw(rings[0]);let x=0,z=0;for(const p of poly){x+=p[0]/poly.length;z+=p[1]/poly.length}
   if(skip.has(id)||Math.hypot(x,z)<18)continue;
-  const h=clamp(raw*.10,2.7,160);
+  // The area mesh underestimates One Beacon Street by half. Correct the
+  // registered parcel's roof to the CVU 154.5 m / 36-story record.
+  const oneBeacon=id===4571;
+  const h=oneBeacon?154.5:clamp(raw*.10,2.7,160),pf=parkFront.get(id),profile=frontage[pf];
   if(x<15&&z>0&&h<6)continue; // single modeled underground entry; do not duplicate stair structures
   const base=Math.min(...poly.map(([x,z])=>floor(x,z)))-.2,top=base+h;
   for(let i=0;i<poly.length;i++){
@@ -732,35 +818,142 @@ export function buildDistrict(k){
    const p0=(a+c)*.5,p1=(b+d)*.5,dist=Math.hypot(p0-7,p1+36);
    const leng=Math.hypot(c-a,d-b),ux=(c-a)/leng,uz=(d-b)/leng,rot=-Math.atan2(uz,ux);
    const outward=[uz,-ux],facing=(7-p0)*outward[0]+(-26-p1)*outward[1]>.4;
-   if(h>6&&leng>3&&facing&&dist<128&&!steel){
+   const mid=(u,offs)=>[p0+ux*u+outward[0]*offs,p1+uz*u+outward[1]*offs];
+   const zbox=(u,py,offs,w,height,depth,K)=>{
+    const [X,Z]=mid(u,offs);block(K,w,height,depth,X,py,Z,rot);
+   };
+   const fl=(u,y,off)=>{const [X,Z]=mid(u,off);return [X,y,Z]};
+   if(oneBeacon){
+    // SOM's deep precast-concrete grid is not an all-glass curtainwall.
+    const grid=Math.round(leng/5.1),dx=leng/grid,storey=3.98,start=base+7.0;
+    q(beaconReveal,[c,base,d],[a,base,b],[a,top,b],[c,top,d]);
+    for(let j=0;j<=grid;j++)zbox((j-grid*.5)*dx,(base+top)*.5,.24,.66,h,.82,beaconClad);
+    for(let j=0;j<36;j++){
+     const Y=start+j*storey;
+     if(Y+2.72>top-1.6)break;
+     zbox(0,Y,.214,leng,.66,.82,beaconClad);
+     zbox(0,Y+2.77,.15,leng,.36,.65,beaconReveal);
+     for(let k=0;k<grid;k++){
+      const u=(k+.5-grid*.5)*dx,w=dx-.85,K=(k*13+j*19+i*7)%31<2?beaconWarm:beaconPane;
+      q(K,fl(u+w*.5,Y+.43,.068),fl(u-w*.5,Y+.43,.068),fl(u-w*.5,Y+2.44,.068),fl(u+w*.5,Y+2.44,.068));
+      zbox(u,Y+1.38,.098,.064,2.11,.044,beaconReveal);
+     }
+    }
+    zbox(0,top-1.03,.24,leng,2.06,.84,beaconClad);
+   }else if(profile&&leng>2.1){
+    const [wall,cut,frame,stories,spacing,aspect,design]=profile;
+    const parkFace=facing||p1<-117&&outward[1]<-.40;
+    const foot=gY+(design==='balcony'?2.86:design==='arch'?3.04:2.49);
+    q(wall,[c,base,d],[a,base,b],[a,top,b],[c,top,d]);
+    if(parkFace){
+     const bays=Math.max(1,Math.round(leng/spacing)),step=leng/bays,bayW=Math.min(step*.63,aspect);
+     const storyH=(top-foot-.40)/Math.max(1,stories-1);
+     const ark=(u,y,w,mat,off)=>{
+      for(let j=0;j<10;j++){
+       const th=Math.PI*j/10,tn=Math.PI*(j+1)/10,R=w*.5;
+       q(darkGlass,fl(u,y,off-.015),fl(u+Math.cos(tn)*R,y+Math.sin(tn)*R,off-.015),
+        fl(u+Math.cos(th)*R,y+Math.sin(th)*R,off-.015),fl(u,y,off-.015));
+       q(mat,fl(u+Math.cos(th)*R,y+Math.sin(th)*R,off),
+        fl(u+Math.cos(tn)*R,y+Math.sin(tn)*R,off),
+        fl(u+Math.cos(tn)*(R+.13),y+Math.sin(tn)*(R+.13),off),
+        fl(u+Math.cos(th)*(R+.13),y+Math.sin(th)*(R+.13),off));
+      }
+     };
+     const cornice=(height,w,dep)=>{
+      zbox(0,height,dep*.28,leng,w,dep,cut);
+      zbox(0,height+w*.69,dep*.34,leng,w*.38,dep*.97,cut);
+     };
+     if(design==='arch'||design==='bay')cornice(foot-.235,.18,.26);
+     if(design==='sash')zbox(0,gY+.24,.12,leng,.47,.25,granite);
+     if(design==='band')for(let j=0;j<stories;j++)zbox(0,foot-.10+j*storyH,.075,leng,.113,.16,cut);
+     if(design==='pier')for(let j=0;j<=bays;j++)zbox((j-bays*.5)*step,(gY+top)*.5,.115,.29,top-gY,.265,wall);
+     for(let j=0;j<bays;j++){
+      const U=(j+.5-bays*.5)*step;
+      for(let k=0;k<stories;k++){
+       const lo=k===0?gY:foot+(k-1)*storyH,hi=k===0?foot:lo+storyH;
+       const entry=k===0&&(j===Math.floor(bays*.5)||design==='arch'&&bays===1);
+       const W=entry?Math.min(1.62,step-.50):bayW*(k===0?1.07:k===stories-1?.92:1);
+       const H=Math.min(hi-lo-.26,entry?2.43:k===0?1.49:k===stories-1?1.28:1.81);
+       if(H<.64)continue;
+       const Y=entry?lo+H*.5+.08:(lo+hi)*.5,oriel=design==='bay'&&k>0&&(j===0||j===bays-1),v=oriel?.29:.025;
+       const arched=(design==='arch'||design==='bay'&&k===1)&&(entry||k===1);
+       if(oriel){
+        zbox(U,Y,.16,W+.24,H+.33,.37,cut);
+        for(const side of [-1,1])zbox(U+side*(W/2+.053),Y,.246,.085,H,.25,blackFrame);
+       }
+       zbox(U,Y,v+.035,W+.16,H+.16,.068,cut);
+       zbox(U,Y,v+.075,W+.040,H+.057,.045,windowGasket);
+       zbox(U,Y,v+.099,W,H,.023,entry?door:(id+j*23+k*13)%4===0?shadowGlass:darkGlass);
+       if(arched)ark(U,Y+H/2-.03,W,cut,v+.094);
+       else zbox(U,Y+H*.5+.095,v+.071,W+.235,.132,.148,cut);
+       zbox(U,Y-H*.5-.053,v+.144,W+.35,.111,.179,cut);
+       if(!entry){
+        zbox(U,Y,v+.118,.043,H,.022,frame);
+        for(const b of [-.22,.22])zbox(U,Y+H*b,v+.122,W,.040,.021,frame);
+       }else{
+        for(const side of [-1,1])zbox(U+side*(W/2+.063),Y,v+.139,.14,H+.26,.17,cut);
+        zbox(U,Y+.575,v+.13,W-.22,.54,.072,shadowGlass);
+        zbox(U+.29,Y-.12,v+.168,.052,.125,.050,brass);
+        zbox(U,lo+.086,.26,W+.39,.17,.52,granite);
+       }
+      }
+     }
+     if(design==='balcony'){
+      for(const h of [foot+.03,foot+storyH-.035]){
+       zbox(0,h,.43,leng-.22,.118,.88,blackFrame);
+       zbox(0,h+.857,.835,leng-.18,.042,.04,iron);
+       const n=Math.ceil(leng/.166);
+       for(let j=1;j<n;j++){
+        const u=leng*(j/n-.5);
+        zbox(u,h+.46,.835,.023,.823,.027,iron);
+        if(j%7===0)zbox(u,h-.16,.50,.062,.34,.77,iron);
+       }
+      }
+     }else if(design==='bay'||pf==='granite'){
+      cornice(top-.18,.21,.34);
+      for(let j=0;j<Math.round(leng/.57);j++)zbox((j+.5)*leng/Math.round(leng/.57)-leng/2,top-.37,.127,.092,.196,.19,cut);
+     }else if(design==='sash'||design==='band')cornice(top-.24,.134,.24);
+     else if(design==='arch')cornice(top-.34,.24,.28);
+     if((design==='balcony'||design==='sash')&&leng>4.0){
+      const n=design==='balcony'?Math.min(2,Math.ceil(leng/9)):1;
+      for(let j=0;j<n;j++){
+       const u=(j-(n-1)/2)*leng/n*.64,W=Math.min(leng/n*.82,design==='balcony'?5.86:2.78),H=design==='balcony'?3.2:1.61,low=top-.006;
+       q(wall,fl(u+W/2,low,.022),fl(u-W/2,low,.022),fl(u,low+H,.022),fl(u+W/2,low,.022));
+       q(roof,fl(u-W/2,low,-2.25),fl(u,low+H+.10,-2.25),fl(u,low+H+.10,.13),fl(u-W/2,low,.13));
+       q(roof,fl(u+W/2,low,.13),fl(u,low+H+.10,.13),fl(u,low+H+.10,-2.25),fl(u+W/2,low,-2.25));
+       zbox(u,low+.78,.068,W*.25,.99,.088,blackFrame);
+       zbox(u,low+.78,.128,W*.21,.89,.044,darkGlass);
+       ark(u,low+1.25,W*.22,cut,.123);
+      }
+     }
+    }
+   }else if(h>6&&leng>3&&facing&&dist<128&&!steel){
     const foot=Math.min(gY+3.45,top-.75);
-    q(brick,[c,gY,d],[a,gY,b],[a,foot,b],[c,foot,d]);
-    q(brick,[c,foot,d],[a,foot,b],[a,top,b],[c,top,d]);
-    // Original storefront geometry on the commercial façades.
-    const mid=(u,offs)=>[p0+ux*u+outward[0]*offs,p1+uz*u+outward[1]*offs];
-    const zbox=(u,py,offs,w,h,d,K)=>{
-     const [X,Z]=mid(u,offs);block(K,w,h,d,X,py,Z,rot);
-    };
-    const nb=Math.max(1,Math.min(12,Math.round(leng/3.8)));
-    const shop=Math.hypot(p0-51,p1+10)<91&&z>-113;
+    const variant=id%4,K=[brick,warmStone,clay,granite][variant];
+    q(K,[c,gY,d],[a,gY,b],[a,foot,b],[c,foot,d]);
+    q(K,[c,foot,d],[a,foot,b],[a,top,b],[c,top,d]);
+    const nb=Math.max(1,Math.min(12,Math.round(leng/(2.5+variant*.36))));
+    // Mixed older Tremont commercial fronts; uphill Park Street is not a
+    // shopping arcade. Leave more wall than glass on side façades.
+    const shop=p0>39&&p1>-42||p0<38&&p1>8;
     const panels=Math.max(1,Math.round(leng/(shop?4.55:4.02)));
-    zbox(0,gY+3.40,.091,leng,.24,.23,ledge);
+    if(shop||variant===3)zbox(0,gY+3.40,.077,leng,.22,.19,ledge);
     for(let jj=0;jj<nb;jj++){
-     const u=(jj+.5)*leng/nb-leng/2,w=Math.min(1.27,leng/nb*.55);
-     for(let H=gY+4.02;H<top-1.55;H+=3.17){
-      zbox(u,H,.05,w+.16,1.94,.17,windowGasket);
-      zbox(u,H,.143,w,1.752,.07,clear);
-      zbox(u,H-.95,.204,w+.31,.126,.33,ledge);
-      zbox(u,H+1.018,.103,w+.26,.174,.205,granite);
-      zbox(u,H,.212,.042,1.76,.035,windowFrame);
-      for(const d of [-.69,-.20,.291,.68])zbox(u,H+d,.20,w,.030,.054,windowFrame);
+     const u=(jj+.5)*leng/nb-leng/2,w=Math.min(variant===3?1.57:1.19,leng/nb*.55);
+     for(let H=gY+4.16;H<top-1.33;H+=2.87+variant*.18){
+      zbox(u,H,.042,w+.16,1.73,.13,windowGasket);
+      zbox(u,H,.102,w,1.59,.049,(id+jj)%3===0?shadowGlass:darkGlass);
+      zbox(u,H-.86,.152,w+.31,.101,.25,ledge);
+      zbox(u,H+.882,.083,w+.26,.129,.17,variant===0?warmStone:granite);
+      zbox(u,H,.138,.048,1.61,.039,windowFrame);
+      for(const d of [-.26,.26])zbox(u,H+d,.143,w,.033,.042,windowFrame);
      }
     }
     for(let jj=0;jj<panels;jj++){
-     const space=leng/panels,u=(jj+.5)*space-leng/2,w=space-.37;
-     if(w<1.2)continue;
+     const space=leng/panels,u=(jj+.5)*space-leng/2,w=shop?space-.37:Math.min(1.76,space-.37);
+     if(w<.98||!shop&&jj%3===1)continue;
      zbox(u,gY+1.59,.061,w,2.79,.093,granite);
-     zbox(u,gY+1.505,.134,w-.22,2.64,.052,shop?clear:door);
+     zbox(u,gY+1.505,.134,w-.22,2.64,.052,shop?darkGlass:door);
      zbox(u,gY+.41,.209,w-.22,.46,.079,shop?windowGasket:granite);
      for(const d of [-.43,-.16,.13,.415])zbox(u+d*w,gY+1.55,.226,.045,2.51,.063,windowGasket);
      zbox(u,gY+2.34,.226,w-.18,.064,.074,windowGasket);
@@ -774,12 +967,35 @@ export function buildDistrict(k){
     q(contextTex[(id+3)%4],[c,gY,d],[a,gY,b],[a,foot,b],[c,foot,d]);
     q(m,[c,foot,d],[a,foot,b],[a,top,b],[c,top,d]);
    }else q(m,[c,base,d],[a,base,b],[a,top,b],[c,top,d]);
-   if(h<22&&Math.hypot(x,z)<185){
+   if(!profile&&h<24&&Math.hypot(x,z)<185&&id%4!==1){
     const l=Math.hypot(c-a,d-b);
-    if(l>1.3)box((a+c)/2,top-.22,(b+d)/2,l,.33,.34,id%3===0?granite:trim,Math.atan2(b-d,c-a));
+    if(l>1.3)box((a+c)/2,top-.12-id%4*.06,(b+d)/2,l,.23,.24,id%3===0?granite:ledge,Math.atan2(b-d,c-a));
    }
   }
   cap(poly,top,roof);
+  if(oneBeacon){
+   box(x-6,top+1.39,z+1,10.1,2.77,8.8,beaconClad);
+   cyl(x-6,top+8.03,z+1,.13,.58,12.6,granite,8);
+   cyl(x-6,top+17.34,z+1,.059,.132,6.02,granite,8);
+   for(const j of [4.4,7.6,10.9,13.3,16.7,19.1]){
+    rod([x-7.15,top+j,z+1],[x-4.85,top+j,z+1],.063,beaconReveal,6);
+   }
+  }
+  if(pf==='ticknor'||pf==='federal'||pf==='carriage')skylineRoof(poly,top,pf==='ticknor'?2.96:pf==='federal'?1.18:1.61,roof);
+  if(profile&&pf!=='granite'&&pf!=='brickPier'){
+   const ch=pf==='ticknor'?3.75:pf==='federal'?1.93:1.15;
+   box(x,top+ch*.5,z,.86,ch,1.12,brick);
+   box(x,top+ch+.071,z,1.04,.142,1.27,ledge);
+   if(ch>1.75)for(const b of [-.21,.21])cyl(x+b,top+ch+.21,z,.117,.14,.244,terracotta[1],12);
+  }
+  if(h>33&&Math.hypot(x,z)<186&&x>35){
+   // Low parapet-integrated setbacks on the surveyed east-side massing.
+   skylineRoof(poly,top,.76,m);
+   if(id%2===0){
+    box(x,top+1.21,z,5.2,2.42,4.48,m);
+    box(x,top+2.47,z,5.39,.16,4.59,ledge);
+   }
+  }
  }
  // Granary Burying Ground fence and weathered slate grave markers behind the church.
 
@@ -851,9 +1067,19 @@ export function buildDistrict(k){
   }
  });
  // Granite posts and close-set pickets, broken at the walkways.
- const bev=[[-220,-74],[-192,-84],[-169,-93],[-144,-101],[-127,-107],[-112,-112]],
-  commonSide=[[-69,-125],[-61,-118],[-50,-103],[-40,-90],[-29,-77],[-18,-63],[-6,-49],[4,-36],[15,-21]];
+ const bev=[[-220,-74],[-192,-84],[-169,-93],[-144,-101],[-127,-107],[-112,-112]];
  fence(bev,1,1.0,.194);
+ // Actual ornamental fence sits on the street side of the trail. Keep it
+ // outside the walk capsule and leave the station apron & Beacon mouth open.
+ const spurFence=[[25.36,-18.0],[18.15,-27.2],[8.17,-39.8],[-2.8,-53.6],[-13.11,-66.7],[-25.54,-82.5],[-39.3,-99.8]];
+ fence(spurFence,3,.97,.203);
+ fence([[-43.15,-104.9],[-58.8,-126.30]],3,.97,.203);
+ for(const p of [spurFence,[[ -43.15,-104.9],[-58.8,-126.30]]]){
+  ribbon(granite,dense(p,.8),.277,.071);
+  let idx=0;for(const [x,z] of dense(p,2.6)){
+   if(idx++%2===0)stain(contactSoft,x,z,1.12,.21,.119,-.91);
+  }
+ }
  fence([[-147,-132],[-119,-142],[-108,-146]],1,1.76,.162);
  fence([[-89,-152],[-68,-160],[-51,-167]],1,1.76,.162);
  for(const [x,z] of [[-109,-145],[-89,-152],[-148,-132],[-50,-168]]){
@@ -919,10 +1145,10 @@ export function buildDistrict(k){
    Q(m,[-.124,2.595,.232],[.124,2.595,.232],[.124,2.847,.232],[-.124,2.847,.232],1,1);
   });
  }
- // Common side low curb line. Leave the stairs and crossroads truly open.
- for(let j=1;j<commonSide.length;j++){
-  const [ax,az]=commonSide[j-1],[bx,bz]=commonSide[j];
-  rod([ax,floor(ax,az)+.10,az],[bx,floor(bx,bz)+.10,bz],.123,granite,6)
+ // Smudges at post feet, a few rain darkened repair seams and
+ // wheel-scrub from maintenance carts. Never large patterned decals.
+ for(const [x,z,rx,rz,o] of [[-3,-3.37,1.7,.23,.69],[1.9,-5.28,2.36,.47,.71],[6.05,-14.6,1.85,.58,.48],[18.48,-5.7,1.56,.34,.99],[-10.33,1.3,1.26,.51,.44],[13.7,.5,.95,.64,.37]]){
+  stain(contactSoft,x,z,rx,rz,.137,o);
  }
  const visitorNight=sm(0x776746);
  // Visitor center to the southwest (only the public exterior is reconstructed).
@@ -936,7 +1162,10 @@ export function buildDistrict(k){
   for(const x of [-6.04,0,6.04])B(x,4.15,0,.27,.27,8.9,trim);
   B(0,3.57,4.03,2.73,.36,.13,visitorNight);
  });
- const fernMaterial=sm(0x4d6340,.94),mulch=textured(467,['#625346'],'plain',1.6,.017);
+ const litterMap=forestLayer('floor_litter',{repeat:.65});
+ const fernMaterial=sm(0x47603a,.93),mulch=litterMap?sm(0xc1aa86,.92):textured(467,['#625346'],'plain',1.6,.017);
+ if(litterMap){textures.push(litterMap);mulch.map=litterMap;}
+ const fallen=[sm(0x885947,.93),sm(0x6c5633,.94),sm(0xba995f,.90),sm(0x8a8260,.94)];
  // Terrain-conforming irregular soil and leaf beds give the mature trees weight.
  const spots=[
   [-14,13,11],[-18,-12,16],[-32,-12,12],[-26,9,13],[-49,-8,16],[-72,-4,14],[-104,-2,15],
@@ -964,6 +1193,17 @@ export function buildDistrict(k){
     return [x+Math.sin(a)*r0,z+Math.cos(a)*r0];
    });
    for(let j=0;j<ring.length;j++)groundQuad(mulch,[x,z],ring[j],ring[(j+1)%ring.length],[x,z],-.063);
+   const leafR=rng(713951+i*127);
+   for(let j=0;j<46;j++){
+    const a=leafR()*Math.PI*2,l=.42+leafR()*2.12,px=x+Math.sin(a)*l,pz=z+Math.cos(a)*l*.765;
+    if(nearPath(px,pz,2.84))continue;
+    const a1=leafR()*Math.PI*2,w=.022+leafR()*.044,h=.029+leafR()*.049;
+    const dx=w*Math.cos(a1),dz=w*Math.sin(a1),X=h*Math.sin(a1),Z=-h*Math.cos(a1);
+    const yy=floor(px,pz)-.059;
+    const m=fallen[(i+j)%4];
+    const pts=[px-X,yy,pz-Z,px+dx,yy+.003,pz+dz,px+X,yy+.004,pz+Z,px-dx,yy+.002,pz-dz,px,yy+.011,pz];
+    geom(m,pts,[0,0,0,1,1,1,1,0,.5,.5],[0,1,4,1,2,4,2,3,4,3,0,4]);
+   }
    for(let j=0;j<32;j++){
     const a=r()*Math.PI*2,d=.53+r()*1.15,t0=x+Math.cos(a)*d,t1=z+Math.sin(a)*d,Y=floor(t0,t1)-.04;
     const dy=.024+r()*.101;
@@ -991,15 +1231,29 @@ export function buildDistrict(k){
   }
   return hit;
  }
+ function edgeDistance(x,z,points,closed=false){
+  let best=Infinity;
+  for(let i=closed?0:1;i<points.length;i++){
+   const a=points[(i+points.length-1)%points.length],b=points[i],dx=b[0]-a[0],dz=b[1]-a[1];
+   const t=clamp(((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz),0,1);
+   best=Math.min(best,Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t));
+  }
+  return best;
+ }
  for(const [cx,cz,rx,rz,N]of lawnSites)for(let i=0;i<N;i++){
   const a=srandom()*Math.PI*2,d=Math.sqrt(srandom()),x=cx+Math.cos(a)*rx*d,z=cz+Math.sin(a)*rz*d;
   const kx=(x+80)*.112,kz=(z+116.9)*.36;
   const beforeMemorial=Math.abs(kx)<1.05&&Math.abs(kz+.21*kx)<1.10;
-  if(nearPath(x,z,3.08)&&!beforeMemorial||Math.hypot(x,z)<1.31||inPlaza(x,z)||Math.abs(x+80)<8.2&&Math.abs(z+111.56)<2.37)continue;
+  if(Math.hypot(x,z)<1.31||inPlaza(x,z)||Math.abs(x+80)<8.2&&Math.abs(z+111.56)<2.37)continue;
+  const shoulder=Math.min(edgeDistance(x,z,plaza,true),edgeDistance(x,z,walk)-2.93,
+   ...gardenPaths.map((line,k)=>edgeDistance(x,z,line)-district.paths[k].width-.36),
+   beforeMemorial?99:edgeDistance(x,z,route.slice(5))-2.34);
+  const taper=smooth(.04,.66,shoulder+.065*Math.sin(x*14.2-z*7.1));
+  if(taper<srandom())continue;
   // The memorial's brick extension north of the apron and all street
   // surfaces still reject grass blades.
   if(z<-115.4&&x<-70 || x>30&&z<2 || x>20&&z>-2)continue;
-  const y=floor(x,z)-.085,h=.027+srandom()*.073;
+  const y=floor(x,z)-.085,h=(.027+srandom()*.073)*(.84+.16*taper);
   for(let j=0;j<3;j++){
    const angle=srandom()*Math.PI*2+wangle(x,z),qx=Math.cos(angle),qz=Math.sin(angle),w=.003+srandom()*.012;
    const le=(srandom()-.09)*.040;
@@ -1118,7 +1372,7 @@ export function buildDistrict(k){
   const g=mergeGeometries(gs);
   gs.forEach(o=>o.dispose());
   if(!g)throw Error('Park Street geometry attributes did not match');
-  const mesh=new T.Mesh(g,m);mesh.receiveShadow=true;mesh.castShadow=m!==grass&&m!==asphalt&&m!==pave&&m!==drySand&&!terracotta.includes(m)&&!tufts.includes(m)&&m!==contactSoft&&m!==contactDeep&&m!==mulch&&m!==roadPatch&&m!==fernMaterial;
+  const mesh=new T.Mesh(g,m);mesh.receiveShadow=true;mesh.castShadow=m!==grass&&m!==asphalt&&m!==pave&&m!==drySand&&!terracotta.includes(m)&&!tufts.includes(m)&&m!==contactSoft&&m!==contactDeep&&!fallen.includes(m)&&m!==mulch&&m!==roadPatch&&m!==fernMaterial;
   group.add(mesh)
  }
  function update({time=0,night=0,rain=0}){

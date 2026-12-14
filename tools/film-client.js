@@ -3,6 +3,7 @@
 import {prepareLayers} from '../src/materials.js';
 import {preparePeople} from '../src/people-assets.js';
 import {World} from '../src/world.js';
+import {riverDepth} from './film-depth.js';
 import {createMetricFrame,nearestStop,sectionAt} from '../src/geometry.js';
 import {Run,scenario} from '../src/service.js';
 import network from '../data/network.json';
@@ -20,7 +21,7 @@ async function init(){
  const asset=id=>document.getElementById(id)?decode(id).then(r=>r.arrayBuffer()):Promise.resolve(undefined);
  const [ground]=await Promise.all([asset('ground'),asset('people').then(preparePeople)]);
  const data={...city,terrain,alignment:rail,ground};
- let world,run,shot,events=[],frameNumber=0;
+ let world,run,shot,events=[],frameNumber=0,probe;
  window.start=(shotInfo)=>{
   shot=shotInfo;
   const {id,name,d,fleet,speed=0,view='exterior',quality='medium'}=shot;
@@ -31,9 +32,11 @@ async function init(){
   if(d!==undefined)Object.assign(v,{d,speed,status:'IN_TRANSIT_TO',stationId:null,stopId:null});
   events=[];frameNumber=0;
   run=new Run(path,frame,v,shot.mode||'ride',e=>events.push(e));
+  probe?.dispose();probe=null;
   if(world)world.dispose();
   world=new World({canvas,run,network,data,sky,quality,openingCam:view==='passenger'?shot.cam:null});
   world.setView(view);Object.assign(world,shot.cam||{});
+  if(shot.key==='longfellow')probe=riverDepth(world);
   if(shot.desk)world.driver.focus=true;
   for(let j=0;j<(shot.warm??6);j++){
    world.render({...shot,fleet:[],skipDraw:true});
@@ -75,8 +78,8 @@ async function init(){
     variant:world.train.fleet,doorCommand:run.commandOpen?'open':run.door>0?'close':'',
     d:run.d,events:events.splice(0)};
   const gl=canvas.getContext('webgl2'),w=canvas.width,h=canvas.height;
-  // The dawn river used to be occluded sporadically by a regional backdrop.
-  // Sample an unoccluded patch of the actual shot to catch that regression.
+  // Keep the color trace for grading comparisons. Visibility is checked
+  // against the rendered world-space depth, not a required sky color.
   if(shot.key==='longfellow'){
    const nx=Math.ceil(w*.075),ny=Math.ceil(h*.089),raw=new Uint8Array(nx*ny*4);
    gl.readPixels(Math.floor(w*.0375),Math.floor(h*.461),nx,ny,gl.RGBA,gl.UNSIGNED_BYTE,raw);
@@ -86,6 +89,7 @@ async function init(){
   }
   if(gl.getError()!==gl.NO_ERROR)throw Error('GL error in '+shot.key+' at '+f);
   const src=canvas.toDataURL(shot.format||'image/jpeg',shot.compression??.976).split(',')[1];
+  if(probe)state.waterDepth=probe.read();
   if(shot.poster){
    const small=document.createElement('canvas');small.width=730;small.height=391;
    const ctx=small.getContext('2d');ctx.imageSmoothingQuality='high';
@@ -97,6 +101,7 @@ async function init(){
  };
  window.releaseFilm=()=>{
   if(!world)return;
+  probe?.dispose();probe=null;
   const r=world.renderer;world.dispose();r.forceContextLoss();world=null;
  };
  window.loaded=true;

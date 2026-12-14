@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {reflectionBanks,markerScatter} from './marker-light.js';
+import {meterShader,meterStep,airShader} from './photometry.js';
 // A small photographic finishing pass. Work in scene-linear light until the
 // final ACES/output transform. Use local depth, not a dark halo around geometry.
 const vertexShader=`
@@ -26,24 +28,31 @@ const bright=`
 varying vec2 sampleUV;
 uniform sampler2D source;
 uniform vec2 pixel;
+uniform float tunnelGlow;
 ${radiance}
-vec3 tap(vec2 v) {
+vec4 tap(vec2 v) {
  vec3 c=cleanRadiance(sampleUV+v*pixel);
  float p=dot(c,vec3(.2126,.7152,.0722));
- return c*smoothstep(.86,2.6,p)/max(1.,p*.19);
+ // A red emitter can saturate the red sensor long before Rec.709
+ // luminance reaches the white bloom threshold. Meter the original.
+ float signal=max(p,.59*max(c.r,max(c.g,c.b)));
+ // A sealed projector seen nearly head-on can deliver much more
+ // energy than a tube strip. Preserve it in the spill, not the meter.
+ float hot=tunnelGlow*smoothstep(8.,28.,p)*smoothstep(3.,8.,min(c.r,min(c.g,c.b)));
+ return vec4(c*smoothstep(.81,2.33,signal)/max(1.,signal*mix(.19,.031,hot)),log2(clamp(p+.008,.009,1.34)));
 }
 void main(){
- gl_FragColor=vec4((tap(vec2(-1.4,-1.4))+tap(vec2(1.4,-1.4))+tap(vec2(-1.4,1.4))+tap(vec2(1.4,1.4))+tap(vec2(0.)))*.2,1.);
+ gl_FragColor=(tap(vec2(-1.4,-1.4))+tap(vec2(1.4,-1.4))+tap(vec2(-1.4,1.4))+tap(vec2(1.4,1.4))+tap(vec2(0.)))*.2;
 }`;
 const blur=`
 varying vec2 sampleUV;
 uniform sampler2D source;
 uniform vec2 pixel;
 void main(){
- vec3 sum=texture2D(source,sampleUV).rgb*.227027;
- sum+=(texture2D(source,sampleUV+1.384615*pixel).rgb+texture2D(source,sampleUV-1.384615*pixel).rgb)*.316216;
- sum+=(texture2D(source,sampleUV+3.230769*pixel).rgb+texture2D(source,sampleUV-3.230769*pixel).rgb)*.070270;
- gl_FragColor=vec4(sum,1.);
+ vec4 sum=texture2D(source,sampleUV)*.227027;
+ sum+=(texture2D(source,sampleUV+1.384615*pixel)+texture2D(source,sampleUV-1.384615*pixel))*.316216;
+ sum+=(texture2D(source,sampleUV+3.230769*pixel)+texture2D(source,sampleUV-3.230769*pixel))*.070270;
+ gl_FragColor=sum;
 }`;
 const imaging=`
 varying vec2 sampleUV;
@@ -59,6 +68,8 @@ uniform float lowLight;
 uniform vec3 spot;
 uniform vec4 railTravel;
 uniform vec4 railSide;
+${airShader}
+${markerScatter}
 ${radiance}
 float pd(vec2 uv){
  float z=texture2D(depthMap,clamp(uv,vec2(0.),vec2(1.))).r;
@@ -132,22 +143,33 @@ float contact(vec2 uv,out vec3 normal){
  vec3 xx=abs(r.z)<abs(l.z)?r:l;
  vec3 yy=abs(t.z)<abs(b.z)?t:b;
  normal=normalize(cross(xx,yy)+vec3(0.,0.,1.e-13));
- float size=clamp(.053*dist,.19,1.5);
- float span=clamp(size*.5/(dist*frustum.y*pixel.y),3.,34.);
- vec2 axis=vec2(.9486833,.3162278);
- const mat2 rot=mat2(-.73736888,.67549029,-.67549029,-.73736888);
+ // Follow the local horizon along eight stable spokes. Reusing the
+ // closest derivative on each axis prevents black outlines behind a pole,
+ // handrail or passenger. Integrate each sector once, not once per tap.
+ float size=clamp(.069*dist,.254,2.17);
+ float span=clamp(size*.5/(dist*frustum.y*pixel.y),4.,48.);
+ vec2 axis=vec2(.944056,.329786);
+ const mat2 rot=mat2(.7071068,.7071068,-.7071068,.7071068);
  float amount=.0;
- for(int j=0;j<SAMPLES;j++){
-  float scale=(float(j)+.60)/float(SAMPLES);
-  vec2 offset=axis*pixel*(1.2+span*scale*scale);
-  vec3 v=at(uv+offset)-p;
-  float r2=dot(v,v)+1.e-6;
-  float cosine=dot(normal,v)*inversesqrt(r2);
-  amount+=max(0.,cosine-.097)*(1.-smoothstep(.0,size*size,r2));
+ for(int j=0;j<8;j++){
+  float horizon=.0;
+  for(int k=0;k<SECTORS;k++){
+   float scale=(float(k)+.35)/(float(SECTORS)-.58);
+   vec2 offset=axis*pixel*(1.1+span*scale*scale);
+   vec2 entry=uv+offset;
+   vec3 v=at(entry)-p;
+   float r2=dot(v,v)+1.e-6;
+   float cosine=dot(normal,v)*inversesqrt(r2);
+   float loss=max(0.,cosine-.079)*(1.-smoothstep(.01,size*size,r2));
+   vec2 inside=min(entry,1.-entry);
+   loss*=smoothstep(.0,.009,min(inside.x,inside.y));
+   horizon=max(horizon,loss);
+  }
+  amount+=horizon;
   axis=rot*axis;
  }
- float ao=clamp(amount*2.45/float(SAMPLES),0.,.41);
- return 1.-ao*strength*(1.-smoothstep(30.,56.,dist));
+ float ao=clamp(amount*.147,.0,.53);
+ return 1.-ao*strength*(1.-smoothstep(31.,56.,dist));
 }
 #ifdef FLOOR_LIGHT
 // Reproject scene-linear screen colour against the resolved depth buffer.
@@ -166,6 +188,9 @@ float mottling(vec3 x){
 vec3 groundImage(vec3 actual,vec3 p,vec3 normal){
  float strength=floorState.z;
  if(strength<=0.||-p.z>44.||p.z>=-.1||dot(normal,eyeUp)<.91)return actual;
+ #ifndef FULL_LENS
+  if(floorState.w<.17&&strength<.144)return actual;
+ #endif
  float drop=-dot(p,eyeUp),heightError=abs(drop-floorState.x);
  float limit=floorState.y+.024*max(0.,-p.z-2.);
  if(heightError>limit||drop<.48)return actual;
@@ -181,7 +206,7 @@ vec3 groundImage(vec3 actual,vec3 p,vec3 normal){
  float span=.046,prev=.017;
  float crossing=0.;
  vec2 hit=vec2(0.);
- for(int i=0;i<17;i++){
+ for(int i=0;i<REFLECT_STEPS;i++){
   span=span*1.39+.093;
   vec3 q=p+span*ray;
   vec2 t=screenPoint(q);
@@ -213,10 +238,14 @@ vec3 groundImage(vec3 actual,vec3 p,vec3 normal){
  float rough=mix(2.73,1.22,wet)*(.89+.29*wear);
  vec2 stepUV=pixel*rough*(.78+2.*smoothstep(.3,7.,crossing));
  vec2 v=vec2(-1.12,.47)*stepUV,h=vec2(.36,1.71)*stepUV;
+ #ifdef FULL_LENS
  vec3 color=cleanRadiance(hit)*.24;
  color+=(cleanRadiance(hit-v)+cleanRadiance(hit+v))*.19;
  color+=(cleanRadiance(hit-h)+cleanRadiance(hit+h))*.13;
  color+=(cleanRadiance(hit-h*2.)+cleanRadiance(hit+h*2.))*.06;
+ #else
+ vec3 color=cleanRadiance(hit)*.40+(cleanRadiance(hit-h)+cleanRadiance(hit+h))*.30;
+ #endif
  // Defocus distant fluorescent highlights and restore their warm halos.
  color=mix(color,texture2D(glow,hit).rgb,.28);
  float attenuation=strength*visibility*(.23+.9*graze*graze)*(.53+.76*wear);
@@ -236,6 +265,7 @@ void main(){
  else if(railTravel.w>.01)rgb=sideExposure(uv,rgb);
  vec3 normal;
  float ao=contact(uv,normal);
+ rgb=stationMarkerLight(rgb,at(uv),normal);
  #ifdef FLOOR_LIGHT
   rgb=groundImage(rgb,at(uv),normal);
  #endif
@@ -249,18 +279,24 @@ void main(){
   halo+=texture2D(glow,uv+vec2(0.,ring.y)).rgb+texture2D(glow,uv-vec2(0.,ring.y)).rgb;
   glare+=halo*openNight*.086;
  }
- rgb=rgb*ao+glare*(.055+.037*interior+.038*lowLight+.064*openNight);
+ rgb=streetAir(rgb*ao,at(uv))+glare*(.069+.035*interior+.036*lowLight+.052*openNight);
+ // Bright, saturated red LEDs clip the red channel before the lens has
+ // spread much green or blue. Keep amber signs and white tubes untouched.
+ float led=glare.r-3.7*max(glare.g,glare.b);
+ rgb+=vec3(1.,.011,.044)*(.13+.29*interior)*smoothstep(.034,.78,led)*max(.0,led);
+ float adaptation=texture2D(meter,vec2(.5)).g;
+ rgb*=adaptation;
  float lum=dot(rgb,vec3(.2126,.7152,.0722));
  vec3 shade=vec3(.965,.99,1.016);
  vec3 light=vec3(1.025,1.008,.981);
  rgb*=mix(shade,light,smoothstep(.08,.89,lum));
- rgb=mix(vec3(lum),rgb,1.028);
+ rgb=mix(vec3(lum),rgb,mix(.982,1.019,interior));
  float r=dot(q,q);
  rgb*=1.-.115*smoothstep(.38,2.,r);
  gl_FragColor=vec4(max(rgb,vec3(0.)),1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
- #ifdef FLOOR_LIGHT
+ #ifdef FULL_LENS
   // A fine stationary reconstruction dither, strongest in low light.
   // Applied after the transfer function: no bright float noise on black.
   float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
@@ -301,19 +337,27 @@ export function createOptics(renderer,quality){
  const depth=new T.DepthTexture(1,1,T.UnsignedIntType);
  const output=new T.WebGLRenderTarget(1,1,{...opts,depthBuffer:true,depthTexture:depth,samples,resolveDepthBuffer:true});
  const tempA=new T.WebGLRenderTarget(1,1,opts),tempB=new T.WebGLRenderTarget(1,1,opts);
+ tempA.texture.generateMipmaps=true;tempA.texture.minFilter=T.LinearMipmapLinearFilter;
+ let prev=new T.WebGLRenderTarget(1,1,opts),next=new T.WebGLRenderTarget(1,1,opts);
+ let lastTick=NaN;
+ const lastEye=new T.Vector3();
+ const reader=shader(meterShader,{lightField:{value:tempA.texture},previous:{value:prev.texture},
+  level:{value:2},tunnel:{value:0},dark:{value:0},elapsed:{value:0},reset:{value:1}});
  const source={value:output.texture},pixel={value:new T.Vector2()};
- const bloom=shader(bright,{source,pixel});
+ const bloom=shader(bright,{source,pixel,tunnelGlow:{value:0}});
  const horizontal=shader(blur,{source:{value:tempA.texture},pixel:{value:new T.Vector2()}});
  const vertical=shader(blur,{source:{value:tempB.texture},pixel:{value:new T.Vector2()}});
- const finish=shader(imaging,{source,pixel,spot:{value:new T.Vector3(.5,.5,0)},glow:{value:tempA.texture},depthMap:{value:depth},frustum:{value:new T.Vector2()},planes:{value:new T.Vector2()},strength:{value:high?.97:.82},interior:{value:0},lowLight:{value:0},
+ const markers=reflectionBanks();
+ const finish=shader(imaging,{...markers.uniforms,source,pixel,spot:{value:new T.Vector3(.5,.5,0)},glow:{value:tempA.texture},depthMap:{value:depth},frustum:{value:new T.Vector2()},planes:{value:new T.Vector2()},strength:{value:high?.97:.82},interior:{value:0},lowLight:{value:0},
   railTravel:{value:new T.Vector4()},railSide:{value:new T.Vector4()},
+  meter:{value:next.texture},airBeam:{value:new T.Vector4()},airLight:{value:new T.Color()},
   eyeUp:{value:new T.Vector3()},floorState:{value:new T.Vector4()},eyeBasis:{value:new T.Matrix3()},opticalOrigin:{value:new T.Vector3()}},
-  true,high?{SAMPLES:15,FLOOR_LIGHT:1}:{SAMPLES:10});
+  true,high?{SECTORS:3,FLOOR_LIGHT:1,REFLECT_STEPS:17,FULL_LENS:1}:{SECTORS:2,FLOOR_LIGHT:1,REFLECT_STEPS:13});
  const triangle=new T.Mesh(geom,bloom);triangle.frustumCulled=false;
  const pass=(material,target)=>{triangle.material=material;renderer.setRenderTarget(target);renderer.render(triangle,camera)};
  return {
   linearTarget:output,
-  draw(scene,eye,tunnel,night,floor=null,lens=null,motion=null){
+  draw(scene,eye,tunnel,night,floor=null,lens=null,motion=null,stock=null){
    renderer.getDrawingBufferSize(w);
    if(output.width!==w.x||output.height!==w.y){
     output.setSize(w.x,w.y);
@@ -321,14 +365,17 @@ export function createOptics(renderer,quality){
     tempA.setSize(bw,bh);tempB.setSize(bw,bh);
     horizontal.uniforms.pixel.value.set(1/bw,0);vertical.uniforms.pixel.value.set(0,1/bh);
     pixel.value.set(1/w.x,1/w.y);
+    reader.uniforms.level.value=Math.max(0,Math.log2(Math.min(bw/7,bh/5)));
    }
    const un=finish.uniforms;
    un.spot.value.set(lens?.x??.5,lens?.y??.5,lens?.depth??0);
    un.frustum.value.set(1/eye.projectionMatrix.elements[0],1/eye.projectionMatrix.elements[5]);
    un.planes.value.set(eye.near,eye.far);un.interior.value=tunnel;un.lowLight.value=night;
    renderer.setRenderTarget(output);renderer.render(scene,eye);
+   bloom.uniforms.tunnelGlow.value=tunnel;
+   markers.update(scene,eye,stock);
    railShutter(eye,lens?null:motion,night,tunnel,un.railTravel.value,un.railSide.value);
-   if(high){
+   {
     const m=eye.matrixWorld.elements;
     un.eyeUp.value.set(m[1],m[5],m[9]);
     un.eyeBasis.value.setFromMatrix4(eye.matrixWorld);
@@ -337,8 +384,24 @@ export function createOptics(renderer,quality){
     else un.floorState.value.set(0,0,0,0);
    }
    pass(bloom,tempA);pass(horizontal,tempB);pass(vertical,tempA);
+   const sky=scene.userData.citySky,target=reader.uniforms;
+   const current=sky?.t.value,elapsed=lastEye.distanceToSquared(eye.position)>36?-1:meterStep(lastTick,current);
+   lastEye.copy(eye.position);lastTick=current;
+   const beam=sky?.solar.value;
+   if(beam){
+    const v=forward.copy(beam).transformDirection(eye.matrixWorldInverse);
+    un.airBeam.value.set(v.x,v.y,v.z,sky.weather.value);
+    un.airLight.value.copy(sky.haze.value);
+   }else{
+    un.airBeam.value.set(0,1,0,0);
+    un.airLight.value.copy(scene.fog?.color??new T.Color(.38,.44,.49));
+   }
+   target.previous.value=prev.texture;target.tunnel.value=tunnel;target.dark.value=night;
+   target.reset.value=+(elapsed<0);target.elapsed.value=Math.max(0,elapsed);
+   pass(reader,next);un.meter.value=next.texture;
+   [prev,next]=[next,prev];
    pass(finish,null);
   },
-  dispose(){for(const v of [bloom,horizontal,vertical,finish,geom,output,tempA,tempB])v.dispose()}
+  dispose(){for(const v of [bloom,horizontal,vertical,finish,reader,prev,next,geom,output,tempA,tempB])v.dispose()}
  };
 }

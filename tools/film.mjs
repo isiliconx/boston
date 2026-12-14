@@ -74,7 +74,11 @@ try{
    const {src,state,report}=await page.evaluate(i=>window.drawFilm(i),i);
    state.time=(first+i)/fps;
    if(!src?.length)throw Error('No image');
-   if(state.waterRGB&&state.waterRGB[2]-state.waterRGB[0]<18)throw Error('River depth regression '+i+' '+state.waterRGB);
+   if(shot.key==='longfellow'){
+    const q=state.waterDepth;
+    if(!q||q.occluded||q.surface<q.samples*.009)throw Error('River depth regression '+i+' '+JSON.stringify(q));
+    if(i%12===0||probe)console.log('River depth',i,q.surface,'of',q.samples,'samples on water');
+   }
    const num=String(first+i).padStart(4,'0');
    writeFileSync(child+num+'.jpg',Buffer.from(src,'base64'));
    writeFileSync(child+num+'.json',JSON.stringify(state));trace.push(state);frames.push(state);

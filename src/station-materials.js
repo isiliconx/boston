@@ -49,8 +49,8 @@ function makeSurface(name) {
     return {map:color,bumpMap:photographed};
   }
   if(photographed)return {map:photographed,bumpMap:photographed};
-  const laid=name==='kendallTile'||name==='harvardTile'||name==='broadwayPaver';
-  const n=laid||name==='tactile'||name==='graniteEdge'||name==='terrazzo'?512:1024, [c,ctx]=canvas(n,n), [b,bctx]=canvas(n,n);
+  const laid=name==='kendallTile'||name==='harvardTile'||name==='broadwayPaver'||name==='aquariumPaver';
+  const n=laid||name==='tactile'||name==='graniteEdge'||name==='terrazzo'||name==='enamelSheet'?512:1024, [c,ctx]=canvas(n,n), [b,bctx]=canvas(n,n);
   const diffuse=ctx.createImageData(n,n), bump=bctx.createImageData(n,n);
   const rng=random(hash(name)), cells=16;
   const cellsNoise=Array.from({length:cells*cells},()=>rng());
@@ -75,6 +75,14 @@ function makeSurface(name) {
       d=201+stone+(r-.5)*27+(grain-.5)*14+(coarse-.5)*8+2.4*Math.sin(x*.31+y*.12);
       v=131+(r-.5)*11+(chip-.5)*4+stone*.055;
       nu=(chip-.5)*5+stone*.04;
+    }else if(name==='enamelSheet'){
+      // Gloss fired over steel retains shallow mill waviness and fine
+      // wipe marks. The print isn't a photograph or a baked reflection.
+      const ripple=Math.sin(y*.086+x*.028+coarse*4.5)*Math.sin(x*.031-y*.026+grain*1.69);
+      const wipe=Math.sin(x*.98+y*.50+8*coarse)**22 * Math.max(0,grain-.438);
+      const pin=r>.9993?14:0;
+      d=248+8*(coarse-.5)+4.36*ripple+(r-.5)*4.48-6.1*wipe-pin;
+      v=128+16.3*ripple+6.2*(grain-.5)+(r-.5)*5.80-18.5*wipe-pin;
     }else if(name==='graniteEdge'){
       const chipA=Math.sin(x*2.11+y*1.63+2.7*Math.sin(y*1.73));
       const chipB=Math.sin(y*1.37-x*.942+2*grain);
@@ -105,23 +113,35 @@ function makeSurface(name) {
       const tone=Math.sin(seamID*11.6+(horizontal?j:i)*6.91)*(horizontal?8.7:11.9);
       d=205+tone+(coarse-.5)*34+(grain-.5)*12+(r-.5)*24-mortar*73;
       v=143+(r-.5)*16+(grain-.5)*17-mortar*45;
+    }else if(name==='aquariumPaver'){
+      // Glazed clay rectangles in the station extension. Narrow staggered
+      // joints and individual kiln tones survive at pedestrian distance.
+      const yy=y/n*9,row=Math.floor(yy),xx=x/n*6+(row&1)*.5,col=Math.floor(xx);
+      const fx=xx-col,fy=yy-row,edge=Math.min(Math.min(fx,1-fx)*n/6,Math.min(fy,1-fy)*n/9);
+      const kiln=Math.sin(row*23.737+col*63.31), vein=sample(x,y,16), cloudy=sample(x,y,8);
+      const shortPit=r<.031?22+30*rng():0;
+      const chipped=Math.max(0,.94*kiln+coarse-.98)*7.2*Math.sin(2.7*fx)**8;
+      const grout=1-T.MathUtils.smoothstep(edge,1.09+chipped,2.29+chipped);
+      d=206+13*kiln+29*(cloudy-.5)+20*(vein-.5)+(r-.5)*16-shortPit-73*grout;
+      v=148+21*(vein-.5)+(r-.5)*9-shortPit*.28-51*grout;
+      nu=7.8*kiln+(cloudy-.5)*9.2;
     }else if(laid){
       const kendall=name==='kendallTile',nx=7,ny=kendall?7:13;
       const yy=y/n*ny,rw=Math.floor(yy),xx=x/n*nx+(kendall?0:(rw&1)*.5),cw=Math.floor(xx);
       const fx=xx-cw,fy=yy-rw, t=Math.min(Math.min(fx,1-fx)*n/nx,Math.min(fy,1-fy)*n/ny);
-      const mineral=(r-.5)*(kendall?20:29)+(grain-.5)*13+(coarse-.5)*18;
+      const mineral=(r-.5)*(kendall?20:29)+(grain-.5)*13+(coarse-.5)*(kendall?11:18);
       const corners=Math.sin(rw*44.931+cw*31.293), nick=Math.max(0,corners-.76)*4.9*Math.sin(fx*3.141)**4;
-      const patch=Math.sin(rw*78.249+cw*88.17)*(kendall?15:16)+Math.sin(rw*11.73-cw*71.34)*4;
-      const clay=kendall?181:184, seam=kendall?.90:1.02;
-      const edge=1-T.MathUtils.smoothstep(t,seam+nick,seam+nick+1.49);
+      const patch=Math.sin(rw*78.249+cw*88.17)*(kendall?8.3:16)+Math.sin(rw*11.73-cw*71.34)*3.3;
+      const clay=kendall?181:184, seam=kendall?.79:1.02;
+      const edge=1-T.MathUtils.smoothstep(t,seam+nick,seam+nick+(kendall?.97:1.49));
       const glaze=2.7*Math.sin(1.22*x+.76*y)*Math.sin(.53*y-.16*x);
-      const scuff=Math.max(0,sample(x+4+(cw&1)*13,y,16)-.633)*(kendall?78:49);
-      d=clay+mineral+patch+glaze-edge*(kendall?61:61)-(r>.985?20:0)-scuff;
+      const scuff=Math.max(0,sample(x+4+(cw&1)*13,y,16)-.633)*(kendall?56:49);
+      d=clay+mineral+patch+glaze-edge*(kendall?52:61)-(r>.985?20:0)-scuff;
       v=146+(r-.5)*10+(grain-.5)*26-edge*31;
       nu=corners*(kendall?4:3.2)+(coarse-.5)*(kendall?15:6);
     }else if(tunnel){
       const u=x/n,vv=y/n, board=name==='tunnelboard',stone=name==='tunnelblock';
-      const bay=stone?11:board?5:7,courses=stone?12:board?9:5;
+      const bay=stone?11:board?5:7,courses=stone?12:board?16:5;
       const row=vv*courses+(stone?.027*Math.sin(u*29+vv*41)+.017*Math.sin(u*61):0), cy=Math.floor(row);
       const jitter=stone&&cy%2?.488:0;
       const col=u*bay+jitter+(stone?.027*Math.sin(vv*74+u*8)+.031*Math.sin(vv*37):0),cx=Math.floor(col);
@@ -131,21 +151,26 @@ function makeSurface(name) {
       const faceOffset=Math.sin(cx*15.7+cy*87.02)*(stone?12.5:10.5);
       const vertical=sample(x,n*.13,16);
       const wash=Math.pow(Math.max(0,sample(x,n*.17,4)*.61+vertical*.39),2.15);
-      const stain=(sample(x,y,4)*.59+sample(x,y,8)*.41-.5)*93;
-      const streak=wash*(53+46*Math.sin(vv*5+x*.015)**2);
-      const mineral=Math.max(0,vertical-.82)*187*(.41+.59*Math.sin(y*.051+u*8)**2);
+      const stain=(sample(x,y,4)*.59+sample(x,y,8)*.41-.5)*99;
+      const dryEdge=T.MathUtils.smoothstep(sample(x+4,n*.25,16),.55,.84);
+      const streak=wash*(47+62*Math.sin(vv*5+x*.015)**2)+dryEdge*
+        (16+23*Math.sin(u*19+vv*.97)**2)*(stone?.59:.97);
+      const mineral=Math.max(0,vertical-.79)*244*(.39+.61*Math.sin(y*.051+u*8)**2);
+      const crack=Math.abs(Math.sin((x+3.4*Math.sin(y*.023))*.107+Math.sin(y*.011)))*11.0;
+      const chips=crack<.61?T.MathUtils.smoothstep(coarse,.47,.70)*(stone?17:33):0;
       const grit=(r-.5)*25-((r<.014)?38:0);
-      d=206+stain+faceOffset+grit-streak+(grain-.5)*15+mineral;
-      v=136+(grain-.5)*21+grit*.62;
+      d=205+stain+faceOffset+grit-streak+(grain-.5)*15+mineral-chips;
+      v=136+(grain-.5)*21+grit*.62-.48*chips;
       if(joint){d-=stone?24:20;v-=stone?26:15}
       if(!stone&&yEdge<3.0&&!joint){d+=9;v+=11}
       if(board){
-        const imprint=Math.sin(y*.94+sample(x,y,4)*1.85)*3.9;
-        d+=imprint;v+=imprint*.65;
-        const xPlug=(u*16+.5)%1-.5,yPlug=(vv*8+.5)%1-.5;
+        const lathe=1.91*sample(x,y,4)+.82*sample(x,y,8);
+        const imprint=Math.sin(y*.94+lathe)*3.4+Math.sin(y*1.48+x*.024+lathe)*2.4;
+        d+=imprint;v+=imprint*.67;
+        const xPlug=(u*13+.5)%1-.5,yPlug=(vv*6.0+.5)%1-.5;
         const p=Math.hypot(xPlug,yPlug*1.7);
-        if(p<.024){d-=47;v-=33}
-        if(p>.030&&p<.041)d+=14;
+        if(p<.032){d-=49;v-=38}
+        if(p>.034&&p<.048)d+=15;;
       }
     }else if(name==='platformTimber'){
       const grainWave=(sample(x,y,4)-.51)*37;
@@ -239,19 +264,20 @@ export function surface(name,color,light=0,opts={}) {
     paver:[.018,.74,.010], concrete:[.018,.86,.015], tar:[.018,.91,.013],
     steel:[.62,.32,.0037], tactile:[.024,.57,.0057], iron:[.47,.69,.008],
     timber:[.018,.92,.012], platformTimber:[.024,.63,.0068], perforated:[.55,.42,.004], plain:[.035,.67,0],
-    kendallTile:[.017,.55,.0044], harvardTile:[.016,.67,.0068], broadwayPaver:[.021,.80,.0084],
+    enamelSheet:[.09,.293,.0014], aquariumPaver:[.019,.582,.0062], kendallTile:[.017,.55,.0044], harvardTile:[.016,.67,.0068], broadwayPaver:[.021,.80,.0084],
     terrazzo:[.038,.35,.0033], deckcast:[.016,.91,.012], graniteEdge:[.032,.63,.0048], tunnelboard:[.02,.88,.026], tunnelblock:[.026,.85,.037], tunnelcast:[.021,.79,.030]
   })[name];
   const tex=name==='plain'?{}:makeSurface(name);
+  const {patina,...extra}=opts;
   const physical=!!opts.clearcoat||name==='terrazzo'||name==='glaze'||name==='steel'||name==='smalltile'||name==='perforated';
   const M=physical?T.MeshPhysicalMaterial:T.MeshStandardMaterial;
   const m=new M({
     color, ...tex, bumpScale:depth, roughness:rough, metalness:metal,
     ...(physical?{clearcoat:name==='steel'?.34:.53,clearcoatRoughness:name==='steel'?.19:.28}:{}),
     emissive:color, emissiveMap:tex.map??null, emissiveIntensity:light,
-    vertexColors:opts.vertexColors??false, side:opts.side??T.FrontSide, ...opts
+    vertexColors:opts.vertexColors??false, side:opts.side??T.FrontSide, ...extra
   });
-  applyPlatformResponse(m,name,m.vertexColors);
+  applyPlatformResponse(m,name,m.vertexColors,patina);
   mats.set(key,m); return m;
 }
 // Common brushed frames, polished edges and weathered base trim. Give the

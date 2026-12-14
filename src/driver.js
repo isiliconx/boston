@@ -18,7 +18,7 @@ export class Driver{
   this.run=run;this.sound=sound;this.notice=notice;this.announce=announce;
   this.traction=true;this.headlamps=2;this.cabLamp=false;this.wipers=0;this.page=0;
   this.eb=false;this.held=false;this.pressure=0;this.reservoir=111;
-  this.pressed='';this.pressUntil=0;this.wiperPhase=0;this.swept=0;
+  this.pressed='';this.pressUntil=0;this.wiperPhase=0;this.swept=0;this.wipeExtent=0;
   this.focus=false;this.clock=0;this.motion=0;
  }
  get bell(){return this.run.light}
@@ -142,12 +142,18 @@ export class Driver{
   this.reservoir=clamp(this.reservoir+dt*(this.reservoir<110?1.1:0)-.10*Math.max(0,this.pressure-prior),80,112);
   const move=this.wipers===1||this.wipers===0&&wet>.11;
   if(move||this.wiperPhase>0){
+   const prev=this.wiperPhase;
    this.wiperPhase+=dt*(this.wipers===1?.87:.66);
+   // A slow frame can cross the outward stop without landing on it.
+   if(prev<.5&&this.wiperPhase>=.5)this.wipeExtent=1;
    if(this.wiperPhase>=1)this.wiperPhase=move?this.wiperPhase%1:0;
    this.motion=.5-.5*Math.cos(Math.PI*2*this.wiperPhase);
-   this.swept=Math.max(this.swept,this.motion);
+   this.wipeExtent=Math.max(this.wipeExtent,this.motion);
+   if(dt>0&&this.wipeExtent>0)this.swept=1;
+  }else{
+   this.swept=clamp(this.swept-dt*.25,0,1);
+   if(!this.swept)this.wipeExtent=0;
   }
-  this.swept=clamp(this.swept-dt*(move?.10:.25),0,1);
   if(this.clock>this.pressUntil)this.pressed='';
  }
 }

@@ -1,3 +1,4 @@
+import {oldSouthChurch} from './landmark-copley-oldsouth.js';
 import {southOfSquare} from './landmark-copley-dartmouth.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -153,11 +154,59 @@ export function copleyBuildings(h){
   A.shape(new K.SphereGeometry(r*.18,8,5),m,x,y,z+.148);
  }
  function massBand(A,x,y,z,w,d,a){A.b(x,y,z,w,a,d,trim);A.b(x,y-a*.48,z+.11,w+.18,.075,d+.193,sill)}
+ // Oblique glazing reads the real direction of the sky, tree line and
+ // stone across Dartmouth. Under clear noon light it is still a dark
+ // glazed opening, rather than a bright saturated rectangle.
+ const readingGlass=mat(0x33423f,.37,.16),readingNight={value:0},readingRain={value:0};
+ readingGlass.onBeforeCompile=sh=>{
+  Object.assign(sh.uniforms,{copleyInverse,readingNight,readingRain});
+  sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 rgP;uniform mat4 copleyInverse;')
+   .replace('#include <begin_vertex>','#include <begin_vertex>\nrgP=(copleyInverse*modelMatrix*vec4(position,1.)).xyz;');
+  sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
+   uniform mat4 copleyInverse;uniform float readingNight,readingRain;varying vec3 rgP;
+   float rHash(vec2 x){vec2 p=fract(x*vec2(.1271,.1833));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
+   `).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+    vec3 rgN=normalize(mat3(copleyInverse)*transpose(mat3(viewMatrix))*normal);
+    vec3 rgEye=(copleyInverse*vec4(cameraPosition,1.)).xyz;
+    vec3 rgV=normalize(rgEye-rgP);
+    vec2 rgFrame=vec2(.394*rgP.x+.919*rgP.z,rgP.y);
+    float rgId=rHash(floor(rgFrame*vec2(2.1,2.64)));
+    vec3 rgR=reflect(-rgV,normalize(rgN+vec3((rgId-.5)*.009,.004*sin(rgFrame.y*2.72),0.)));
+    float rgF=pow(clamp(1.-dot(rgN,rgV),0.,1.),3.4);
+    float rgHoriz=smoothstep(-.21,.124,rgR.y),rgM=(sin(rgR.z*12.+rgR.x*14.)*.52+sin(rgR.z*28.-rgR.x*23.)*.48);
+    vec3 rgHigh=mix(vec3(.036,.063,.092),vec3(.009,.029,.055),smoothstep(.05,.86,rgR.y));
+    rgHigh+=vec3(.043,.054,.063)*smoothstep(.09,.75,rgM)*(.79-readingRain*.44);
+    vec3 rgLow=mix(vec3(.016,.025,.021),vec3(.075,.061,.044),smoothstep(.148,.49,rgM));
+    vec3 rgRefl=mix(rgLow,rgHigh,rgHoriz);
+    totalEmissiveRadiance+=(.56+rgF*.61)*rgRefl*(1.-readingNight*.98);
+    float rgWarm=smoothstep(.58,.99,rHash(floor(rgFrame/vec2(5.186,5.4))))*(.14+rgId*.55);
+    totalEmissiveRadiance+=vec3(.122,.063,.022)*readingNight*rgWarm;
+   `);
+ };
+ readingGlass.customProgramCacheKey=()=> 'mckim-aged-reading-glass';
  // McKim's surveyed wing is nearly square. Dartmouth grand elevation presents
  // thirteen round-headed upper windows; the central three lower doors sit
  // in deep openings, not printed on a flat wall.
  const L=facade(32.55,0,45.3,PI/2-.055),B=facade(-2.6,0,8.1,PI+.056);
- L.b(0,11.7,-35,70,23.4,68.7,gran);
+ L.b(0,11.7,-35.58,70,23.4,67.54,gran);
+ const bplDoorXs=[-5.54,0,5.54],doorSpring=3.35,doorBase=1.52,doorInner=1.69;
+ // The masonry returns actually extend through the wall to the glass.
+ // One profile per elevation preserves the mortar courses through the
+ // jambs without filling the three entry volumes with solid backing.
+ function libraryMasonry(y0,y1,depth,archCuts){
+  const face=new K.Shape(),edges=[-35.1,35.1],z=depth;
+  face.moveTo(edges[0],y0);face.lineTo(edges[1],y0);
+  face.lineTo(edges[1],y1);face.lineTo(edges[0],y1);face.closePath();
+  if(archCuts)for(const x of bplDoorXs){
+   const a=new K.Path();a.moveTo(x-doorInner,doorBase);a.lineTo(x+doorInner,doorBase);
+   a.lineTo(x+doorInner,doorBase+doorSpring);
+   for(let j=1;j<=20;j++){const ang=j*Math.PI/20;a.lineTo(x+Math.cos(ang)*doorInner,doorBase+doorSpring+Math.sin(ang)*doorInner)}
+   a.closePath();face.holes.push(a);
+  }
+  L.shape(new K.ExtrudeGeometry(face,{depth:1.76,bevelEnabled:false,steps:1}),gran,0,0,z);
+ }
+ libraryMasonry(.708,8.09,-1.877,true);
+ L.b(0,15.71,-.991,70,15.29,1.747,gran);
  L.b(0,.58,-34.75,71.9,1.16,69.5,base);
  L.b(0,23.64,-35,71.05,1.04,69.25,trim);
  L.b(0,24.31,-35.0,70.1,.38,68.4,greenRoof);
@@ -165,10 +214,15 @@ export function copleyBuildings(h){
  for (const [A,id] of [[L,0],[B,1]]){
   for(let i=0;i<9;i++){
    const y=.77+i*.85;
-   A.b(0,y,-.292,70.2,.812,.35,gran);
+   if(id)A.b(0,y,-.292,70.2,.812,.35,gran);
+   const cut=(at,yy)=>!id&&yy>doorBase&&yy<doorBase+doorSpring+doorInner&&bplDoorXs.some(cx=>Math.abs(at-cx)<doorInner+.075);
    const step=3.3;
-   for(let x=-34+i%2*1.64;x<34.4;x+=step)A.b(x,y,-.091,.023,.80,.012,gutter);
-   A.b(0,y-.422,-.088,70.2,.023,.013,sill);
+   for(let x=-34+i%2*1.64;x<34.4;x+=step)if(!cut(x,y))A.b(x,y,-.091,.023,.80,.012,gutter);
+   if(id||y-.422<=doorBase||y-.422>=doorBase+doorSpring+doorInner)A.b(0,y-.422,-.088,70.2,.021,.013,sill);
+   else for(let j=0;j<4;j++){
+    const a=j===0?-35.05:bplDoorXs[j-1]+doorInner,b=j===3?35.05:bplDoorXs[j]-doorInner;
+    A.b((a+b)/2,y-.422,-.088,b-a,.021,.013,sill);
+   }
   }
   for(let i=0;i<4;i++)massBand(A,0,8.01+i*.232,-.159,70.65,.59+i*.08,.174);
   for(let i=0;i<6;i++)massBand(A,0,22.05+i*.243,-.192,71.11,.81+i*.18,.175);
@@ -176,13 +230,13 @@ export function copleyBuildings(h){
   for(let i=0;i<13;i++){
    const x=(i-6)*5.18;
    A.b(x,14.9,-.32,4.88,9.89,.692,gran);
-   archWindow(A,x,10.2,.055,3.53,5.862,(i*37)%5===2?windowGlow:windowMat,.205,1);
+   archWindow(A,x,10.2,.055,3.53,5.862,readingGlass,.205,1);
    const v=x+2.595;
    if(i!==12){A.b(v,14.65,.056,.419,8.78,.486,trim);A.b(v,10.011,.223,.58,.515,.618,sill);A.b(v,18.25,.263,.63,.314,.616,trim)}
    for(let j=0;j<3;j++)A.b(x+(j-1)*.266,18.66-Math.abs(j-1)*.25,.256,.10,.36,.15,sill);
    if(id||Math.abs(x)>5.3){
     A.b(x,3.96,.083,2.75,3.53,.155,trim);
-    A.b(x,3.96,.174,2.16,2.89,.066,windowGlow);
+    A.b(x,3.96,.174,2.16,2.89,.066,readingGlass);
     A.b(x,3.965,.218,.066,2.98,.046,windowWood);
     for(let j=1;j<5;j++)A.b(x,2.51+j*.58,.221,2.215,.058,.041,windowWood);
     A.b(x,2.432,.245,2.92,.32,.43,sill);
@@ -233,31 +287,53 @@ export function copleyBuildings(h){
   A.b(0,.61,.241,l+.23,.129,.493,trim);A.b(0,.695,.169,l+.14,.058,.372,baseEdge);
   for(let j=-13;j<=13;j++)A.b(j*2.51,.456,.477,.017,.223,.027,baseEdge);
  }
- for(const x of [-5.54,0,5.54]){
-  arch(L,x,1.55,-.22,3.57,3.42,.43,dark);
-  arch(L,x,1.55,.220,3.46,3.33,.17,foyer);
-  jamb(L,x,1.53,.389,3.43,3.36,.23,.49,sill);
-  jamb(L,x,1.52,.520,3.35,3.36,.12,.4,trim);
-  for(let i=0;i<15;i++)ring(L,x,4.879,.66,1.78,2.26,i*PI/15+.014,(i+1)*PI/15-.014,.42,i%3===0?sill:trim);
-  L.b(x,3.035,.642,2.92,2.84,.095,bronze);
+ const gateMat=mat(0x302c22,.57,.53);
+ const rubbed=mat(0x534836,.49,.61);
+ const gateGlass=mat(0x2e3d36,.27,.21);
+ gateGlass.emissive.setHex(0xcf9e62);
+ for(const x of bplDoorXs){
+  const doorZ=-1.23;
+  // Stone intrados, bronze grille with a transverse lattice, and glass behind it.
+  jamb(L,x,1.52,-1.11,3.37,3.36,.095,1.49,stairStone);
+  for(let i=0;i<4;i++){
+   const xg=x+(i-1.5)*.821;
+   L.b(xg,1.531,-.393,.815,.029,2.11,stairStone);
+   L.b(xg-.411,1.547,-.387,.014,.006,2.069,gutter);
+  }
+  jamb(L,x,1.53,.267,3.47,3.36,.218,.495,sill);
+  jamb(L,x,1.52,.495,3.35,3.36,.11,.356,trim);
+  for(let i=0;i<15;i++)ring(L,x,4.879,.649,1.78,2.26,i*PI/15+.014,(i+1)*PI/15-.014,.42,i%3===0?sill:trim);
+  arch(L,x,1.557,doorZ-.123,3.28,3.23,.10,gateGlass);
   for(const d of [-1,1]){
-   L.b(x+d*.733,3.07,.702,1.29,2.61,.02,olive);
-   L.b(x+d*.70,3.31,.72,1.125,1.54,.02,windowGlow);
-   L.b(x+d*.7,2.15,.73,1.14,.535,.02,gutter);
-   L.b(x+d*.12,2.84,.766,.065,.233,.067,bronze);
+   L.b(x+d*.791,2.005,doorZ,1.498,.80,.063,olive);
+   L.b(x+d*.793,3.45,doorZ,1.48,.073,.06,bronze);
+   L.b(x+d*1.524,3.44,doorZ,.083,3.773,.065,bronze);
+   L.b(x+d*.055,3.42,doorZ,.09,3.773,.075,bronze);
   }
-  L.b(x,4.525,.743,3.54,.122,.112,bronze);
-  for(let i=-6;i<=6;i++){
-   const dx=i*.248,zz=.782,p=4.879+Math.sqrt(1.55**2-dx**2);
-   L.b(x+dx,4.506+(p-4.506)*.5,zz,.027,p-4.506,.039,bronze);
-   L.b(x+dx,3.333,zz+.025,.022,2.192,.04,bronze);
+  L.b(x,4.626,.245,3.31,.098,.082,gateMat);
+  for(let i=-8;i<=8;i++){
+   const dx=i*.195,zz=.28,p=4.877+Math.sqrt(1.642**2-dx**2);
+   L.b(x+dx,1.613+(p-1.613)*.5,zz,.025,p-1.613,.039,gateMat);
   }
-  for(const y of [2.190,2.528,3.910,4.695,5.31])L.b(x,y,.787,y>5?2.993:3.07,.037,.041,windowWood);
-  for(const side of [-1,1])for(let i=0;i<5;i++){
-   const a=PI*.057+i*.209,x0=x+side*.248,z0=.853+side*.018;
-   const A=[x0+side*.38*Math.sin(a),5.06+.34*Math.cos(a),z0];
-   const B=[x0+side*.38*Math.sin(a+.31),5.06+.34*Math.cos(a+.31),z0];
-   L.r(A,B,.019,bronze,5);
+  for(const yy of [1.665,2.223,2.67,4.02,4.2,4.963,5.293]){
+   const e=yy>4.87?Math.sqrt(1.642**2-(yy-4.877)**2):1.642;
+   L.b(x,yy,.266,e*2,.032,.049,gateMat);
+  }
+  for(const d of [-1,1]){
+   const cx=x+d*.086;
+   L.b(cx,3.08,.333,.075,.214,.055,rubbed);
+   L.r([cx,2.974,.388],[cx,3.222,.386],.021,rubbed,8);
+   if(quality==='low')continue;
+   for(const y of [4.308,4.557,5.14,5.53,5.92])for(let i=0;i<6;i++){
+    const cx=x+d*(.12+i*.245),maxX=y>4.9?Math.sqrt(1.629**2-(y-4.879)**2):1.629;
+    if(Math.abs(cx-x)>maxX-.12)continue;
+    const v=[];
+    for(let k=0;k<=9;k++){
+     const t=k/9*Math.PI*1.65,r=.097*(1.-k/13);
+     v.push([cx+d*r*Math.cos(t),y+.112*Math.sin(t),.325]);
+    }
+    for(let k=1;k<v.length;k++)L.r(v[k-1],v[k],.0125,gateMat,5);
+   }
   }
   L.r([x,9.95,.13],[x,10.85,4.33],.052,bronze);
   // The draped cloth is transparent only at the edge and not a flat decal.
@@ -452,7 +528,10 @@ export function copleyBuildings(h){
  // carved lintels, portal arches, clay roof shingles, and a dark west narthex.
  const T=facade(174.1,0,65.25,-PI/2-.048);
  const flatR=(x,yy,z,w,d,bottom,m)=>T.b(x,yy/2+bottom,z,w,yy,d,m);
- flatR(0,14.6,-22,30,44,0,stone[2]);flatR(0,16.8,-22,24.05,41,0,stone[1]);
+ // Pull the structural core back from the public portico. Each recess
+ // has an actual volume of 4 m between the stone face and the oak doors.
+ flatR(0,14.6,-24.4,30,39.18,0,stone[2]);flatR(0,16.8,-24.3,24.05,38.37,0,stone[1]);
+ T.b(0,11.4,-1.92,29.7,6.44,4.82,ashlar);
  flatR(-.44,16.8,-26.2,38.1,22.7,0,stone[4]);
  roofShape(T,28.6,38.68,15.8,6.08,tile,0,-22.64);
  const tran=facade(202.52,0,65.96,-.048);
@@ -518,7 +597,7 @@ export function copleyBuildings(h){
   for(let i=0;i<11;i++)A.b((i-5)*.58,16.06,.303,.192,.265,.417,portal);
  }
  flatR(0,18,-28.3,17.9,17.75,0,stone[2]);
- T.b(0,2.1,-2.75,30.1,4.2,5.9,stone[0]);
+ T.b(0,.285,-1.24,28.5,.48,7.24,base);
  for(const A of [facade(191.4,0,50.2,PI+.065),facade(192.5,0,81,.042)]){
   A.b(0,1.12,0,38.8,2.3,.29,base);A.b(0,12.67,0,38.7,11.65,.18,ashlar);
   for(let j=-3;j<=3;j++){
@@ -641,11 +720,85 @@ export function copleyBuildings(h){
  }
  // Porch: three distinct shallow gables, raised center and carved tympana.
  // The taller gallery remains visible behind the porch from the park.
+ // Three real holes in the porch face rather than painted black arch
+ // panels laid over a solid wall. Softer bounced stone and dark wood are
+ // progressively visible as the player approaches an oblique angle.
+ const Lpanel=finish(0x79634f,'ashlar',1.47,{base:218,bump:.014}),
+  throat=finish(0x92765c,'ashlar',2.65,{base:223,bump:.022}),
+  jambShade=finish(0x756456,'stone',1.12,{base:211,bump:.018}),
+  innerOak=mat(0x45362a,.68,.08),innerPanel=mat(0x6a5037,.64,.12),
+  bronzeTrim=mat(0x696253,.58,.52);
+ const archDoors=[{x:-7.1,w:4.21,sp:3.43},{x:0,w:5.35,sp:4.02},{x:7.1,w:4.21,sp:3.43}];
+ const spandrel=new K.Shape();
+ spandrel.moveTo(-11.82,0);spandrel.lineTo(11.82,0);spandrel.lineTo(11.82,9.599);spandrel.lineTo(-11.82,9.599);spandrel.closePath();
+ for(const {x,w,sp}of archDoors){
+  const q=new K.Path(),r=w*.467;
+  q.moveTo(x-r,.368);q.lineTo(x+r,.368);q.lineTo(x+r,.368+sp);
+  for(let j=1;j<=24;j++){
+   const a=j/24*PI;
+   q.lineTo(x+r*Math.cos(a),.368+sp+r*Math.sin(a));
+  }
+  q.closePath();spandrel.holes.push(q);
+ }
+ T.shape(new K.ExtrudeGeometry(spandrel,{depth:.677,bevelEnabled:false,steps:1,curveSegments:12}),ashlar,0,0,-.17);
+ const recessVoids=new K.Shape();
+ recessVoids.moveTo(-12,0);recessVoids.lineTo(12,0);recessVoids.lineTo(12,8.09);recessVoids.lineTo(-12,8.09);recessVoids.closePath();
+ for(const {x,w,sp}of archDoors){
+  const r=w*.456,Q=new K.Path();
+  Q.moveTo(x-r,.384);Q.lineTo(x+r,.384);Q.lineTo(x+r,.384+sp);
+  for(let j=1;j<=24;j++){const a=j/24*PI;Q.lineTo(x+r*Math.cos(a),.384+sp+r*Math.sin(a))}
+  Q.closePath();recessVoids.holes.push(Q);
+ }
+ T.shape(new K.ExtrudeGeometry(recessVoids,{depth:3.82,bevelEnabled:false,steps:1,curveSegments:12}),Lpanel,0,0,-3.872);
+ const vestibuleDoor=(x,w,sp)=>{
+  arch(T,x,.427,-4.051,w-.244,sp-.127,.123,throat);
+  const half=w*.344,dw=half-.057;
+  const yTop=Math.min(3.94,sp+.097);
+  T.b(x,1.914,-3.942,half*2.18,3.01,.199,innerOak);
+  for(const sign of [-1,1]){
+   const xx=x+sign*half*.51;
+   T.b(xx,.466+(yTop-.466)*.5,-3.821,dw,yTop-.466,.108,innerOak);
+   for(const x0 of [-1,1])T.b(xx+x0*dw*.438,1.979,-3.735,.083,2.84,.089,innerPanel);
+   for(let k=0;k<3;k++){
+    const y=1.109+k*.861;
+    T.b(xx,y,-3.772,dw-.238,.594,.077,innerPanel);
+    T.b(xx,y,-3.716,dw-.302,.497,.063,innerOak);
+    T.b(xx,y-.224,-3.75,dw-.23,.041,.081,bronzeTrim);
+   }
+   T.r([x+sign*.131,1.604,-3.678],[x+sign*.131,1.914,-3.678],.036,bronzeTrim,8);
+  }
+  // The Galilee porch stays open. Its visible iron is on the inner
+  // oak doors, which sit under curved sandstone vault courses.
+  for(const d of [-1,1]){
+   const doorX=x+d*half*.51;
+   for(const y of [.986,1.852,2.731]){
+    T.b(doorX+d*dw*.046,y,-3.669,dw*.74,.034,.046,bronzeTrim);
+    T.b(doorX-d*dw*.294,y,-3.635,.081,.15,.047,bronzeTrim);
+   }
+  }
+  const r=(w-.31)*.5,spring=.377+sp;
+  for(let i=0;i<5;i++){
+   const z=-3.623+i*.67;
+   ring(T,x,spring,z,r-.031,r+.097,0,PI,.092,i%2?portal:throat,19);
+  }
+  T.b(x,yTop+.053,-3.78,(w-.26)*.94,.108,.287,portal);
+  for(const dx of [-1,1]){
+   T.b(x+dx*w*.4635,.53,-2.0,.117,.163,3.7,jambShade);
+   T.b(x+dx*w*.454,.613,-1.91,.083,.072,3.49,sill);
+   for(let h=0;h<5;h++){
+    const y=.979+h*.509;
+    T.b(x+dx*w*.464,y,-1.95,.091,.026,3.62,jambShade);
+   }
+  }
+  for(let i=0;i<8;i++){
+   const z=.444-i*.526;
+   T.b(x,.471,z,w*.873,.034,.523,i%2?throat:stairStone);
+   for(let k=-2;k<=2;k++)T.b(x+k*w*.186,.492,z,.014,.007,.492,base);
+  }
+ };
  for(const x of [-7.1,0,7.1]){
   const center=x===0,w=center?5.35:4.21,r=w*.5,ys=.38,sp=center?4.02:3.43,peak=ys+sp+r;
-  arch(T,x,ys,-.11,w,sp,.43,dark);
-  arch(T,x,ys,.314,w-.11,sp-.06,.44,bronze);
-  arch(T,x,ys,.737,w-.15,sp-.07,.095,dark);
+  vestibuleDoor(x,w,sp);
   // Each portal has its own deep, progressively narrower stone reveal.
   // Walls inside run dark independently of the sun on the outer masonry.
   for(let j=0;j<4;j++){
@@ -662,14 +815,6 @@ export function copleyBuildings(h){
    T.b(x+j*d0,ys+.163,1.648,.46,.304,.57,portal);
    T.b(x+j*d0,ys+sp-.023,1.585,.507,.321,.642,pink);
   }
-  T.b(x,1.43,.742,w-.55,2.13,.064,windowWood);
-  for(const z of [-1,1]){
-   T.b(x+z*(w*.257),1.538,.929,w*.37,2.242,.023,bronze);
-   T.b(x+z*(w*.257),1.818,.956,w*.33,1.151,.026,windowGlow);
-   T.b(x+z*(w*.257),1.801,.974,.083,1.362,.03,windowWood);
-  }
-  for(let n=-4;n<=4;n++)T.b(x+n*w*.094,1.63,1.031,.043,2.28,.042,windowWood);
-  for(const y of [.772,1.53,2.387])T.b(x,y,1.048,w-.45,.047,.054,windowWood);
   const gy=peak+.15,gw=w+1.47,gh=center?2.295:1.661;
   gableFace(T,x,gy,.93,gw,gh,ashlar,.238);
   for(const dir of [-1,1]){
@@ -684,6 +829,39 @@ export function copleyBuildings(h){
   T.b(x,3.92,.404,.332,7.46,.78,portal);
   T.b(x,4.06,1.539,.354,.187,.465,pink);
   T.b(x,1.07,1.312,.411,1.075,.656,ashlar);
+ }
+ // The Galilee porch has freestanding columns, carved sandstone, and
+ // small statuary above the capitals.
+ const carve=finish(0xb79576,'stone',.51,{base:221,bump:.018});
+ for(const x of [-10.47,-3.92,3.92,10.47]){
+  T.b(x,.684,1.933,1.48,.35,.644,portal);
+  T.b(x,.903,1.981,1.53,.102,.721,trim);
+  for(const dx of [-.516,0,.516]){
+   const xx=x+dx,z=2.038;
+   T.cyl(xx,.984,z,.152,.2,.132,carve,10);
+   T.cyl(xx,2.151,z,.136,.152,2.306,pink,14);
+   T.cyl(xx,3.289,z,.203,.151,.199,carve,9);
+   T.b(xx,3.443,z,.326,.134,.361,trim);
+   for(const e of [-1,1])T.shape(new K.SphereGeometry(.072,7,4).scale(.86,1.46,.81),carve,xx+e*.118,3.351,z+.131);
+  }
+  T.b(x,3.56,2.022,1.59,.14,.528,carve);
+  T.b(x,3.827,1.974,1.49,.395,.481,portal);
+  for(let j=-4;j<=4;j++){
+   const xx=x+j*.152,variation=(j%3+3)%3,sy=3.806+(variation-1)*.028;
+   T.shape(new K.SphereGeometry(.1,7,5).scale(.48,1.47,.43),carve,xx,sy,2.242);
+   T.shape(new K.SphereGeometry(.044,7,4).scale(.91,1.17,.69),trim,xx+.009,sy+.144,2.272);
+  }
+  T.b(x,4.064,2.026,1.575,.115,.507,trim);
+  if(quality!=='low'){
+   const xx=x+.253,z=2.11;
+   T.b(xx,4.19,z,.402,.176,.34,carve);
+   T.shape(new K.SphereGeometry(.42,11,7).scale(.43,1.20,.25),carve,xx,4.746,z);
+   T.shape(new K.SphereGeometry(.11,11,7).scale(.86,1.19,.88),trim,xx-.012,5.282,z+.047);
+   T.r([xx-.129,4.944,z+.061],[xx-.089,4.651,z+.141],.047,carve,7);
+   T.r([xx+.138,4.929,z+.054],[xx+.034,4.801,z+.155],.051,carve,7);
+   T.b(xx+.017,4.822,z+.169,.154,.176,.041,portal);
+   for(let i=0;i<5;i++)T.r([xx+(i-2)*.045,4.341,z+.086],[xx+(i-2)*.042,4.834,z+.102],.015,trim,6);
+  }
  }
  // True square crossing roof: a steep clay-tile pyramid starting on a
  // stone cornice. The west dormer and top of the arcade are visible
@@ -749,41 +927,11 @@ export function copleyBuildings(h){
   }
   if(!wid){gableFace(A,0,14.12,-.01,20.6,4.94,ashlar,.138);medallion(A,0,15.89,.239,.864,portal,windowMat,9)}
  }
- // Old South Church. A contrasting Venetian Gothic silhouette across Boylston,
- // with tapered copper cap, paired lancets, cornice brackets and polychrome voussoirs.
- const O=facade(18,0,-29.6,0);
- O.b(0,9.96,-13.62,59.3,20,28.24,stone[2]);O.b(0,2.07,-13.3,59.9,4.1,28.74,base);
- roofShape(O,42.55,30.5,18.03,9.87,greenRoof,1,-13.55);
- for(let i=-5;i<=5;i++){
-  const x=i*4.65;
-  if(i>=3)continue;
-  O.b(x,3.92,.685,3.89,7.39,.245,portal);
-  archWindow(O,x,1.1,.856,2.72,4.67,windowGlow,.27,2);
-  if(i!==1)archWindow(O,x,9.27,.56,2.9,4.21,windowMat,.24,2);
-  O.b(x,14.78,.491,3.95,.19,.48,trim);
-  O.b(x+2.13,8.34,.56,.64,16.7,.79,portal);
- }
- const OT=facade(42.12,0,-32.25,0);
- OT.b(0,29.28,-5.41,10.77,58.63,10.83,stone[2]);
- for(const a of [0,PI/2,PI,-PI/2]){
-  const Z=facade(42.12+Math.sin(a)*5.45,0,-37.66+Math.cos(a)*5.45,a);
-  materialBrick(Z,-5.23,5.23,0,58.1,-.027,stone,91+a,.55);
-  for(const y of [7.67,14.0,19.3,27.33,34.8,41.57,51.44,54.33,56.91,58.46]){
-   Z.b(0,y,.222,10.68,.49,.461,portal);Z.b(0,y+.248,.28,10.68,.12,.589,pink);
-  }
-  for(const y of [2.87,9.11,16.67,21.41,31.07,43.5,52.32]){
-   for(const x of [-2.02,2.02])archWindow(Z,x,y,.275,y===43.5?2.48:1.35,y===43.5?5.99:2.78,windowGlow,.305,2);
-  }
-  medallion(Z,0,39.13,.29,1.54,pink,windowMat,12);
-  Z.r([0,39.17,.47],[.19,40.28,.47],.08,cream);Z.r([0,39.17,.47],[-.79,39.38,.47],.068,cream);
- }
- OT.cyl(0,60.23,-5.41,5.59,5.77,3.41,pink,8);OT.cyl(0,66.8,-5.41,2.33,5.68,10.0,greenRoof,8);
- OT.cyl(0,72.63,-5.41,2.3,2.45,1.33,portal,8);OT.cyl(0,74.75,-5.41,.085,2.42,3.24,greenRoof,8);
- OT.r([0,76.63,-5.41],[0,78.73,-5.41],.087,bronze,8);OT.r([-.8,77.86,-5.41],[.8,77.86,-5.41],.079,bronze,8);
+ oldSouthChurch({K,facade,finish,mat,materialBrick,medallion,gableFace,ring,roofShape,quality});
 
  // 200 Clarendon: the municipal glass parallelogram with its deep incised
  // vertical slots, 244.4 m (800 ft). Angular reflections computed from view
- // direction and six local building envelopes, not a photo or painted decal.
+ // direction and local building envelopes, not a photo or painted decal.
  const th={value:0},night={value:0},wet={value:0},towerSun={value:new K.Vector3(.34,.63,.46).normalize()};
  const verts=[[160.7,106.6],[172.2,107.2],[174.6,112.8],[178.6,107.5],[196.5,108.5],[231.4,189.5],[219.9,189],[217.4,183.6],[213.8,188.5],[195.6,187.7]];
  const heights=[.1,244.1];
@@ -796,9 +944,59 @@ export function copleyBuildings(h){
     void main(){vUv=uv; vec4 world=modelMatrix*vec4(position,1.); wp=(copleyInverse*world).xyz; gl_Position=projectionMatrix*viewMatrix*world;}`,
    fragmentShader:`uniform float copleyDay,copleyNight,copleyRain,W; uniform mat4 copleyInverse; uniform int face; uniform vec3 nrm,towerSun; varying vec2 vUv; varying vec3 wp;
     float hash(vec2 f){return fract(sin(dot(f,vec2(12.9898,78.233)))*43758.5453);}
-    float boxT(vec3 O,vec3 D,vec3 lo,vec3 hi){
-     vec3 inv=1./(D+vec3(1e-5));vec3 a=(lo-O)*inv,b=(hi-O)*inv;
+    float boxT(vec3 O,vec3 inv,vec3 lo,vec3 hi){
+     vec3 a=(lo-O)*inv,b=(hi-O)*inv;
      vec3 I=min(a,b),J=max(a,b);float En=max(max(I.x,I.y),I.z),Ex=min(min(J.x,J.y),J.z);return Ex>=max(En,0.)&&En>0.?En:1e5;
+    }
+    // Ray hits carry both contour and local facade coordinates. The
+    // building masses and envelope windows have independent depths, so
+    // their apparent offsets change as the player's camera walks.
+    void facadeHit(vec3 O,vec3 D,vec3 inv,vec3 lo,vec3 hi,int style,inout float dist,inout vec4 hit){
+     float t=boxT(O,inv,lo,hi);
+     if(t>=dist)return;
+     vec3 Q=O+t*D;
+     vec3 edge=min(abs(Q-lo),abs(Q-hi));
+     hit=vec4(Q.x,Q.y,Q.z,float(style)+.21*float(edge.x<edge.z));
+     dist=t;
+    }
+    float stoneWindow(vec2 uv,float width,float height,float rounding){
+     vec2 f=fract(uv)-.5;vec2 d=abs(f);
+     float h=abs(f.x)*rounding;
+     float inside=(1.-smoothstep(width-.027,width+.021,d.x))
+      *(1.-smoothstep(height-.024,height+.023,d.y+max(0.,f.y)*h*.573));
+     float bar=(1.-smoothstep(.014,.034,d.x))*.44;
+     return inside*(1.-bar)*(1.-.37*(1.-smoothstep(.011,.026,abs(.101-f.y))));
+    }
+    vec3 detailedReflection(vec4 h,float distance,vec3 fallback){
+      int type=int(h.w);vec3 Q=h.xyz;float x=fract(h.w)>.1?Q.z:Q.x;
+      float f=pow(clamp(1.-distance/465.,0.,1.),.67);
+      vec3 stone,glass;vec2 uv;float width,height,rounding;
+      if(type==1){
+       stone=vec3(.263,.245,.209);glass=vec3(.035,.060,.073);
+       uv=vec2(x/5.174,Q.y/7.26+.528);width=.339;height=.386;rounding=.573;
+      }else if(type==2){
+       stone=vec3(.229,.144,.108);glass=vec3(.044,.061,.076);
+       uv=vec2(x/3.663,Q.y/4.82+.193);width=.299;height=.374;rounding=.818;
+      }else if(type==3){
+       stone=vec3(.224,.188,.157);glass=vec3(.040,.066,.089);
+       uv=vec2(x/2.628,Q.y/3.941+.34);width=.311;height=.331;rounding=.129;
+      }else if(type==4){
+       stone=vec3(.226,.202,.164);glass=vec3(.028,.041,.057);
+       uv=vec2(x/4.581,Q.y/4.052+.49);width=.248;height=.352;rounding=.36;
+      }else{
+       stone=vec3(.197,.165,.151);glass=vec3(.042,.060,.078);
+       uv=vec2(x/3.326+.36,Q.y/3.81);width=.269;height=.292;rounding=.218;
+      }
+      float band=1.-smoothstep(.018,.037,abs(fract(uv.y)-.094));
+      float bump=(hash(floor(vec2(x,Q.y)*.792))-.5)*.048;
+      float win=stoneWindow(uv,width,height,rounding);
+      float ao=.64+.36*smoothstep(0.,11.7,Q.y);
+      vec3 masonry=(stone*(.94+.256*band)+bump)*ao;
+      vec3 dark=glass*(1.-copleyNight*.89);
+      float lamps=step(.94,hash(floor(uv)+vec2(14.4,33.2)))*copleyNight;
+      dark=mix(dark,vec3(.74,.523,.31),lamps*.67);
+      vec3 reflection=mix(masonry*(1.-.947*copleyNight),dark,win);
+      return mix(fallback,reflection,.84+.149*f);
     }
     // Integrate the mullion bars over the projected pixel footprint.
     // This keeps the skinny diagonal edge mullions from sparkling into dots.
@@ -820,28 +1018,36 @@ export function copleyBuildings(h){
       float cloud=smoothstep(.09,.51,sin(R.x*9.+R.y*22.+R.z*13.)+sin(R.x*23.-R.z*19.+R.y*28.)*.62);
       color+=cloud*vec3(.18,.196,.2)*(1.-copleyNight)*(1.-.66*copleyRain)*.57*smoothstep(-.035,.52,R.y);
       if(R.y<0.)color=mix(color,vec3(.088,.122,.119),min(1.,-2.31*R.y));
-      float ti=boxT(wp,R,vec3(174.,0.,-53.),vec3(238.,23.,10.));
-      float tw=boxT(wp,R,vec3(197.,.2,-25.),vec3(221.,42.9,-5.));
-      float tc=boxT(wp,R,vec3(198.,43.,-24.),vec3(217.,50.,-4.));
-      float nearT=min(ti,min(tw,tc));
-      if(nearT<1e4){
-       vec3 P=wp+nearT*R;float p=fract(P.y/2.13);
-       vec3 church=tc==nearT?vec3(.287,.164,.118):(sin(P.x*1.91)<-.21&&p<.7?vec3(.105,.124,.121):vec3(.42,.286,.207));
-       color=mix(color,church,.83)*(1.-copleyNight*.916);
+      const float CA=${Math.cos(23.2*Math.PI/180).toFixed(6)}, SA=${Math.sin(23.2*Math.PI/180).toFixed(6)};
+      vec3 P=vec3(CA*wp.x-SA*wp.z,wp.y,SA*wp.x+CA*wp.z);
+      vec3 D=vec3(CA*R.x-SA*R.z,R.y,SA*R.x+CA*R.z);
+      vec4 block=vec4(0.);float rayDist=65535.;
+      if(P.y<106.9||D.y<0.){
+      vec3 inv=1./(D+vec3(1e-5));
+      // East-face reading room and north wall of the McKim Building.
+      facadeHit(P,D,inv,vec3(-39.8,.2,5.9),vec3(33.4,23.67,80.1),1,rayDist,block);
+      // Richardson granite: nave, crossing tower and slightly staggered wing.
+      facadeHit(P,D,inv,vec3(174.4,0.,49.7),vec3(222.1,21.9,82.4),2,rayDist,block);
+      facadeHit(P,D,inv,vec3(190.9,21.9,57.9),vec3(210.5,39.9,77.2),2,rayDist,block);
+      facadeHit(P,D,inv,vec3(217.3,0.,24.5),vec3(238.8,17.1,44.6),2,rayDist,block);
+      // 500 Boylston tier set retains silhouette and reflected pilasters.
+      facadeHit(P,D,inv,vec3(263.,0.,33.9),vec3(343.6,16.8,111.1),3,rayDist,block);
+      facadeHit(P,D,inv,vec3(283.1,16.8,54.3),vec3(317.8,106.9,91.6),3,rayDist,block);
+      facadeHit(P,D,inv,vec3(267.1,16.4,51.2),vec3(284.,83.3,95.1),3,rayDist,block);
+      facadeHit(P,D,inv,vec3(319.7,16.4,51.2),vec3(339.1,81.1,96.1),3,rayDist,block);
+      // Fairmont limestone, east Boylston shop row and western blocks.
+      facadeHit(P,D,inv,vec3(73.1,.1,100.4),vec3(145.1,28.2,147.6),4,rayDist,block);
+      facadeHit(P,D,inv,vec3(80.,.1,-51.),vec3(199.,29.,-20.7),5,rayDist,block);
+      facadeHit(P,D,inv,vec3(198.2,.1,-49),vec3(243.6,47.,-18.1),5,rayDist,block);
+      if(rayDist<900.)color=detailedReflection(block,rayDist,color);
       }
-      // Existing modeled granite around Copley refracts none of the
-      // foreground buildings: mirror directions meet simplified solid
-      // envelopes, rather than showing the background straight through.
-      vec3 P=vec3(${Math.cos(23.2*Math.PI/180).toFixed(6)}*wp.x-${Math.sin(23.2*Math.PI/180).toFixed(6)}*wp.z,wp.y,${Math.sin(23.2*Math.PI/180).toFixed(6)}*wp.x+${Math.cos(23.2*Math.PI/180).toFixed(6)}*wp.z);
-      vec3 D=vec3(${Math.cos(23.2*Math.PI/180).toFixed(6)}*R.x-${Math.sin(23.2*Math.PI/180).toFixed(6)}*R.z,R.y,${Math.sin(23.2*Math.PI/180).toFixed(6)}*R.x+${Math.cos(23.2*Math.PI/180).toFixed(6)}*R.z);
-      float office=boxT(P,D,vec3(267.,0.,55.),vec3(337.,106.5,95.));
-      float historic=boxT(P,D,vec3(73.,0.,99.),vec3(145.,31.,148.));
-      if(min(office,historic)<1e4){
-       vec3 Q=P+D*min(office,historic);
-       float pattern=.85+.117*sin(Q.y*1.61)*sin(Q.x*.41+Q.z*.55);
-       vec3 faceColor=vec3(.063,.102,.128)*pattern;
-       color=mix(color,faceColor*(1.-.82*copleyNight),.82);
-      }
+      // Pale directional hazing in the mirrored overcast sky remains in
+      // the thin gaps between reflected buildings and the glass grid.
+      float scuff=(hash(id*vec2(1.114,1.531))-.5)*.027;
+      float film=exp(-pow((grid.y-.941)*19.,2.))*(.037+.057*hash(id+.87));
+      float fresnel=pow(1.-max(dot(normalize(eye-wp),N),0.),5.);
+      color=mix(color,color*.79+vec3(.020,.037,.051),.49*(1.-fresnel));
+      color+=vec3(.043,.060,.069)*(film+scuff)*(1.-.86*copleyNight);
       // Glancing metallic and glass highlights. The deep slot still
       // reads black and upper windows never turn sky-white.
       float gleam=pow(max(dot(R,towerSun),0.),96.)*(1.-copleyNight)*(1.-copleyRain*.89);
@@ -998,17 +1204,19 @@ export function copleyBuildings(h){
  // occluded by staggered surveyed setbacks, not an open plane to nowhere.
  const townWindows=[];
  for(const [i,color] of [0xbfb19d,0x9a6553,0x85554c].entries()){
-  const wall=mat(color,.93),uNight={value:0};townWindows.push({wall,uNight});
+  const wall=mat(color,.93),uNight={value:0};
+  const pitch={value:new K.Vector2(i===1?3.21:3.032,i===2?3.72:3.91)};
+  townWindows.push({wall,uNight});
   wall.onBeforeCompile=sh=>{
-   sh.uniforms.copleyNight=uNight;sh.uniforms.copleyInverse=copleyInverse;
+   sh.uniforms.copleyNight=uNight;sh.uniforms.copleyInverse=copleyInverse;sh.uniforms.copleyTownPitch=pitch;
    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 cp; uniform mat4 copleyInverse;')
     .replace('#include <begin_vertex>','#include <begin_vertex>\ncp=(copleyInverse*modelMatrix*vec4(position,1.)).xyz;\n#ifdef USE_INSTANCING\ncp=(copleyInverse*modelMatrix*instanceMatrix*vec4(position,1.)).xyz;\n#endif');
-   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 cp; uniform float copleyNight;\nfloat hashCP(vec2 rf){return fract(sin(dot(rf,vec2(127.1,311.7)))*43758.5453123);}')
+   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 cp; uniform float copleyNight; uniform vec2 copleyTownPitch;\nfloat hashCP(vec2 rf){return fract(sin(dot(rf,vec2(127.1,311.7)))*43758.5453123);}')
     .replace('#include <color_fragment>',`#include <color_fragment>
      vec3 dN=abs(normalize(cross(dFdx(cp),dFdy(cp))));
      if(dN.y<.66&&cp.y>3.9){
       float u=dN.x>dN.z?cp.z:cp.x;
-      vec2 grid=vec2(u/${i===1?'3.21':'3.032'},(cp.y-.36)/${i===2?'3.72':'3.91'});
+      vec2 grid=vec2(u,cp.y-.36)/copleyTownPitch;
       float h=hashCP(floor(grid)),bx=abs(fract(grid.x)-.5),by=abs(fract(grid.y)-.53);
       float px=max(length(fwidth(grid)),.001);float ledge=1.-smoothstep(.024,.028+px,abs(fract(grid.y)-.31));
       if(bx<.291&&by<.304){
@@ -1026,7 +1234,7 @@ export function copleyBuildings(h){
      }
     `);
   };
-  wall.customProgramCacheKey=()=> 'copley-town-'+i;
+  wall.customProgramCacheKey=()=> 'copley-town-v2';
  }
  const awnings=[0x6d3931,0x395751,0x7f6e4a,0x384456].map(c=>mat(c,.9)), canvasStripe=mat(0xc5b491,.905);
  const transom=mat(0x2b2824,.645,.21),oak=mat(0x69493b,.67);
@@ -1107,6 +1315,33 @@ export function copleyBuildings(h){
  [319,211,49,57,16]
  ].forEach(([u,v,w,d,floors],i)=>block(u,v,w,d,floors,PI+.055,141+i));
  southOfSquare({mat,flat,put,facade,windows:townWindows,trim,roofCap,glass:clear,glassGlow:windowGlow,frame:windowWood,terra,copper,tree,light:glassLamp,clock:night,quality});
+ // Map-backed roofs north of Old South. This is the Dartmouth–Newbury
+ // view, not a filler tower or a wall placed across Dartmouth Street.
+ // Rows are City of Boston roof-break ID, district bounds, mapped height.
+ for(const [id,lo,hi,north,south,H] of [
+  [26279,-4.4,4.3,-91.5,-62.1,19.0],[27057,10.4,18.1,-80.6,-72.2,18.2],
+  [27054,17.8,25.3,-83.6,-71.8,18.6],[27052,24.8,33.7,-88.5,-69.7,16.2],
+  [27051,32.2,49.5,-88.0,-59.7,16.4],[27050,44.0,49.9,-88.5,-79.5,18.0],
+  [27624,78.3,118.6,-86.8,-56.1,25.6],[26345,82.1,103.3,-123.7,-114.3,16.6],
+  [26354,105.7,114.5,-142.9,-114.0,25.4],[27178,112.8,136.5,-142.9,-113.2,31.2],
+  [27626,83.0,97.2,-175.3,-148.4,21.0],[26834,95.8,103.7,-181.8,-148.8,18.4],
+  [26447,32.5,61.1,-289.1,-254.8,15.8],[26477,40.6,62.6,-313.3,-291.9,18.4],[26478,31.0,63.6,-321.8,-312.1,17.6],
+  [26523,40.9,65.7,-364.0,-349.7,17.6],[26524,41.3,65.2,-372.7,-358.2,17.8],[26525,42.2,66.7,-380.8,-370.3,18.0],
+  [26557,57.4,68.9,-413.2,-383.9,25.6],[26562,57.9,64.1,-411.8,-402.3,25.0],[26556,43.2,58.1,-414.2,-384.5,26.0],
+  [26510,130.9,139.9,-271.1,-249.7,18.0],[26511,138.9,147.8,-271.9,-249.3,17.8],
+  [26507,107.6,116.5,-277.8,-250.9,20.6],[26498,89.0,108.9,-277.9,-251.6,19.6]
+ ]){
+  const F=facade((lo+hi)/2,0,(south+north)*.5,.048);
+  const w=hi-lo,d=south-north,shade=townWindows[(id%7)%3].wall;
+  F.b(0,H*.5,0,w,H,d,shade);
+  F.b(0,H+.126,0,w+.29,.356,d+.25,sill);
+  F.b(-w*.076,H+.438,-d*.17,w*.74,.426,d*.59,roofCap);
+  const brickFront=facade((lo+hi)/2,0,south-.38,.048);
+  for(const y of [1.01,3.81,7.36,11.17,H-.52])brickFront.b(0,y,.342,w+.14,.113,.239,y>3.82?portal:base);
+  if(w<18&&H>15){
+   for(let j=-1;j<=1;j++)brickFront.b(j*w*.295,H+.78,0,w*.098,.96,.52,brick);
+  }
+ }
  // No featureless proxy mass is visible from Dartmouth. The distant
  // towers use the same fenestration and cornice scale as closer blocks.
  const remote=(u,v,w,d,H,i=0)=>{
@@ -1126,7 +1361,7 @@ export function copleyBuildings(h){
  return {update({time=0,day=1,night:n=0,rain=0,sun}){
   th.value=day;night.value=n;wet.value=rain;wind.value=time;if(sun?.isVector3)towerSun.value.copy(sun).normalize();glassLamp.emissiveIntensity=.025+n*.94;for(const M of townWindows)M.uNight.value=n;
   windowGlow.emissive.setHex(0xffb979);windowGlow.emissiveIntensity=.031+n*.255;
-  windowMat.roughness=.33+n*.1;
+  windowMat.roughness=.33+n*.1;readingNight.value=n;readingRain.value=rain;gateGlass.emissiveIntensity=.008+n*.12;
   nightLight.emissiveIntensity=.12+n*1.66;
   beaconM.emissiveIntensity=.3+n*1.2;
  },dispose(){for(const m of [...glosses,...disposables])m.dispose()}};

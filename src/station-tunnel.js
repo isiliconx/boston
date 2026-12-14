@@ -80,10 +80,15 @@ export function tunnelSection(frame,route,d,primaryOnly=false,family=tunnelFamil
 }
 const lampPool=(d,x,y,cfg,side,boreOffset=0)=>{
   const near=periodic(d+(side<0?cfg.light*.5:0)+boreOffset,cfg.light);
-  const light=1/(1+near*near*.45+Math.pow(y-3.22,2)*.31);
-  const spatter=.83+.17*Math.sin(d*.273+x*.617+y*.83);
-  const base=.34+.12*T.MathUtils.smoothstep(y,.0,2.5);
-  return (base+light*.70)*spatter;
+  const yy=y-3.18;
+  // Light fades sharply beyond the hardware and softly toward the
+  // opposite bore. A run of fluorescent fittings isn't a global light.
+  const core=Math.exp(-near*near*.196-yy*yy*.352);
+  const penumbra=1/(1+near*near*.104+yy*yy*.49);
+  const nearDrain=1-.21*Math.exp(-Math.max(y,0)*2.41);
+  const contact=.95+.043*Math.sin(d*.397+x*.73+y*.52)+.026*Math.sin(d*.213-y*.41);
+  const base=.265+.11*T.MathUtils.smoothstep(y,.0,2.5);
+  return (base+core*.55+penumbra*.241)*contact*nearDrain;
 };
 function alongGrid(start,end,period,fn,phase=0){
   for(let j=Math.ceil((start+.001-phase)/period);j<=(end-.001-phase)/period;j++)fn(j*period+phase,j);
@@ -116,19 +121,23 @@ export function createAuthenticTunnel({route,start,end,frame,portalStart=false,p
   };
   const skin=surface(cfg.skin,cfg.tone,cfg.cold?.21:.172,vertex);
   const lip=surface('tunnelcast','#5e594f',.125,vertex);
-  const soot=surface('tunnelboard','#51473c',.115,vertex);
-  const beam=surface('iron',cfg.beams?'#252723':'#3b3932',.028,{...ds,metalness:.21});
+  const soot=surface('tunnelboard','#595248',.098,vertex);
+  const beam=surface('iron',cfg.beams?'#272925':'#4b483d',.038,{...ds,metalness:.22,patina:'iron'});
   const brick=surface('tunnelblock','#474039',.068,ds);
   const edgePaint=surface('plain','#b5a578',.12,vertex);
   const cable=surface('plain','#242321',.04,ds);
   const duct=surface('iron','#716451',.091,ds);
   const clampMat=surface('iron','#413d33',.029,{...ds,roughness:.79,metalness:.19});
-  const drain=surface('iron','#232424',.04,ds);
+  const drain=surface('iron','#232725',.037,{...ds,patina:'iron'});
+  const seep=surface('tunnelcast',cfg.cold?'#777568':'#686255',.061,
+    {...vertex,roughness:.36,metalness:.061});
+  const scale=surface('tunnelcast',cfg.cold?'#8d8b78':'#7e7461',.107,
+    {...vertex,roughness:.725,metalness:.018});
   const dark=surface('plain','#262a24',.03,ds);
   const enamel=surface('plain','#827358',.077,ds);
   const glass=glow(cfg.cold?'#e8e5d3':'#ffe8d0',1.46);
   const blue=glow('#5595cf',.75),amber=glow('#f4b26b',.60);
-  const lampSteel=surface('iron','#474941',.060,{...ds,metalness:.20});
+  const lampSteel=surface('iron','#484b45',.069,{...ds,metalness:.22,patina:'iron'});
   const lightLean=route.startsWith('Green')?.92:1;
   const sections=layout(start);
   let warningSign;
@@ -147,21 +156,42 @@ export function createAuthenticTunnel({route,start,end,frame,portalStart=false,p
       const side=x>(ex(d,1)+ex(d,-1))*.5?1:-1;
       return lampPool(d,x,y,cfg,side,shift)*lightLean;
     };
-    b.strip(start,end,rows,skin,{tileU:6.0,tileD:8.7,swapUV:true,step:1.05,shade});
+    const tinted=(x,y,d)=>{
+      const value=shade(x,y,d),wet=Math.max(0,Math.sin(d*.207+x*.61));
+      return [value*(cfg.cold?.94:1.025),value,value*(cfg.cold?1.044+.036*wet:.865+.072*wet)];
+    };
+    b.strip(start,end,rows,skin,{tileU:6.0,tileD:8.7,swapUV:true,step:quality==='low'?1.20:.91,shade:tinted});
     const feet=(d,s)=>ex(d,s);
     for(const s of [-1,1]){
       const W=cfg.ledges, Y=cfg.cold?.08:.13;
       const foot=d=>feet(d,s);
       const ledge=d=>foot(d)-s*W;
       const shiftWall=(n,d)=>foot(d)-s*n;
-      b.strip(start,end,[(d)=>[foot(d)-s*.007,baseY],d=>[foot(d)-s*.007,.62],d=>[foot(d)-s*.007,1.22]],soot,
-        {tileU:2.3,tileD:8.7,swapUV:true,step:1.22,shade:(x,y,d)=>shade(x,y,d)*(.52+.31*y)});
+      b.strip(start,end,[d=>[foot(d)-s*.007,baseY],d=>[foot(d)-s*.007,.30],
+        d=>[foot(d)-s*.007,.68],d=>[foot(d)-s*.007,1.22]],soot,
+        {tileU:2.3,tileD:8.7,swapUV:true,step:1.22,shade:(x,y,d)=>
+          tinted(x,y,d).map(q=>q*(.46+.46*T.MathUtils.smoothstep(y,-.24,1.22)))});
       b.strip(start,end,[(d)=>[ledge(d),-.37],(d)=>[ledge(d),Y-.052],d=>[ledge(d)+s*.027,Y],d=>[foot(d),Y]],lip,
         {tileU:.77,tileD:2.91,swapUV:true,shade:(x,y,d)=>shade(x,y,d)*.91});
       b.strip(start,end,[(d)=>[ledge(d)+s*.033,Y+.001],d=>[ledge(d)+s*.06,Y+.001]],edgePaint,
         {shade:(x,y,d)=>shade(x,y,d)*.68});
       // Asphaltic seep joint, mostly tucked under the lip. Landing/recesses are optical affordances only.
       b.strip(start,end,[d=>[ledge(d)-s*.115,-.29],d=>[ledge(d)+s*.007,-.29]],drain,{tileU:.19,tileD:2.2});
+      if(quality!=='low')alongGrid(start,end,cfg.cold?8.53:15.39,(d,k)=>{
+        // Broken mineral edges and shallow damp patches are decorative
+        // material layers on the existing bench; never free-standing puddles.
+        const a=Math.max(start+.01,d+(hash(k+s*.799)-.5)*2.1);
+        const z=Math.min(end-.01,a+.72+hash(k*1.343+s)*2.56);
+        if(z<a+.037)return;
+        const inset=cfg.cold?.172:.139;
+        const seam=(d,k)=>foot(d)-s*(inset+.035*Math.sin(d*.49+k));
+        const mouth=d=>.08+.14*hash(k*2.37)+.05*Math.sin((d-a)/(z-a)*Math.PI);
+        b.strip(a,z,[d=>[seam(d,k),Y+.0019],
+          d=>[seam(d,k)-s*mouth(d),Y+.0019]],seep,{tileU:.30,tileD:1.06,step:.39,shade:tinted});
+        if(k%2===0)b.strip(Math.max(start+.01,a-.17),Math.min(end-.01,z+.14),
+          [d=>[seam(d,k)+s*.012,Y+.0024],d=>[seam(d,k)-s*.035,Y+.0024]],scale,
+          {tileU:.29,tileD:1.03,step:.49,shade:(x,y,d)=>tinted(x,y,d).map(i=>i*.70)});
+      },s===1?2.98:.64);
       const dense=s===1?[-.015,.067,.131,.195]:[-.021,.054];
       const cableYs=cfg.beams?[1.06,1.22,3.81]:cfg.cold?[1.54,1.68,3.21]:[1.17,1.39,3.38];
       for(const Y1 of cableYs){
@@ -189,7 +219,10 @@ export function createAuthenticTunnel({route,start,end,frame,portalStart=false,p
         b.box(lampSteel,x,Y1,d,.31,.18,.625);
         b.box(glass,x-s*.083,Y1-.092,d,.104,.022,.52);
         b.box(glass,x-s*.163,Y1-.041,d,.018,.072,.501);
-        for(const q of [-1,1])b.box(dark,x-s*.16,Y1-.03,d+q*.187,.026,.115,.025);
+        for(const q of [-1,1]){
+          b.box(dark,x-s*.16,Y1-.03,d+q*.187,.026,.115,.025);
+          if(quality!=='low')b.box(lampSteel,x-s*.093,Y1+.071,d+q*.282,.28,.037,.059);
+        }
         if(k%3===0){
           const h=2.54;b.box(enamel,shiftWall(.108,d),h,d,.148,.33,.228);
           b.box(dark,shiftWall(.197,d),h,d,.023,.268,.195);

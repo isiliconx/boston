@@ -6,14 +6,14 @@ import {clamp,frame,mix,rrect,silk} from './trainGeo.js';
 import {bodyHalf,cabOffset} from './trainBody.js';
 import {carSideX,insideFloor,sideDoors} from './trainSpec.js';
 import {frontOffset} from './trainFace.js';
-import {trainStair} from './train-stairs.js';
+import {trainStair,trainAisleStair} from './train-stairs.js';
 import {helpPoint} from './train-door.js';
 import {dressSeatBay,vestibuleDressing,aisleRise,greenBulkhead} from './train-saloon-details.js';
 
 const xFloorUv=(x,y,z)=>[x*.78,z*.78];
-function seat(b,m,p,x,s,z,w,y,transverse=false,detail=true){
+function seat(b,m,p,x,s,z,w,y,transverse=false,detail=true,amber=false){
   const S=(...a)=>detail?b.round(...a):b.box(...a.slice(0,7));
-  if(isCRRC(p)&&!transverse)return formedSeat(b,m,p,x,s,z,w,y,detail);
+  if(isCRRC(p)&&!transverse)return formedSeat(b,m,p,x,s,z,w,y,detail,amber);
   const y0=y+.375;
   if(transverse){
     S(m.silver,x,y0-.04,z,w,.125,.439,.031);
@@ -71,12 +71,28 @@ function seat(b,m,p,x,s,z,w,y,transverse=false,detail=true){
     // the original under-seat footprint on every route.
     b.quad(m.inskirt,[x+.13*s,y+.031,zL],[x+.13*s,y+.031,zR],[x,y0-.065,zR],[x,y0-.065,zL]);
     b.box(m.interpanel,x+.099*s,y+.124,z,.102,.247,Math.max(.11,w*.34));
+    if(p.id==='type9'&&detail) {
+      // CAF heating grille integrates the seat kick; the slanted face
+      // remains outboard of the cushion edge and existing walking envelope.
+      const yl=y+.049, yu=y0-.082, xl=x-.064*s, xu=x-.123*s;
+      // A higher seat next to the step overhangs a little. Stop the
+      // plenum at that floor rise so there is no floating sheet past it.
+      const rise=trainAisleStair(p,Math.sign(z)).upperStart;
+      const upper=y>p.floor+.1;
+      const l=Math.max(zL+.011,upper?(z>0?rise+.008:-Infinity):-rise+.008);
+      const r=Math.min(zR-.011,upper?(z<0?-rise-.008:Infinity):rise-.008);
+      const u=(r-l)/.033,v=(yu-yl)/.033;
+      b.quad(m.panelShadow,[xl,yl-.016,l-.009],[xl,yl-.016,r+.009],[xu,yu+.009,r+.009],[xu,yu+.009,l-.009]);
+      b.quad(m.perforated,[xl-.0021*s,yl,l],[xl-.0021*s,yl,r],[xu-.0021*s,yu,r],[xu-.0021*s,yu,l],
+       [[0,0],[u,0],[u,v],[0,v]]);
+      for(const Z of [l,r])b.rod(m.doorInset,[xl-.0028*s,yl,Z],[xu-.0028*s,yu,Z],.0048,5);
+      b.rod(m.doorInset,[xl-.0016*s,yl,l],[xl-.0016*s,yl,r],.0048,5);
+    }
   } else {
     S(m.silver,x,y0-.052,z,.46,.122,w-.014,.045);
     S(m.seat,x-s*.009,y0+.024,z,.455,.076,w-.027,.031);
     S(m.seat,x+s*.209,y0+.26,z,.083,.466,w-.026,.039,0,0,-s*.106);
     b.box(m.primer,x+s*.055,y+.156,z,.216,.303,Math.max(.19,w-.093));
-    if(p.id==='type9')b.rod(m.chrome,[x+s*.08,y0+.051,z+w*.489],[x+s*.22,y0+.447,z+w*.489],.008,5);
   }
 }
 function pole(b,m,p,s,z,floor,H){
@@ -135,6 +151,14 @@ export function sectionInterior({b,m,p,atlas,lo,hi,cabFront=false,cabBack=false,
       b.box(m.rubber,s*(W-.006),crown-.056,mid,.008,.007,span);
     }
     for(let zz=zstart+1.28;zz<zend-.2;zz+=1.36)b.box(m.polymer,0,crown-.022,zz,W*2,.003,.003);
+    if(detail)for(let zz=zstart+1.89;zz<zend-.7;zz+=3.95){
+     for(const s of [-1,1]){
+      b.round(m.wallSeam,s*W*.60,crown-.022,zz,.241,.005,.284,.002);
+      b.round(m.ceilingTray,s*W*.60,crown-.026,zz,.230,.006,.273,.002);
+      for(const e of [-1,1])for(const g of [-1,1])
+       b.rod(m.vent,[s*W*.60+e*.100,crown-.029,zz+g*.119],[s*W*.60+e*.100,crown-.0305,zz+g*.119],.0031,6);
+     }
+    }
   }
   for(const s of [-1,1]){
     b.box(m.ivory,s*width*.771,crown-.043,mid,width*.474,.068,span,0,0,-s*.246);
@@ -214,7 +238,8 @@ export function sectionInterior({b,m,p,atlas,lo,hi,cabFront=false,cabBack=false,
         } else {
           for(let j=0;j<seats;j++){
             const z=mix(a,c,(j+.5)/seats);
-            seat(b,m,p,s*(width-.326),s,z,len/seats-(isCRRC(p)?0:.026),insideFloor(p,z),false,detail);
+            const amber=p.id==='orange'&&seats>4&&Math.abs(j-(seats-1)/2)<1.2;
+            seat(b,m,p,s*(width-.326),s,z,len/seats-(isCRRC(p)?0:.026),insideFloor(p,z),false,detail,amber);
           }
         }
       } else {
