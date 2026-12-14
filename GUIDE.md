@@ -1,16 +1,22 @@
 # Headway · Boston
 
-**[Play Rush Hour 7.1](https://isiliconx.github.io/boston/)** · In active development
+**[Play the published build](https://isiliconx.github.io/boston/)** · In active development
 
-To explore without waiting for a particular train, search for a station and choose **Explore on foot**. Pick a direction. A local, simulated train opens its doors there and you start stepping off. All 124 locations have platform starts. **T** or the on-screen station control shows your options. Where there are both connections and walks, choose **Explore exits**. If only walks are available, choose an exit directly.
+To explore without waiting for a particular train, search for a station and choose **Explore on foot**. Pick a direction. A local, simulated train opens its doors there and you start stepping off. All 124 locations have platform starts. Look for the signs. Walk through an opening, or tap it or the sign for a guided walk. **T** opens a list if you want to compare arrivals or look for another way out.
+
+**Try Scenic rides → Walk through Harvard.** Leave the Alewife train, walk down to the fare lobby, turn around the end of the divider and take the lower ramp to the other platform. Look up from the lobby: the ramp on your right heads up toward Alewife; the one on your left heads down for Central and Kendall/MIT. [How the passage works](docs/throughway.md)
+
+**Try Bowdoin → Wonderland.** Look for the short platform and a lit green door button. Walk up, press **E** or tap **Open door**. One pair opens, not the whole train. If you see **No boarding**, follow the arrow to the first four cars. The clock does not stop. Try [Ashmont, Heath Street or Union Square](docs/terminal-tracks.md) for different kinds of turnback.
+
+**Try Milton → Mattapan.** Walk toward the front of the orange trolley. Beyond the ordinary platform you can climb the metal boarding ramp and turn back for a view down the tracks. At Ashmont look for the parked boarding lift instead. You can’t operate the lift or deploy a bridge plate in this build.
 
 **Try Scenic rides → Ride Porter’s escalator.** You step off the train, walk to the long run and ride up. Look around as another rider passes in the opposite direction. At the gates choose **Ride down** or **Take stairs**. While on the belt, **T** or **Esc** queues a turn at the next landing, and **E** or **Space** queues a pause there. Press again to cancel. You cannot stop or reverse the moving staircase. [Porter notes](docs/hall-horizon.md)
 
 **Try Park Street → Exit 1.** The approach to Boston Common goes up 26 steps from the center island. Use **WASD** or the thumbstick to move yourself, or let the guide handle the stairs. At a gate choose **To platform**. A visit returns to the same boarding area, not to the train you left. Trains continue to run. Visiting a gate does not pay a fare or put you on an outdoor street. [Walk coverage and station interiors](docs/visit-halls.md)
 
-Start **Scenic rides → Change at Park Street** for a transfer. Use **E** to step onto the Red Line center island. Press **I** to cross for the other direction, or **T** to pick a connection. On touchscreens use **Step off**, **Cross for…** or **Transfers**. The train keeps going. Compare your estimated walk with the next departure before you pick a branch.
+Start **Scenic rides → Change at Park Street** for a transfer. Use **E** to step onto the Red Line center island. Walk across the island to go the other direction, or follow the green signs upstairs. **I** guides you across. On touchscreens use **Step off**, then walk or tap a sign. The train keeps going. Use **T** or **Transfers** to compare the walk with the next departure.
 
-The guide starts walking to the new platform. Move with WASD or the thumbstick to take over. Use **E** or **Space** to pause or resume the guided walk, and **T** or **Esc** to turn back. These controls do not stop the trains. On arrival, check the train's destination and board at an open door with **E**. On Park Street's outer Red platforms there is no walk across the tracks: go up to Green first, then choose Red in the opposite direction.
+If you picked a sign or a listed connection, the guide starts walking to the new platform. Move with WASD or the thumbstick to take over. Use **E** or **Space** to pause or resume the guided walk, and **T** or **Esc** to turn back. These controls do not stop the trains. On arrival, check the train's destination and board at an open door with **E**. On Park Street's outer Red platforms there is no walk across the tracks: go up to Green first, then choose Red in the opposite direction.
 
 To move through a train yourself, start **Scenic rides → Step off at Kendall/MIT**. Select **Walk** and drag to look around. Walk up to an empty cushion, tap **Sit** and then **Stand**, or use **Step off** at an open door. You can walk along the platform and board the next train. Assembly and Malden Center on Orange also have an island crossing. See [Platform Life](docs/platform-life.md) for the full sequence and limits.
 

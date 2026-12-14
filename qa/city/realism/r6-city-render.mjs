@@ -43,6 +43,8 @@ try{
   const now=Date.now();
   const {result,frame}=await page.evaluate(s=>window.capture(s),s);
   writeFileSync(out+s.tag+'.jpg',Buffer.from(frame,'base64'));
+  if(result.jpegLumaRange&&result.jpegLumaRange[1]-result.jpegLumaRange[0]<2)
+    issues.push(s.tag+': blank city frame, luma '+result.jpegLumaRange.join(' to '));
   console.log(s.tag,Date.now()-now,result);
   report.push({scenario:s,renderTimeMs:Date.now()-now,...result});
   if(process.env.CITY6_MOTION==='1'&&s.tag.includes('bay-window')){

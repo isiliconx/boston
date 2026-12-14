@@ -1,3 +1,5 @@
+import {harvardRampRiders} from './harvard-ramp-riders.js';
+
 // Foot traffic on the public (unreachable) side of the threshold. Unlike
 // a wrap-around pedestrian strip this path decelerates before each stop,
 // turns in place and never crosses a side wall or a ticket machine.
@@ -73,7 +75,8 @@ export function passengerPath(p,i){
 
 export function lobbyCommuters(k,p,quality,reduced,actorFactory){
  if(reduced||typeof document==='undefined')return {people:[],update(){},dispose(){}};
- const count=quality==='low'?1:p.wide?3:2;
+ const count=quality==='low'||p.ramps?1:p.wide?3:2;
+ const ramp=harvardRampRiders(k,p,quality,reduced,actorFactory);
  const seed=Array.from(p.id).reduce((n,c)=>(Math.imul(31,n)+c.charCodeAt(0))>>>0,0);
  const people=Array.from({length:count},(_,i)=>{
   const phase=2.2*i+1.21;
@@ -84,6 +87,7 @@ export function lobbyCommuters(k,p,quality,reduced,actorFactory){
   return {actor,phase,path,time:((i*.381+.226+(seed%157)/487)%1)*path.period};
  });
  function update({dt=0,reduced:nowReduced,eye}={}){
+  ramp?.update({dt,reduced:nowReduced,eye});
   const delta=nowReduced?0:clamp(dt,0,.28);
   for(const a of people){
    a.time+=delta;
@@ -105,5 +109,5 @@ export function lobbyCommuters(k,p,quality,reduced,actorFactory){
   }
  }
  update();
- return {people,update,dispose(){for(const p of people)p.actor.dispose()}};
+ return {people:[...people,...(ramp?.people??[])],update,dispose(){ramp?.dispose();for(const p of people)p.actor.dispose()}};
 }

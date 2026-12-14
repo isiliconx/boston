@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {surface,glow,textureSign,transparentGlass,random} from './station-materials.js';
+import {surface,glow,textureSign,transparentGlass,random,frameSteel,polishedSteel,wornSteel,smokedSteel} from './station-materials.js';
 import {lineColor} from './station-profiles.js';
 
 const double={side:T.DoubleSide};
@@ -131,7 +131,10 @@ export function platformClock(b,x,y,d){
 }
 export function bench(b,x,y,d,side,{modern=false,bright=.2}={}){
   const iron=surface('steel',modern?'#9ea7a6':'#4f5756',bright);
-  const board=surface('plain',modern?'#576369':'#846751',bright,{roughness:.43});
+  const board=surface(modern?'steel':'platformTimber',modern?'#636868':'#996e50',bright,
+    {roughness:modern?.54:.67,metalness:modern?.23:.03});
+  const worn=surface(modern?'plain':'platformTimber',modern?'#747b7a':'#9b785f',bright,
+    {roughness:.53,metalness:modern?.2:.035});
   const dust=surface('plain','#2a3537',bright);
   const l=2.2;
   for(const k of [-.78,.78]){
@@ -140,7 +143,9 @@ export function bench(b,x,y,d,side,{modern=false,bright=.2}={}){
     b.box(iron,x+.25*side,y+.61,d+k,.06,.76,.065);
   }
   for(let i=0;i<4;i++){
-    b.box(board,x+.109*(i-1.5),y+.44,d,.1,.061,l);
+    const plank=x+.109*(i-1.5);
+    b.box(board,plank,y+.44,d,.1,.061,l);
+    b.box(worn,plank-side*.041,y+.465,d+.006,.018,.012,l-.017);
     for(const dz of [-.79,.79])b.cyl(iron,x+.109*(i-1.5),y+.473,d+dz,.024,.009);
     b.box(board,x+.27*side,y+.67+i*.07,d,.066,.06,l);
   }
@@ -166,10 +171,22 @@ export function poster(b,x,y,d,side,kit,bright){
   b.sign(kit.diagram,x-side*.048,y,d,.74,1, -side*Math.PI/2);
 }
 export function lamp(b,x,y,d,width,length,{bright=true,warm=false}={}){
-  const housing=surface('steel','#646964',.17);
-  b.practical?.(x,y-.045,d,width,length,{warm,power:bright?1:.46});
-  b.box(housing,x,y+.025,d,width+.048,.13,length+.035);
-  b.box(glow(warm?'#ffe6b8':'#e5f2ff',bright?1.48:.86),x,y-.045,d,width,.033,length);
+  const housing=surface('steel','#777970',.157,{roughness:.51,metalness:.43});
+  const seal=surface('plain','#393d36',.074,{roughness:.56});
+  const enamel=surface('steel',warm?'#b7ac94':'#b2b7b2',.198,{roughness:.59,metalness:.32});
+  const lit=glow(warm?'#fff1d4':'#edf4f1',bright?1.33:.84);
+  const ghosted=glow(warm?'#f7e0b1':'#dbe7e5',bright?1.06:.66);
+  const age=Math.sin(d*.143+x*.684)>-.76?1:.89;
+  b.practical?.(x,y-.052,d,width,length,{warm,power:(bright?1.07:.49)*age});
+  b.box(housing,x,y+.026,d,width+.055,.127,length+.054);
+  b.box(seal,x,y-.042,d,width+.017,.039,length+.012);
+  b.box(lit,x,y-.061,d,width-.018,.029,length-.067);
+  for(const f of [-1,1]){
+    b.box(enamel,x+f*(width*.5+.010),y-.058,d,.019,.022,length+.027);
+    // Darker sockets and replacement caps break the white tube up subtly.
+    b.box(ghosted,x,y-.063,d+f*(length*.5-.044),width-.020,.022,.058);
+    b.box(enamel,x,y-.019,d+f*(length*.5+.009),width+.060,.079,.039);
+  }
 }
 export function stair(b,region,y,d,side,p,bright){
   const steel=surface('steel','#7e8989',bright),edge=surface('plain','#47575c',bright);
@@ -248,26 +265,93 @@ export function stair(b,region,y,d,side,p,bright){
   lamp(b,xc,y+4.4,d+l*.46,.23,2.4);
 }
 export function elevator(b,x,y,d,side,bright,glass=false,parkLevel=null){
-  const frame=surface('steel',parkLevel?'#a0aaa5':'#788682',bright);
-  const door=surface('steel',parkLevel?'#c8ccc5':'#b3bcb8',bright);
+  const frame=parkLevel?frameSteel():surface('steel','#788682',bright);
+  const door=surface('steel',parkLevel?'#c8cbc4':'#b3bcb8',bright,
+    {roughness:.46,metalness:.66,clearcoat:.23,clearcoatRoughness:.44});
+  const brushed=surface('steel','#a7afa7',bright,{roughness:.54,metalness:.56});
   const seam=surface('plain','#242729',bright);
   const g=glass?transparentGlass('#a5c9c6'):parkLevel==='red'?surface('glaze','#285345',.226):frame;
   b.box(g,x,y+1.275,d,1.65,2.55,2.4);
   for(const sz of [-1,1])for(const dx of [-1,1])b.box(frame,x+dx*.84,y+1.28,d+sz*1.145,.1,2.56,.11);
   b.box(frame,x,y+2.61,d,1.82,.2,2.5);
+  // Stainless sheet returns fold around the corners. Brush lines change
+  // panel to panel, with a dark kick plate and a narrow registration reveal.
+  const nickel=parkLevel?polishedSteel():surface('steel','#c8ccc3',bright+.075,{roughness:.35,metalness:.69});
+  const edge=parkLevel?wornSteel():surface('steel','#65726f',bright+.037,{roughness:.51,metalness:.44});
+  const matched=surface('steel',parkLevel?'#b1b9b4':'#8a9894',bright+.012,{roughness:.42,metalness:.62});
+  for(const sign of [-1,1]){
+    const z=d+sign*1.211;
+    b.box(seam,x,y+.10,z,1.774,.2,.037);
+    b.box(nickel,x,y+.206,z,1.785,.022,.042);
+    b.box(edge,x,y+2.517,z,1.797,.025,.037);
+    if(!glass){
+      b.box(seam,x,y+1.352,z,1.712,2.293,.023);
+      for(let n=0;n<3;n++){
+        const xx=x+(n-1)*.565;
+        b.box(n===1?matched:frame,xx,y+1.354,z+sign*.018,.559,2.282,.028);
+        b.box(nickel,xx-.275,y+1.354,z+sign*.032,.006,2.274,.007);
+      }
+    }else{
+      b.box(matched,x,y+1.229,z,1.715,.067,.035);
+      b.box(edge,x+side*.655,y+1.27,d+sign*.87,.112,2.54,.094);
+    }
+    for(const normal of [-1,1]){
+      b.box(nickel,x+normal*.863,y+1.352,z+sign*.026,.036,2.289,.042);
+      b.box(edge,x+normal*.886,y+1.356,z-sign*.004,.017,2.304,.054);
+    }
+  }
   b.box(seam,x-.87*side,y+1.075,d,.042,2.17,1.43);
-  for(const z of [-.35,.35])b.box(door,x-.902*side,y+1.07,d+z,.05,2.11,.684);
-  const key=surface('steel','#404745',.35);
+  for(const z of [-.35,.35]){
+    b.box(door,x-.902*side,y+1.07,d+z,.05,2.11,.684);
+    b.box(brushed,x-.934*side,y+.097,d+z,.012,.142,.651);
+  }
+  // Threshold weep-slot, sill plate and a slim inner jamb. No navigable
+  // space or volume beyond the existing lift obstacle.
+  b.box(brushed,x-.881*side,y+.024,d,.106,.039,1.51);
+  b.box(seam,x-.922*side,y+.038,d,.027,.011,1.43);
+  const cabNotice=b.elevatorNotice??=textureSign(360,96,(c,w,h)=>{
+    c.fillStyle='#344441';c.fillRect(0,0,w,h);c.fillStyle='#d8e0d3';c.fillRect(5,5,w-10,h-10);
+    c.fillStyle='#343e38';c.font='700 47px Arial';c.textBaseline='middle';c.textAlign='center';
+    c.fillText('ELEVATOR',w*.5,h*.52);
+  },.28);
+  b.box(brushed,x-.882*side,y+2.29,d,.065,.185,.71);
+  b.sign(cabNotice,x-.920*side,y+2.29,d,.681,.177,-side*Math.PI*.5);
+  for(const z of [-.721,.721])b.box(brushed,x-.916*side,y+1.102,d+z,.054,2.214,.061);
+  const key=smokedSteel();
   b.box(frame,x-.93*side,y+1.16,d+.91,.039,.23,.10);
   b.box(key,x-.957*side,y+1.16,d+.91,.02,.07,.059);
   b.box(glow('#d6a355',.92),x-.969*side,y+1.196,d+.91,.01,.015,.012);
+  // Recessed three-sided stainless architrave and the reflected task lamp.
+  b.box(seam,x-.931*side,y+2.162,d,.027,.082,1.463);
+  b.box(glow('#fffbe6',1.20),x-.95*side,y+2.146,d,.011,.017,1.331);
+  for(const sign of [-1,1]){
+    b.box(nickel,x-.948*side,y+1.081,d+sign*.746,.015,2.152,.012);
+    b.box(edge,x-.926*side,y+1.096,d+sign*.798,.04,2.203,.09);
+    b.box(door,x-.927*side,y+1.104,d+sign*.983,.024,2.207,.269);
+    b.box(seam,x-.943*side,y+.078,d+sign*.967,.016,.141,.307);
+    b.box(nickel,x-.932*side,y+.17,d+sign*.325,.015,.009,.625);
+    b.box(seam,x-.948*side,y+1.432,d+sign*.898,.018,.18,.094);
+    b.box(brushed,x-.958*side,y+1.434,d+sign*.898,.014,.162,.082);
+    for(const row of [0,1])for(const col of [0,1,2])b.box(key,x-.968*side,y+1.399+row*.012,d+sign*(.878+col*.016),.004,.005,.005);
+  }
 }
 export function column(b,x,y,d,roof,p,bright){
   const base=surface('concrete','#797a71',bright);
   const one=surface(p.kind==='state'?'smalltile':p.kind==='north'||p.kind==='park'?'steel':p.kind==='hv'?'brick':'plain',p.column,bright);
   const flange=surface('steel','#79817b',bright);
   const h=roof-y,lift=y+h*.5;
-  if(p.architecture==='broadway'||p.architecture==='hayGreen'||p.architecture==='dtxOrange'||p.architecture==='kenmore'){
+  if(p.kind==='bowdoin'){
+    const wrap=surface('smalltile','#dacdb6',bright+.075),steel=polishedSteel(),shoe=smokedSteel();
+    const neck=surface('concrete','#d8d8cc',bright+.091);
+    const count=8,u=(h-.31)/count;
+    for(let i=0;i<count;i++)b.box(wrap,x,y+.11+u*(i+.5),d,.449,u+.001,.493);
+    for(const dx of [-1,1])for(const dz of [-1,1])b.box(steel,x+dx*.221,lift,d+dz*.243,.022,h-.102,.021);
+    b.box(shoe,x,y+.053,d,.474,.106,.519);
+    b.box(steel,x,y+.117,d,.471,.021,.508);
+    b.box(neck,x,roof-.143,d,.502,.162,.54);
+    b.box(neck,x,roof-.052,d,.558,.109,.60);
+    b.box(steel,x,roof-.226,d,.506,.022,.548);
+  }else if(p.architecture==='broadway'||p.architecture==='hayGreen'||p.architecture==='dtxOrange'||p.architecture==='kenmore'){
     const brick=p.architecture==='hayGreen', tiled=p.architecture==='broadway', brightSteel=p.architecture==='dtxOrange';
     const color=tiled?'#c4b9a5':brightSteel?'#9ea7a1':p.column;
     const wrap=surface(brick?'brick':tiled?'smalltile':brightSteel?'steel':'plain',color,bright);
@@ -287,6 +371,14 @@ export function column(b,x,y,d,roof,p,bright){
     b.box(flange,x,y+sleeve-.017,d,w+.013,.025,z+.014);
     b.box(flange,x,y+.063,d,w+.025,.126,z+.025);
     b.box(flange,x,y+1.06,d+.276,.046,.158,.011);
+    const brightEdge=polishedSteel();
+    const darkEdge=smokedSteel();
+    for(const dx of [-1,1])for(const dz of [-1,1]){
+      b.box(brightEdge,x+dx*.286,y+sleeve*.5,d+dz*.273,.012,sleeve-.027,.012);
+      b.box(darkEdge,x+dx*.28,y+sleeve*.5,d+dz*.277,.004,sleeve-.031,.005);
+    }
+    b.box(brightEdge,x,y+.137,d,w+.022,.019,z+.019);
+    b.box(darkEdge,x,y+.023,d,w+.04,.046,z+.04);
   }else if(p.columnRound){
     // Painted circular steel on a shallow grouted foot, as at Assembly.
     b.cyl(one,x,lift,d,.342,h,.342);

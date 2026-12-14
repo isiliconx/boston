@@ -1,6 +1,6 @@
 # From the platform to the gates
 
-**Try it.** Select *Scenic rides → Change at Park Street*. Step off onto the center platform with **E**, press **T**, then choose **Explore exits → Exit 1** for Boston Common. Count the 26 risers. As the train leaves, the rumble falls behind you, the footfalls gain a shorter reflected sound, and the ticket machines come into view. Choose **To platform** at the gates. If your train has gone, wait for the next one. The walk does not pause service.
+**Try it.** Select *Scenic rides → Change at Park Street*. Step off onto the center platform with **E**, follow the signs or tap **Exit 1** for Boston Common. Count the 26 risers. As the train leaves, the rumble falls behind you, the footfalls gain a shorter reflected sound, and the ticket machines come into view. Choose **To platform** at the gates. If your train has gone, wait for the next one. The walk does not pause service.
 
 For another neighborhood, search the map for a station, select **Explore on foot** and choose a direction. The local train begins at the platform; you are not taking over or delaying a real train. **WASD** or the thumbstick takes over a guided walk. **E** or **Space** pauses or resumes guidance, **T** or **Esc** turns you back. Wheels and traction are heard from the track side of the room. The people at the map and ticket machines are background actors, not additional fare reports.
 

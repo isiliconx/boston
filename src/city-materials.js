@@ -25,7 +25,7 @@ function grain(ctx,n,seed,st){
 }
 function noiseTex(kind){
  const s=384,[c,g]=canvas(s),[b,n]=canvas(s),r=rng(74373+kind*223);
- const color=['#797970','#414549','#89979b','#9b9b8f','#737857'][kind];
+ const color=['#6d6558','#414549','#89979b','#9b9b8f','#526333'][kind];
  g.fillStyle=color;g.fillRect(0,0,s,s);n.fillStyle='#888';n.fillRect(0,0,s,s);
  for(let i=0;i<9700;i++){
   const x=r()*s,y=r()*s,rr=.16+r()*2.2;
@@ -342,7 +342,7 @@ export function materials() {
   mat.trackBallast.bumpMap.needsUpdate=true;
  }else mat.trackBallast=surface(2,{roughness:.98,bumpScale:.10});
  mat.paving=surface(3,{});
- mat.grass=surface(4,{bumpScale:.22});
+ mat.grass=surface(4,{bumpScale:.071,roughness:.98,envMapIntensity:.37});
  mat.paint=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.79});
  mat.trim=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.8});
  const stone=photoLayer('concrete');

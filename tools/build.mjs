@@ -19,6 +19,7 @@ const attribution={
  gis:JSON.parse(read('data/city-map.json')).credits,
  licenses:{
  'Three.js · MIT':read('node_modules/three/LICENSE'),
+ 'MBTA realtime_signs · MIT':read('docs/mbta-signs-MIT.txt'),
  'meshoptimizer 0.22 decoder · MIT':read('docs/meshoptimizer-MIT.txt'),
  'Inter · SIL Open Font License':read('node_modules/@fontsource-variable/inter/LICENSE'),
  'IBM Plex Mono · SIL Open Font License':read('node_modules/@fontsource/ibm-plex-mono/LICENSE')

@@ -199,7 +199,7 @@ export function riderCoverageMaterial(source,coverage){
     uniform float riderCoverage;`)
    .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
     float riderMask = fract(52.982 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056,.00583715))));
-    if(riderMask >= riderCoverage) discard;`);
+    if(riderCoverage < 1. && riderMask >= riderCoverage) discard;`);
  };
  m.customProgramCacheKey=()=>source.customProgramCacheKey()+'/rider-coverage-1';
  return m;
@@ -394,7 +394,14 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
     if(!o.isMesh)return;
     const natural=o.userData.crowdDayMaterial??=o.userData.npcFadeBase??o.material;
     const surface=m=>lighting==='outdoor'&&!m.name.toLowerCase().endsWith('.body')?m:localLightMaterial(m,lighting);
-    o.material=Array.isArray(natural)?natural.map(surface):surface(natural);
+    // Keeping one shader across arm's-length contact avoids compiling a
+    // dozen new skin, hair and clothing variants mid-stride on the first
+    // crowded platform. Include the hard shells (spectacles, headphones,
+    // etc.) as well as the skinned mesh. All share one coverage value.
+    const covered=isBrowser;
+    const lit=m=>covered?masked(surface(m)):surface(m);
+    o.userData.coverageReady=covered;
+    o.material=Array.isArray(natural)?natural.map(lit):lit(natural);
     delete o.userData.npcFadeBase;
    });
   }
@@ -462,7 +469,7 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
   if(a===0){root.visible=false;return}
   if(focusAlpha===1){
    visual.traverse(o=>{
-    if(!o.isMesh||!o.material)return;
+    if(!o.isMesh||!o.material||o.userData.coverageReady)return;
     o.userData.npcFadeBase=o.material;
     o.material=Array.isArray(o.material)?o.material.map(masked):masked(o.material);
    });
@@ -476,4 +483,41 @@ export function createPedestrian({style=0,lod='near',phase=0,bag=true,shadow=tru
   shadowGeo?.dispose();shadowMesh?.material.dispose();for(const m of soles)m.material.dispose();for(const m of fades.values())m.dispose();fades.clear();
  }
  return {root,upper:visual,style:look,animate,fadeNear,dispose,get ready(){return ready;},get contact(){return gripContact?.world?gripContact:null;},get rig(){return rig;},get bones(){return {head,pelvis};},get height(){return baseHeight;},get carry(){return carried||false;},get hull(){return rig?restBounds(rig):null;},get gaitSign(){return gaitSign;}};
+}
+
+// Build only the material keys for a walker's two detail levels. Three's
+// compile path reads the mesh type and geometry flags; it does not need a
+// cloned skeleton, a second avatar or any changes to the animated actor.
+// Hold one reference per lighting class until the world is released: a
+// detail switch disposes the actor's own coverage masks on the same frame
+// that it requests fresh ones, otherwise releasing a just-compiled program.
+export class PedestrianPrograms{
+ constructor(){this.variants=new Map()}
+ samples(style,lighting,detail){
+  const i=pool.indexOf(style);
+  if(i<0)return [];
+  const key=style.id+'/'+detail+'/'+(lighting==='outdoor'?'sun':'inside');
+  if(this.variants.has(key))return this.variants.get(key);
+  const donor=peopleModels().get(style.id+'/'+detail);
+  if(!donor?.scene)return [];
+  const result=[],coverage={value:1};
+  const sample=source=>{
+   const base=materialFor(source,style,i,detail==='near');
+   const m=lighting==='outdoor'&&!base.name.toLowerCase().endsWith('.body')?base:localLightMaterial(base,lighting);
+   return riderCoverageMaterial(m,coverage);
+  };
+  donor.scene.traverse(o=>{
+   if(!o.isMesh||!o.material||o.name==='Briefcase')return;
+   const mesh=Object.create(o);
+   mesh.material=Array.isArray(o.material)?o.material.map(sample):sample(o.material);
+   result.push(mesh);
+  });
+  this.variants.set(key,result);
+  return result;
+ }
+ dispose(){
+  for(const meshes of this.variants.values())for(const o of meshes)
+   for(const m of Array.isArray(o.material)?o.material:[o.material])m.dispose();
+  this.variants.clear();
+ }
 }

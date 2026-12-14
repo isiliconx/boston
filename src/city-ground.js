@@ -1,4 +1,7 @@
 import * as T from 'three';
+import {EARTH_COLOR,EARTH_UNIFORMS,earthMaskTexture,earthNoiseTexture,groundClassification,earthClimate,bindEarthSurface} from './city-earth.js';
+import {groundCover} from '../assets/city/ground-cover.js';
+import {canopyCells} from '../assets/city/woodland-data.js';
 
 // HWO1: tile size and padding in metres, count, then records [ix,iz,WebP byte count,WebP].
 export function readGroundPack(buffer){
@@ -34,26 +37,38 @@ uniform vec3 surveyRegion;
 uniform float surveyPadding;
 uniform float surveyStrength;
 `;
-function surveyMaterial(base,texture,region,edges,padding,strength,fade){
+function surveyMaterial(base,texture,region,edges,padding,strength,fade,earth=null){
  const material=base.clone();
+ if(earth){
+  material.map=null;material.bumpMap=null;
+  material.roughness=.98;material.metalness=0;
+  material.envMapIntensity=.33;
+ }
  material.onBeforeCompile=s=>{
-  s.uniforms.surveyMap={value:texture};s.uniforms.surveyRegion=region;s.uniforms.surveyEdges=edges;
+  s.uniforms.surveyMap=texture;s.uniforms.surveyRegion=region;s.uniforms.surveyEdges=edges;
   s.uniforms.surveyPadding={value:padding};s.uniforms.surveyStrength=fade;
+  if(earth){
+   s.uniforms.earthMask={value:earth.mask};bindEarthSurface(s,earth.detail,earth.climate);
+   s.uniforms.earthOrigin=earth.origin;s.uniforms.earthPark={value:Number(earth.park)};
+  }
   s.vertexShader=vertex+s.vertexShader.replace('#include <begin_vertex>',
    '#include <begin_vertex>\nsurveyPosition = (modelMatrix*vec4(position,1.)).xz;');
-  s.fragmentShader=fragment+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+  s.fragmentShader=fragment+(earth?EARTH_UNIFORMS+'uniform float earthPark;\n':'')+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
    vec2 surveyCell=(surveyPosition-surveyRegion.xy)/surveyRegion.z;
    vec4 onEdge=vec4(surveyCell,vec2(1.)-surveyCell);
    vec4 edgeWeights=mix(smoothstep(vec4(-.017),vec4(.055),onEdge),vec4(1.),
     surveyEdges*smoothstep(vec4(-.021),vec4(-.004),onEdge));
    vec2 orthoUV=(surveyCell+surveyPadding)/(1.+2.*surveyPadding);
    vec3 surveyColor=texture2D(surveyMap,clamp(orthoUV,vec2(.007),vec2(.993))).rgb;
-   vec3 recovered=pow(max(surveyColor,vec3(.001)),vec3(.94))*1.08;
-   float amount=${strength.toFixed(3)}*surveyStrength*edgeWeights.x*edgeWeights.y*edgeWeights.z*edgeWeights.w;
-   diffuseColor.rgb=mix(diffuseColor.rgb,recovered,amount);
+   float surveyEdge=edgeWeights.x*edgeWeights.y*edgeWeights.z*edgeWeights.w;
+   ${earth?'vec2 eUV=((surveyPosition-earthOrigin)/6.+vec2(1.))/66.;'+EARTH_COLOR:`
+    vec3 recovered=pow(max(surveyColor,vec3(.001)),vec3(.94))*1.08;
+    float amount=${strength.toFixed(3)}*surveyStrength*surveyEdge;
+    diffuseColor.rgb=mix(diffuseColor.rgb,recovered,amount);
+   `}
   `);
  };
- material.customProgramCacheKey=()=>`city-survey-${strength}`;
+ material.customProgramCacheKey=()=>earth?'city-mapped-earth-r8':`city-survey-${strength}`;
  return material;
 }
 function decode(bytes){
@@ -72,6 +87,10 @@ function releaseTexture(texture){
 export function createGround(buffer,reuseGround=null){
  const pack=readGroundPack(buffer);
  const live=new Map();
+ // A non-imagery tile can have a land-cover classification of its own.
+ const fallback=new T.DataTexture(new Uint8Array([88,83,73,255]),1,1);
+ fallback.colorSpace=T.SRGBColorSpace;fallback.needsUpdate=true;
+ const earthDetail=earthNoiseTexture(),climate={value:new T.Vector3()};
  const carried=reuseGround?.claim?.(pack?buffer:null)??new Map();
  let carryStart=null,inFlight=0,loaded=0,failed=0,reused=0;
  return {
@@ -92,7 +111,7 @@ export function createGround(buffer,reuseGround=null){
    for(const [k,texture] of pool){
     const state=live.get(k);
     if(state?.result===texture){
-     state.result=null;
+     state.result=null;state.survey.value=fallback;
      for(const m of state.materials.values())m.dispose();
      state.materials.clear();
     }
@@ -107,6 +126,7 @@ export function createGround(buffer,reuseGround=null){
    };
    return token;
   },
+  groundClass(ix,iz,x,z){return groundClassification(groundCover,canopyCells,ix,iz,x,z)},
   surveyTrees(key){
    const range=pack?.canopy.get(key);
    if(!range)return;
@@ -119,23 +139,26 @@ export function createGround(buffer,reuseGround=null){
   },
   bind(tile,ix,iz){
    const key=ix+','+iz,bytes=pack?.tiles.get(key);
-   if(!bytes)return;
    const shared=live.get(key);
    if(shared){
-    shared.groups.add(tile);if(shared.result)shared.install(tile);
+    shared.groups.add(tile);shared.install(tile);
     return ()=>shared.groups.delete(tile);
    }
    const groups=new Set([tile]);
-   const region={value:new T.Vector3(ix*pack.size,iz*pack.size,pack.size)};
-   const edges={value:new T.Vector4(...[[ix-1,iz],[ix,iz-1],[ix+1,iz],[ix,iz+1]].map(v=>Number(pack.tiles.has(v.join(',')))))};
-   const fade={value:0};
-   const state={groups,fade,result:null,materials:new Map(),
+   const size=pack?.size??384;
+   const region={value:new T.Vector3(ix*size,iz*size,size)};
+   const edges={value:new T.Vector4(...[[ix-1,iz],[ix,iz-1],[ix+1,iz],[ix,iz+1]].map(v=>Number(pack?.tiles.has(v.join(','))??0)))};
+   const fade={value:0},survey={value:fallback},origin={value:new T.Vector2(ix*size,iz*size)};
+   const state={groups,fade,survey,result:null,earth:null,materials:new Map(),
     install(g){
      for(const mesh of g.children){
       const kind=mesh.userData.cityMaterial,strength=strengths[kind];
-      if(!strength||mesh.material.userData.survey)continue;
+      const natural=kind==='ground'||kind==='grass';
+      if(!strength||mesh.material.userData.survey||(!natural&&!state.result))continue;
       if(!state.materials.has(kind)){
-       const m=surveyMaterial(mesh.material,state.result,region,edges,pack.padding/pack.size,strength,fade);
+       if(natural&&!state.earth)state.earth=earthMaskTexture(groundCover,canopyCells,ix,iz);
+       const earth=natural?{mask:state.earth,detail:earthDetail,origin,park:kind==='grass',climate}:null;
+       const m=surveyMaterial(mesh.material,survey,region,edges,(pack?.padding??0)/size,strength,fade,earth);
        m.userData.survey=true;state.materials.set(kind,m);
       }
       mesh.material=state.materials.get(kind);
@@ -143,12 +166,15 @@ export function createGround(buffer,reuseGround=null){
     },
     dispose(){
      for(const m of state.materials.values())m.dispose();
+     state.earth?.dispose();
      if(state.result){releaseTexture(state.result);state.result=null;}
     }
    };
    live.set(key,state);
+   state.install(tile);
+   if(!bytes)return ()=>groups.delete(tile);
    if(carried.has(key)){
-    state.result=carried.get(key);carried.delete(key);state.appeared=performance.now()-330;
+    state.result=carried.get(key);state.survey.value=state.result;carried.delete(key);state.appeared=performance.now()-330;
     fade.value=1;state.install(tile);loaded++;reused++;
     return ()=>groups.delete(tile);
    }
@@ -159,6 +185,7 @@ export function createGround(buffer,reuseGround=null){
      const map=state.result=new T.Texture(image);
      map.flipY=false;map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
      map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter;map.needsUpdate=true;
+     state.survey.value=map;
      for(const group of groups)state.install(group);
      loaded++;
     }).catch(()=>{failed++}).finally(()=>{inFlight--});
@@ -166,7 +193,9 @@ export function createGround(buffer,reuseGround=null){
    if(inFlight<5)load();
    return ()=>groups.delete(tile);
   },
-  update(now){
+  update(now,ordinal,wet=0){
+   const {dormancy,litter}=earthClimate(ordinal);
+   climate.value.set(dormancy,litter,wet);
    if(carried.size){
     carryStart??=now;
     if(now-carryStart>2600){for(const t of carried.values())releaseTexture(t);carried.clear()}
@@ -183,6 +212,7 @@ export function createGround(buffer,reuseGround=null){
   dispose(){
    for(const g of live.values())g.dispose();live.clear();
    for(const t of carried.values())releaseTexture(t);carried.clear();
+   fallback.dispose();earthDetail.dispose();
   },
   stats(){return {surveyAvailable:pack?.tiles.size??0,surveyVisible:[...live.values()].filter(s=>s.result).length,surveyLoaded:loaded,surveyFailed:failed,surveyReused:reused,surveyCarry:carried.size,surveyCanopyTiles:pack?.canopy.size??0}}
  };

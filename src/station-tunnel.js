@@ -109,8 +109,9 @@ export function createAuthenticTunnel({route,start,end,frame,portalStart=false,p
   b.frameAt.curve=frame.curve;b.frameAt.path=frame.path;
   const family=tunnelFamily(frame,route,middle),cfg=option(family),trim=cfg.kind==='box';
   const cache=new Map();
+  const single=!!frame.terminalSingle&&end<=frame.terminalJoin+.51;
   const layout=d=>{
-    if(!cache.has(d))cache.set(d,tunnelSection(b.frameAt,route,d,false,family));
+    if(!cache.has(d))cache.set(d,tunnelSection(b.frameAt,route,d,single,family));
     return cache.get(d);
   };
   const skin=surface(cfg.skin,cfg.tone,cfg.cold?.21:.172,vertex);

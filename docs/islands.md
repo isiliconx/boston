@@ -14,8 +14,9 @@ Only these islands pass the initial gate:
 
 Current snapshot hashes (SHA-256):
 
-- `data/network.json`: `fe29f52a25d969a767bd5cf386790474382d562362e282dea321606d28b47ebd`
-- `data/transit-rail.json`: `7858da2f8a3d1a597a254f4498780bac0939cfb37fba1fe2c363a7848c79913c`
+- `data/network.json`: `6156110c28176b76be1095165ec78ebc48a4c41a6d0d959bdaf479f118ef6399`
+- `data/transit-rail.json`: `1a95575c743a546b734533a47653fd6b5f646b6c8298ce91c66629a749de40b5`
+- `data/terminal-leads.json`: `a9aeddf080bcc15b9f5fe125c91951f15ee424c965a62445ca7ae9d259b5632d`
 - `data/city-terrain.json`: `ed4f676d643e6ecb7c842156022693ce636eb09e68a74d9e96e7af45cd2329f1`
 
 ## Coordinate and collision contract

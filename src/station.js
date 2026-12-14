@@ -1,8 +1,11 @@
+import {mattapanCanopy,parkedBoardingLift,trolleyBoardingRamp} from './station-trolley.js';
+import {heathShelter,pccCanopy} from './station-loops.js';
+import {openingArchitecture} from './station-thresholds.js';
 import {charlesPlatform} from './charles-platform.js';
 import {charlesLux} from './charles-layout.js';
 import * as T from 'three';
 import {surface,glow,transparentGlass} from './station-materials.js';
-import {stationIrradiance,bakeContact,wallFoot} from './station-irradiance.js';
+import {stationIrradiance,bakeContact,wallFoot,deckEdgeShade} from './station-irradiance.js';
 import {maker} from './station-geometry.js';
 import {createAuthenticTunnel,tunnelSection} from './station-tunnel.js';
 import {bench,column,elevator,kendallBand,lamp,platformClock,poster,receptacle,signKit,stair} from './station-details.js';
@@ -12,10 +15,11 @@ import {annexHeight,annexSill,architecturalCeiling,architectureStairLabel,planAr
 import {surfaceSurroundings} from './station-surface-frame.js';
 import {shelterForDeck,sparePlatform} from './station-street-layout.js';
 import {curbStopPole,fitStreetShelter,streetCanopyEdge,streetStationKit,streetDeckFittings,streetRearBarrier} from './station-street-kit.js';
+import {bowdoinWall} from './station-bowdoin.js';
 import {stationSpecials,surfaceFeatures} from './station-specials.js';
 import {outdoorDeckMaterial,finishOutdoorDeck,outdoorTactileJoint,outdoorEndFence} from './station-outdoor.js';
 import {gaugeEnvelope,lineColor,platformHalfLength,profile,stationHalfLength} from './station-profiles.js';
-import {platformSpecs,platformNavigation,stairPosition,miniHighRange} from './station-navigation.js';
+import {platformSpecs,platformNavigation,stairPosition} from './station-navigation.js';
 export {platformHalfLength,stationHalfLength};
 export {platformNavigation} from './station-navigation.js';
 
@@ -131,7 +135,7 @@ function finishUndergroundHall(b,route,p,stop,begin,end,lo,hi,platforms,walls,hl
   const skirting=surface('concrete',p.kind==='aquarium'?'#4b5659':'#555048',.09,vertex);
   const accent=surface(p.wallTex??'glaze',p.kind==='aquarium'?'#2f5267':lineColor(route),.20,vertex);
   const cornice=surface('concrete','#686f69',.15,vertex);
-  const ceramics=p.kind==='aquarium'?harborCeramics():null;
+  const ceramics=p.kind==='aquarium'?harborCeramics():null,bowdoinPanels=[];
   const left=(d,s)=>walls(d,s)[0]-.04,right=(d,s)=>walls(d,s)[1]+.04;
   const archRise=p.curve?2.17:0;
   const baseRoof=roof-archRise;
@@ -153,6 +157,7 @@ function finishUndergroundHall(b,route,p,stop,begin,end,lo,hi,platforms,walls,hl
     const bays=architecture?.bays.filter(a=>a.side===f)??[];
     const solid=bays.length?solidIntervals(lo,hi,bays):[[lo,hi]];
     const blocked=(d,pad=0)=>bays.some(a=>d>a.start-pad&&d<a.end+pad);
+    if(p.kind==='bowdoin')bowdoinWall(b,begin,end,y,f,x,blocked,bowdoinPanels);
     const tint=(x,y1,d)=>bakeContact(b.irradiance(x,y1,d,{role:'wall',side:f}),wallFoot(y1,d,y));
     const put=(a,z,from,to,mat,opts={})=>b.strip(from,to,[(d,s)=>[x(d,s),a],(d,s)=>[x(d,s),z]],mat,{shade:tint,...opts});
     put(minTrackY,y+.12,lo,hi,skirting,{tileU:1.35,tileD:2.06,swapUV:true});
@@ -181,8 +186,8 @@ function finishUndergroundHall(b,route,p,stop,begin,end,lo,hi,platforms,walls,hl
         (d,s)=>[x(d,s)+f*.134,baseRoof-.115],(d,s)=>[x(d,s)+f*.134,baseRoof+.18]],conc,
       {shade:tint,tileU:1.38,tileD:2.95,step:.53});
     }
-    if(p.kind!=='kendall'&&!p.harvard)for(const [a,z] of solid)b.strip(a,z,[(d,s)=>[x(d,s)-f*.019,y+.18],(d,s)=>[x(d,s)-f*.019,y+.43]],accent,{swapUV:true,tileU:.55,tileD:1.44,shade:lampShade});
-    if(p.kind!=='atrium'&&p.kind!=='kendall'){
+    if(p.kind!=='kendall'&&!p.harvard&&p.kind!=='bowdoin')for(const [a,z] of solid)b.strip(a,z,[(d,s)=>[x(d,s)-f*.019,y+.18],(d,s)=>[x(d,s)-f*.019,y+.43]],accent,{swapUV:true,tileU:.55,tileD:1.44,shade:lampShade});
+    if(p.kind!=='atrium'&&p.kind!=='kendall'&&p.kind!=='bowdoin'){
       const dy=p.kind==='historic'?2.07:p.kind==='kendall'?2.17:2.71;
       for(const [a,z] of solid){
         b.strip(a,z,[(d,s)=>[x(d,s)-f*.021,y+dy],(d,s)=>[x(d,s)-f*.021,y+dy+.145]],accent,{swapUV:true,tileU:.53,tileD:1.8,shade:lampShade});
@@ -224,7 +229,7 @@ function finishUndergroundHall(b,route,p,stop,begin,end,lo,hi,platforms,walls,hl
   // The portals share the exact tunnel aperture; the arch does not cap the tracks.
   for(const e of halfExtends){
     const s=b.frameAt(e).spacing??4.35;
-    endBulkhead(b,e,left(e,s),right(e,s),Math.max(roof,railY(route)+.08),conc,route,p.single);
+    endBulkhead(b,e,left(e,s),right(e,s),Math.max(roof,railY(route)+.08),conc,route,p.single||stop.id==='70038'&&e===lo);
   }
   if(p.kind==='gov') {
     const mid=stop.d+hl*.30, side=platforms[0].side, deck=platforms[0];
@@ -267,7 +272,8 @@ function addPlatformDeck(b,p,deck,stop,begin,end,y,inside,bright,quality,directi
   if(charles){
     b.artificial.set(floor,[.085,.76]);b.artificial.set(alert,[.135,1.06]);
   }
-  const edgeLight=charles?(x,y,d)=>charlesLux(d-stop.d,.27,.96):lampShade;
+  const edgeLight=charles?(x,y,d)=>charlesLux(d-stop.d,.27,.96):inside?deckEdgeShade(b.irradiance,y):lampShade;
+  const cutLight=inside?deckEdgeShade(b.irradiance,y,1):lampShade;
   const edgeTh=.51;
   const inset=(d,s)=>[edge(d,s)+side*edgeTh,y];
   const insetBack=(d,s)=>[back(d,s)-side*(deck.inside?edgeTh:.02),y];
@@ -294,10 +300,10 @@ function addPlatformDeck(b,p,deck,stop,begin,end,y,inside,bright,quality,directi
   if(inside)b.strip(begin,end,floorRows,floor,{tileU:p.floorU??1.38,tileD:p.floorD??1.38,step:quality==='low'?.97:p.kind==='kendall'?.57:.84,shade:floorShade});
   else finishOutdoorDeck(b,p,deck,begin,end,y,floorRows,floor,quality);
   b.strip(begin,end,[(d,s)=>[edge(d,s)+side*.019,y+.006],(d,s)=>[edge(d,s)+side*edgeTh,y+.006]],alert,{tileU:.49,tileD:.49,step:charles?.72:undefined,shade:edgeLight});
-  const granite=surface('concrete',inside?'#8e8b7e':'#aaa399',inside?.09:.02,vertex);
+  const granite=surface('graniteEdge',inside?'#8e8b7e':'#aaa399',inside?.09:.02,vertex);
   b.strip(begin,end,[(d,s)=>[edge(d,s)+side*.019,y+.002],(d,s)=>[edge(d,s)-side*.001,y-.016],
-    (d,s)=>[edge(d,s)+side*.003,y-.049]],granite,{tileU:.098,tileD:2.14,shade:lampShade});
-  b.strip(begin,end,[(d,s)=>[edge(d,s),y-.045],(d,s)=>[edge(d,s)+side*.009,y-.169]],nose,{tileU:.15,tileD:1.30,shade:lampShade});
+    (d,s)=>[edge(d,s)+side*.003,y-.049]],granite,{tileU:.098,tileD:2.14,shade:cutLight});
+  b.strip(begin,end,[(d,s)=>[edge(d,s),y-.045],(d,s)=>[edge(d,s)+side*.009,y-.169]],nose,{tileU:.15,tileD:1.30,shade:cutLight});
   const rubberShadow=surface('plain','#231f19',inside?.035:0,ds);
   b.strip(begin,end,[(d,s)=>[edge(d,s)+side*.012,y-.171],(d,s)=>[edge(d,s)+side*.082,y-.211]],rubberShadow);
   const joint=surface('plain','#817449',inside?.065:.012,ds);
@@ -310,12 +316,12 @@ function addPlatformDeck(b,p,deck,stop,begin,end,y,inside,bright,quality,directi
       if(deck.inside)outdoorTactileJoint(b,p,deck,d,y,true);
     }
   }
-  b.strip(begin,end,[(d,s)=>[edge(d,s)+side*.085,minTrackY],(d,s)=>[edge(d,s)+side*.085,y-.14]],trackLedge,{tileU:1.25,tileD:2.3,shade:lampShade});
+  b.strip(begin,end,[(d,s)=>[edge(d,s)+side*.085,minTrackY],(d,s)=>[edge(d,s)+side*.085,y-.14]],trackLedge,{tileU:1.25,tileD:2.3,shade:cutLight});
   if(deck.inside){
-    b.strip(begin,end,[(d,s)=>[back(d,s)-side*edgeTh,y+.005],(d,s)=>[back(d,s)-side*.016,y+.005]],alert,{tileU:.49,tileD:.49,shade:lampShade});
-    b.strip(begin,end,[(d,s)=>[back(d,s)-side*.085,minTrackY],(d,s)=>[back(d,s),y-.009]],trackLedge,{tileU:1.25,tileD:2.3,shade:lampShade});
+    b.strip(begin,end,[(d,s)=>[back(d,s)-side*edgeTh,y+.005],(d,s)=>[back(d,s)-side*.016,y+.005]],alert,{tileU:.49,tileD:.49,shade:edgeLight});
+    b.strip(begin,end,[(d,s)=>[back(d,s)-side*.085,minTrackY],(d,s)=>[back(d,s),y-.009]],trackLedge,{tileU:1.25,tileD:2.3,shade:cutLight});
   } else if(!inside) {
-    b.strip(begin,end,[(d,s)=>[back(d,s),-1.12],(d,s)=>[back(d,s),y]],nose,{tileU:1.3,tileD:1.75,shade:lampShade});
+    b.strip(begin,end,[(d,s)=>[back(d,s),-1.12],(d,s)=>[back(d,s),y]],nose,{tileU:1.3,tileD:1.75,shade:cutLight});
     const guard=surface('steel',p.column,bright*.52), cement=surface('concrete','#91978b',bright*.4,ds);
     if(p.kind!=='charles'&&!streetRearBarrier(b,p.streetLayout,deck,begin,end,y,direction)){
       b.strip(begin,end,[(d,s)=>[back(d,s),y],(d,s)=>[back(d,s),y+.14]],cement,{tileU:.14,tileD:3.0});
@@ -334,17 +340,8 @@ function addPlatformDeck(b,p,deck,stop,begin,end,y,inside,bright,quality,directi
     outdoorEndFence(b,p,deck,begin,end,y,quality);
     streetDeckFittings(b,p.streetLayout,deck,begin,end,y,direction,quality);
   }
-  if(p.miniHigh&&!deck.opposite){
-    const mini=miniHighRange(begin,end,stop);
-    const a=mini.begin,dz=mini.end;
-    b.strip(a,dz,[(d,s)=>[edge(d,s)+side*.03,y+.56],(d,s)=>[edge(d,s)+side*1.08,y+.56]],floor,{tileU:1.10,tileD:1.6,shade:lampShade});
-    for(const ord of [-1,1]){
-      const z0=ord<0?mini.begin:mini.end,z1=z0+ord*mini.ramp;
-      const hAt=d=>y+.56*(1-Math.min(1,Math.abs(d-z0)/Math.abs(z1-z0)));
-      b.strip(Math.min(z0,z1),Math.max(z0,z1),[(d,s)=>[edge(d,s)+side*.03,hAt(d)],(d,s)=>[edge(d,s)+side*1.08,hAt(d)]],floor,{shade:lampShade});
-    }
-    b.strip(a,dz,[(d,s)=>[edge(d,s)+side*.025,y+.565],(d,s)=>[edge(d,s)+side*.32,y+.565]],alert,{tileU:.49,tileD:.49,shade:lampShade});
-  }
+  if(p.trolleyAccess==='ramp')trolleyBoardingRamp(b,deck,begin,end,y);
+  if(p.trolleyAccess==='mobile'&&!deck.opposite)parkedBoardingLift(b,deck,(begin+end)*.5,y);
 }
 function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality,park,direction,architecture){
   const {side,edge,back}=deck,L=end-begin,mid=(begin+end)*.5;
@@ -369,13 +366,16 @@ function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality,par
     b.sign(kit.sign,pole-side*.029,y+2.31,mid+8.8,.59,.302,-side*Math.PI*.5);
     return;
   }
+  if(p.heathLoop)heathShelter(b,mid,y);
   const shelterStyle=shelterForDeck(p,deck,direction),spare=sparePlatform(p,deck,direction);
   const hSign=inside?(p.kind==='atrium'?y+2.81:Math.min(roof-.47,y+2.96)):y+2.74;
   const canopyFrac=p.canopy??.63;
   const canBeg=mid-L*canopyFrac*.5,canEnd=mid+L*canopyFrac*.5;
   if(!inside&&shelterStyle&&shelterStyle!=='none'){
     const [a,z,w,xc]=dims(mid);
-    if(shelterStyle==='small'&&w>1.43){
+    if(p.ashmontPcc)pccCanopy(b,deck,canBeg,canEnd,y);
+    else if(p.trolleyTerminal)mattapanCanopy(b,deck,canBeg,canEnd,y,quality);
+    else if(shelterStyle==='small'&&w>1.43){
       smallShelter(b,xc+side*.18,y,mid,Math.min(1.43,w*.72),Math.min(5.05,L*.32),p,side,bright,p.streetLayout?.shelterBench!==false);
       if(p.kind==='trolley'&&L>28)smallShelter(b,xc,y,mid+L*.28,Math.min(1.43,w*.66),4.1,p,side,bright);
     }else if(shelterStyle!=='small'&&w>1.0)largeShelter(b,deck,canBeg,canEnd,p,bright,y,mid,quality);
@@ -422,7 +422,20 @@ function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality,par
     }
     if(!spare&&w>2.15&&!deck.inside&&p.kind!=='kendall'&&d+7.6<end&&!atAnnex(d+6.1,.93))poster(b,z-side*.094,y+1.54,d+6.1,side,kit,bright);
   }
-  for(const d of p.parkLevel==='red'?[]:inside?[begin+L*.24,begin+L*.61,begin+L*.84]:[mid-L*.12,mid+L*.20]){
+  // Signs hung at a percentage of a platform can bisect a new stairwell
+  // header. Move those displays to the nearest open ceiling bay instead.
+  const occupied=deck.opposite?[]:b.portals.filter(q=>q.side===side);
+  const clearBay=at=>occupied.every(q=>at<Math.min(q.mouth.minD,q.block.minD)-.31||at>Math.max(q.mouth.maxD,q.block.maxD)+.31);
+  for(const anchor of p.parkLevel==='red'?[]:inside?[begin+L*.24,begin+L*.61,begin+L*.84]:[mid-L*.12,mid+L*.20]){
+    let d=anchor;
+    if(inside&&!clearBay(d)){
+      let open=false;
+      for(let i=1;i<=42;i++){
+        const at=anchor+Math.ceil(i/2)*(i%2?.34:-.34);
+        if(at>begin+1&&at<end-1&&clearBay(at)){d=at;open=true;break}
+      }
+      if(!open)continue;
+    }
     const [a,z,w,xc]=dims(d); if(w<2.0)continue;
     const x=xc;
     const wBoard=Math.min(w-.19,3.01);
@@ -443,7 +456,7 @@ function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality,par
   }
   if(park&&p.parkLevel==='red')parkRedDirectionBoards(b,park,deck,begin,end,y,roof,direction,deck.opposite?null:kit.display);
   if(p.stair&&L>42&&!deck.opposite){
-    stairwell(b,deck,begin+L*.67,y,p,bright,kit,'steps',roof,park,architecture);
+    if(!b.portals.some(q=>q.side===deck.side))stairwell(b,deck,begin+L*.67,y,p,bright,kit,'steps',roof,park,architecture);
     stairwell(b,deck,begin+L*.28,y,p,bright,kit,'lift',roof,park);
   }
   if(p.feature==='band'&&!deck.opposite){
@@ -459,6 +472,8 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
   const {edge,height}=gaugeEnvelope(route),y=p.height??height;
   const side=stop.side??1, base=frame(d).position.clone();
   const b=maker(frame,base);
+  const nav=platformNavigation({route,stop,type,frame,direction,headsign:displayHead});
+  b.portals=nav.portals;b.obstacles=nav.obstructions;
   if(p.kind==='charles')b.artificial=new Map();
   b.frameAt.curve=frame.curve;b.frameAt.path=frame.path;
   const {platforms,walls}=platformSpecs(b.frameAt,d,edge,side,p,route);
@@ -469,12 +484,11 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
   const kit=signKit(route,stop,displayHead,p,frame.path);
   const park=inside&&p.parkLevel?parkSigns(p.parkLevel):null;
   const dir=direction??frame.path?.direction;
-  const architecture=inside?planArchitecture(p.architecture,begin,end,platforms,walls,d=>b.frameAt(d).spacing??4.35,dir):null;
+  const architecture=inside?planArchitecture(p.architecture,begin,end,platforms,walls,d=>b.frameAt(d).spacing??4.35,dir,nav.portals):null;
   let exterior=null;
   if(inside){
     const {practical,active}=stationIrradiance(p.kind);
     b.practical=practical;b.irradiance=active;
-    b.obstacles=platformNavigation({route,stop,type,frame,direction,headsign:displayHead}).obstructions;
     stationSpecials(b,route,p,stop,begin,end,d-half,d+half,roof,y,platforms,walls,quality);
     if(park)parkLandmarks(b,p.parkLevel,begin,end,roof,y,platforms,walls);
     if(architecture)architecturalCeiling(b,architecture.style,begin,end,roof,platforms,quality);
@@ -484,6 +498,7 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
     const signs=deck.opposite?signKit(route,stop,toward,p):kit;
     platformFurnish(b,p,deck,begin,end,roof,y,inside,signs,bright,quality,park,dir,architecture);
   }
+  for(const q of b.portals)openingArchitecture(b,q,p,inside,roof,quality,kit);
   for(const deck of platforms)addPlatformDeck(b,p,deck,stop,begin,end,y,inside,bright,quality,dir);
   if(inside){
     finishUndergroundHall(b,route,p,stop,begin,end,d-half,d+half,platforms,walls,hl,roof,kit,y,quality,architecture);

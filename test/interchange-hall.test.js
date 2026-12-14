@@ -25,10 +25,14 @@ test('Park Street Red to Green climbs two flights, with 21 documented risers',()
 
 test('Park Street reverse Green service uses an underpass; Red center-platform crossing stays level',()=>{
   const from={...west,levelIndex:-1};
-  const to={...east,fromLevelIndex:-1,access:'passage'};
+  const to={...east,fromLevelIndex:-1,access:'passage',pathways:[
+    {id:'pktrm-507',mode:2,stairCount:-19,levelIndex:-2},
+    {id:'pktrm-504',mode:2,stairCount:20,levelIndex:-1}
+  ]};
   const dip=makeHallProfile(from,to);
   assert.equal(dip.dip,true);
-  assert.equal(dip.yA,dip.yB);
+  assert.ok(Math.abs(dip.yA-dip.yB)<1e-9);
+  assert.equal(dip.flights.map(f=>f.count).reduce((x,y)=>x+y,0),39);
   assert.ok(dip.floor((dip.k1+dip.k2)*.5)<-1.6);
   const cross=makeHallProfile(red,{...north,fromLevelIndex:-2,access:'island'});
   assert.equal(cross.change,false);

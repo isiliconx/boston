@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {silk} from './trainGeo.js';
+import {Batch,silk} from './trainGeo.js';
 
 export const pocketDoor=p=>p.id==='red'||p.id==='orange';
 
@@ -152,4 +152,31 @@ export function helpPoint(b,m,atlas,s,z,y,sideX){
   b.rod(m.exteriorGrey,P(.196,-.032,0),P(.202,-.032,0),.011,10);
   silk(b,atlas,'helpPoint',P(.185,-.079,0),.085,.041,[0,0,s]);
   for(const d of [-1,1])b.rod(m.wheel,P(.180,d*.109,0),P(.185,d*.109,0),.0042,6);
+}
+
+
+// Photographic reference: Door Open button at Bowdoin, February 2016
+// (Wikimedia Commons). No photograph or decal pixels are used.
+export function bowdoinButton(batch,m,atlas,{p,s,z,sideX,detail}){
+ const y=p.floor+.96,there=z+s*(p.doorW*.5+.109),x=sideX(y),glow=new Batch();
+ for(const out of [-1,1]){
+  const face=s*(out>0?x+.011:x-.094),look=out*s,base=face+look*.009;
+  const rod=(b,material,rx,ry,rz,r,n)=>b.rod(material,
+    [rx,ry,rz],[rx+look*.006,ry,rz],r,n);
+  rod(batch,m.releaseBezel,base,y,there,.062,detail?16:11);
+  rod(batch,m.rubber,base+look*.007,y,there,.038,detail?18:12);
+  rod(batch,m.releaseLens,base+look*.013,y,there,.027,detail?16:11);
+  silk(batch,atlas,'bowdoinGlyph',[base+look*.020,y,there],.046,.040,[0,0,-look]);
+  for(let n=0;n<8;n++){
+   const a=n*Math.PI/4,Y=y+Math.sin(a)*.032,Z=there+Math.cos(a)*.032;
+   rod(glow,m.releaseGlow,base+look*.019,Y,Z,.0032,5);
+  }
+  if(detail)for(const a of [-1.57,.52,2.62]){
+   const Y=y+Math.sin(a)*.051,Z=there+Math.cos(a)*.051;
+   rod(batch,m.silver,base+look*.005,Y,Z,.005,7);
+   rod(batch,m.rubber,base+look*.010,Y,Z,.0018,5);
+  }
+ }
+ const group=glow.finish();
+ group.visible=false;return group;
 }

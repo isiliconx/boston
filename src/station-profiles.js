@@ -1,3 +1,4 @@
+import {trolleyAccess} from './trolley-access.js';
 import {streetPlatformLayout} from './station-street-layout.js';
 import {CANOPY_HALF,CHARLES_HALF} from './charles-layout.js';
 // Station-specific visual references and known geometry caveats are linked in docs/stations.md.
@@ -12,7 +13,7 @@ export function gaugeEnvelope(route){
 }
 const s=(wall,floor,column,kind,details={})=>({wall,floor,column,kind,...details});
 const known=new Map([
-  ['harvard',s('#a75b47','#89807b','#9b513e','atrium',{wallTex:'brick',floorTex:'harvardTile',floorU:1.82,floorD:1.95,roof:7.6,stair:true,single:true,trim:'cream',harvard:'lower'})],
+  ['harvard',s('#d9c69b','#666770','#929892','atrium',{wallTex:'glaze',floorTex:'harvardTile',floorU:1.82,floorD:1.95,roof:7.6,single:true,trim:'cream',harvard:'lower'})],
   ['porter',s('#a17554','#9c9487','#98705e','atrium',{wallTex:'brick',floorTex:'paver',roof:7.4,stair:true,single:true,trim:'cream',architecture:'porter'})],
   ['davis',s('#c38864','#a08873','#9b6957','brick',{wallTex:'brick',floorTex:'paver',roof:5.4,architecture:'davis'})],
   ['alewife',s('#aa8266','#a19480','#756c61','old',{wallTex:'brick',floorTex:'paver',stair:true,architecture:'alewife'})],
@@ -28,8 +29,7 @@ const known=new Map([
   ['jfkumas',s('#a5a59a','#877f73','#696d69','canopy',{shelter:'rib',canopy:.86})],
   ['jfk',s('#a5a59a','#877f73','#696d69','canopy',{shelter:'rib',canopy:.86})],
   ['ashmont-red',s('#c1b5a2','#918b84','#44545f','topside',{roof:5.6,shelter:'peak',canopy:.91})],
-  ['ashmont-mattapan',s('#d7cbbb','#a49e90','#55707a','topside',{shelter:'peak',canopy:.95,miniHigh:true,narrow:true})],
-  ['mattapan-mattapan',s('#d5b696','#99948b','#545e58','trolley',{shelter:'rib',canopy:.62,miniHigh:true})],
+  ['mattapan-mattapan',s('#d5b696','#99948b','#545e58','trolley',{shelter:'rib',canopy:.62,width:3.26,trolleyTerminal:true})],
   ['capenstreet',s('#babeb5','#857e71','#676c63','trolley',{shelter:'small',canopy:.3})],
   ['valleyroad',s('#babeb5','#918673','#76766b','trolley',{shelter:'none',canopy:.0})],
   ['centralavenue',s('#a9aaa0','#99928a','#6f665a','trolley',{shelter:'small',canopy:.3})],
@@ -39,7 +39,7 @@ const known=new Map([
   ['aquarium',s('#dbd6cf','#ae8976','#345d75','aquarium',{roof:7.55,wallTex:'smalltile',floorTex:'paver',curve:true,stair:true,glass:true})],
   ['state-orange',s('#c1b299','#8d7c6e','#ce672f','state',{wallTex:'smalltile',floorTex:'paver',roof:5.5,stair:true,single:true})],
   ['state-blue',s('#d6cdb8','#94958f','#527b87','old',{wallTex:'smalltile',floorTex:'paver',roof:5.3,stair:true,architecture:'stateBlue'})],
-  ['bowdoin',s('#c7ba9b','#88877c','#52747e','bowdoin',{floorTex:'paver',roof:5.4,extra:true,architecture:'bowdoin'})],
+  ['bowdoin',s('#e4e3df','#8c8a82','#d2c4ad','bowdoin',{wallTex:'concrete',floorTex:'terrazzo',floorU:1.58,floorD:1.58,roof:5.4,extra:true,architecture:'bowdoin'})],
   ['maverick',s('#d5d2c6','#a5aaa5','#8e9b9c','modern',{roof:5.9,wallTex:'glaze',floorTex:'paver',stair:true,architecture:'maverick'})],
   ['wonderland',s('#bec2bf','#969b9a','#626b6d','canopy',{shelter:'peak',canopy:.95,roof:5.43,stair:true})],
   ['airport',s('#bfc5c3','#afb4ad','#5b6870','canopy',{shelter:'peak',canopy:.94,roof:5.53})],
@@ -101,8 +101,12 @@ export function profile(route,stop,type,direction,headsign='') {
       shelter:(key==='fenwoodroad'&&inbound||key==='missionpark'&&!inbound)?'small':'none'
     });
   }
-  if(key==='harvard'&&(direction===1||/alewife/i.test(headsign)))return s('#d6c6a4','#92918c','#8c7760','atrium',{wallTex:'glaze',floorTex:'harvardTile',floorU:1.82,floorD:1.95,roof:6.04,stair:true,single:true,trim:'cream',harvard:'upper'});
+  if(key==='harvard'&&(String(stop.id)==='70068'||(!stop.id&&(direction===1||/alewife/i.test(headsign)))))return s('#d9c69b','#666770','#a39d89','atrium',{wallTex:'glaze',floorTex:'harvardTile',floorU:1.82,floorD:1.95,roof:6.04,single:true,trim:'cream',harvard:'upper'});
+  if(key==='porter')return {...known.get(key),porterLevel:(String(stop.id)==='70066'||!stop.id&&direction===1)?'lower':'upper'};
+  if(route==='Mattapan'&&key==='ashmont')return s('#cac4b3','#938f82','#406965','trolley',{shelter:'butterfly',canopy:.94,width:4.6,single:true,ashmontPcc:true,trolleyAccess:'mobile'});
+  if(route==='Green-E'&&key==='heathstreet')return s('#cabda6','#938778','#495e4b','tram',{shelter:'none',canopy:0,width:2.9,single:true,heathLoop:true,streetLayout:{paving:'asphalt'}});
   const model=known.get(key+'-'+route.split('-')[0].toLowerCase())??known.get(key);
+  if(model&&route==='Mattapan')return {...model,trolleyAccess:trolleyAccess(stop.name)};
   if(model) return model;
   if(type==='tunnel') return s('#c3bca9','#92877b','#69736b','old',{wallTex:'smalltile',floorTex:'paver',roof:lightRail(route)?5.45:5.24,stair:true});
   if(route==='Mattapan')return s('#bbbcb1','#918a7c','#667064','trolley',{shelter:'small',canopy:.4});

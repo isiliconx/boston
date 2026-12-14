@@ -154,11 +154,12 @@ export class WindowReflection{
   this.active=null;this.shown=[];
   if(clear)this.cached=null;
  }
- queueOpening(scene,camera,car,quality,queue){
+ queueOpening(scene,camera,car,quality,queue,walking=false){
   const g=car?.group;
   if(!g?.visible||!car.glass?.userData.reflection)return [];
-  // Only queue for an opening camera which will see its side-window image.
-  // The near-parallel clip-plane fallback in draw can only select less.
+  // A walking passenger turns through the reflection cone to face the
+  // doors. Prepare that variant even if the opening camera looks straight
+  // down the aisle. Other views need only the visible opening reflection.
   camera.updateMatrixWorld(true);
   g.updateWorldMatrix(true,false);
   const local=g.worldToLocal(camera.position.clone());
@@ -166,7 +167,7 @@ export class WindowReflection{
   const half=car.sections[Number(local.z>0)]||g;
   half.updateWorldMatrix(true,false);
   const angle=V(1,0,0).transformDirection(half.matrixWorld).dot(camera.getWorldDirection(V()));
-  if(Math.abs(angle)<incidence(quality))return [];
+  if(!walking&&Math.abs(angle)<incidence(quality))return [];
   this.allocate(quality);
   const hidden=[];
   try{

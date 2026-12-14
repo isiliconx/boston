@@ -21,11 +21,11 @@ const ctx=()=>new Proxy({createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h
   measureText:()=>({width:120})},{get:(target,key)=>target[key]??(()=>{})});
 const fit=(p,direction)=>p.direction===direction&&p.stops.find(s=>profile(p.route,s,'tunnel',p.direction,p.headsign).architecture);
 
-test('reference annexes open in exterior walls, with registered geometry behind the boundary',t=>{
+test('retained scenic annexes keep their depth; real passages replace the old faux access',t=>{
   const old=globalThis.document;globalThis.document={createElement:()=>({getContext:()=>ctx()})};
   t.after(()=>{if(old)globalThis.document=old;else delete globalThis.document});
   const seen=new Set();
-  let rays=0,floors=0,plans=0;
+  let rays=0,floors=0,plans=0,masked=0,accesses=0;
   for(const key of Object.keys(STATION_ARCHITECTURE))for(const dir of [0,1]){
     const original=paths.find(p=>fit(p,dir)&&p.stops.some(s=>profile(p.route,s,'tunnel',p.direction,p.headsign).architecture===key));
     if(!original)continue;
@@ -36,9 +36,25 @@ test('reference annexes open in exterior walls, with registered geometry behind 
     const spec=profile(route,stop,type,dir,path.headsign),{edge,height}=gaugeEnvelope(route),y=spec.height??height;
     const roof=Math.max(spec.roof??5.65,5.37);
     const {platforms,walls}=platformSpecs(frame,stop.d,edge,stop.side??1,spec,route);
-    const half=platformHalfLength(route,stop),plan=planArchitecture(key,stop.d-half,stop.d+half,platforms,walls,frame.spacing,dir);
+    const half=platformHalfLength(route,stop),args=[key,stop.d-half,stop.d+half,platforms,walls,frame.spacing,dir];
     const ctx={route,stop,frame,type,direction:dir,headsign:path.headsign,quality:'medium'};
     const station=createStation(ctx),nav=platformNavigation(ctx),mesh=station.group;
+    const baseline=planArchitecture(...args),plan=planArchitecture(...args,nav.portals);
+    for(const a of baseline.bays){
+      const still=plan.bays.some(x=>x.center===a.center&&x.kind===a.kind);
+      if(still)continue;
+      const portals=(nav.portals??[]).filter(q=>q.side===a.side);
+      assert.ok(portals.some(q=>q.face===0&&Math.abs(q.d-a.center)<(a.end-a.start+q.width)*.5+.57)||
+        ['stairs','escalators','porter'].includes(a.kind)&&portals.some(q=>['steps','ramp'].includes(q.kind))||
+        ['lobby','cambridge'].includes(a.kind)&&portals.some(q=>q.key.startsWith('gate/')),'only a real threshold masks scenery');
+      masked++;
+    }
+    for(const portal of nav.portals??[]){
+      if(portal.face!==0)continue;
+      assert.ok(!plan.bays.some(a=>a.side===portal.side&&Math.abs(portal.d-a.center)<.5*(a.end-a.start+portal.width)),
+        'no scenic window behind the walkable rear threshold');
+      accesses++;
+    }
     mesh.updateMatrixWorld(true);
     const bounds=new Box3().setFromObject(mesh),count=mesh.children.filter(x=>x.isMesh).length;
     assert.ok([...bounds.min,...bounds.max].every(Number.isFinite)&&count<120,`${key} drawable budget ${count}`);
@@ -78,8 +94,8 @@ test('reference annexes open in exterior walls, with registered geometry behind 
     station.dispose();
   }
   assert.equal(seen.size,Object.keys(STATION_ARCHITECTURE).length);
-  assert.ok(plans>=22&&rays>=110&&floors>=22);
-  t.diagnostic(`${plans} direction variants, ${rays} bay sightlines and ${floors} walkable-floor rays`);
+  assert.ok(plans>=41&&rays>=30&&floors>=6&&masked>=15&&accesses>=20);
+  t.diagnostic(`${plans} direction variants, ${masked} redundant bays masked, ${accesses} tested real rear thresholds, ${rays} retained bay sightlines and ${floors} walkable-floor rays`);
 });
 
 test('solid wall complements are sorted and do not fill the window apertures',()=>{

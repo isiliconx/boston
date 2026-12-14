@@ -100,6 +100,12 @@ export function carriageLiner(b,m,p,atlas,start,end,detail){
   // Backlit lens, aluminium runners, acoustic return grilles.
   b.box(m.vent,face,H-.048,mid,W*.24,.081,L-.03);
   b.box(m.lamps,bay,H-.098,mid,W*.115,.036,L-.08);
+  // Small rubber interruption at the joint of each lens tray, with light
+  // still reflecting from the nearby aluminum extrusion.
+  for(let k=1;k<sections;k++){
+   const edge=start+pitch*k;
+   b.box(m.vent,bay,H-.117,edge,W*.119,.005,.012);
+  }
   b.box(m.silver,bay+s*.106,H-.099,mid,.025,.047,L-.085);
   b.box(m.chrome,bay-s*.103,H-.105,mid,.016,.034,L-.085);
   b.box(m.primer,track,H-.021,mid,.031,.016,L-.06);
@@ -114,7 +120,7 @@ export function carriageLiner(b,m,p,atlas,start,end,detail){
    const z=start+pitch*(k+.5),edge=start+pitch*k;
    if(k){
     b.box(m.polymer,face,H-.091,edge,.306,.011,.013);
-    b.box(m.silver,bay,H-.114,edge,.196,.007,.009);
+    b.box(m.chrome,bay,H-.115,edge,.191,.006,.008);
     b.box(m.polymer,s*(W-.231),H-.315,edge,.01,.208,.006);
    }
    if(!detail)continue;
@@ -160,6 +166,10 @@ export function carriageLiner(b,m,p,atlas,start,end,detail){
     if(atlas.dynamic)atlas.signs.push({center,width:.888,height:.117,dir:d});
     else silk(b,atlas,'saloonBoard',center,.888,.117,[d,0,0]);
    }
+   if(p.articulated){
+    b.box(m.interpanel,0,y-.108,z,.358,.066,.126);
+    for(const d of [-1,1])silk(b,atlas,'doorExit',[0,y-.111,z+d*.065],.345,.048,[d,0,0]);
+   }
   }
  }
  if(!detail)return;
@@ -203,7 +213,7 @@ export function bulkhead(b,m,p,atlas,B,H,w,z,P,q,detail){
  const k=P+.030;
  const map=(x,y)=>[X(x),y,z(k)];
  const crrc=isCRRC(p);
- const trim=p.id==='orange'?m.endCap:crrc?m.ivory:m.vent;
+ const trim=p.id==='orange'?m.endCap:crrc?m.interpanel:m.vent;
  const a=-.266,c=.266,lo=B+.927,hi=H-.192;
  const aperture=rrect(a,lo,c,hi,.113);
  b.shape(trim,rrect(-w,B,w,H,.012),[aperture],map);
@@ -227,6 +237,7 @@ export function bulkhead(b,m,p,atlas,B,H,w,z,P,q,detail){
   b.box(m.silver,x,B+.96,z(k+.013),wp,1.768,.018);
   b.box(trim,x,B+.96,z(k+.024),wp-.02,1.738,.012);
   b.box(m.vent,x,B+.757,z(k+.035),wp-.028,.021,.018);
+  b.box(m.panelShadow,x,B+.744,z(k+.033),wp-.027,.006,.012);
   if(d>0){
    for(const y of [.414,1.34]){
     b.box(m.vent,x,B+y,z(k+.038),wp*.72,.39,.018);

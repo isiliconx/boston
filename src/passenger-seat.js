@@ -1,3 +1,4 @@
+import {seatBank,baySeatCount,mobilityBay,seatPadding} from './train-seat-plan.js';
 import {bodyHalf,cabOffset} from './trainBody.js';
 import {carSideX,insideFloor,sideDoors} from './trainSpec.js';
 import {trainStair} from './train-stairs.js';
@@ -9,7 +10,6 @@ const finite=Number.isFinite;
 const mix=(a,b,t)=>a+(b-a)*t;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const limit=(v,a,b)=>Math.max(a,Math.min(b,v));
-const modern=p=>['red','orange','type8','type9'].includes(p.id);
 const crrc=p=>p.id==='red'||p.id==='orange';
 const box=(x,z,w,l)=>({x,z,w:w*.5,l:l*.5});
 
@@ -27,12 +27,12 @@ function cabinModel(p,role){
     const start=lo+(front?cabOffset(p)+.03:.091),end=hi-(back?cabOffset(p)+.03:.091);
     sections.push({start,end});
     for(const s of [-1,1]){
-      const doors=sideDoors(p,s).filter(d=>d>lo&&d<hi),gaps=[];
+      const doors=sideDoors(p,s).filter(d=>d>lo&&d<hi),gaps=[],pad=seatPadding(p);
       let last=start;
       for(const d of doors){
         const half=p.doorW*.5,stair=trainStair(p,d,s);
-        if(d-half>last)gaps.push([last,d-half-.10]);
-        last=Math.max(last,d+half+.1);
+        if(d-half>last)gaps.push([last,d-half-pad]);
+        last=Math.max(last,d+half+pad);
         // Reserve the outboard threshold even on level-floor cars. A player
         // in the aisle can pass the vestibule without treating it as seating.
         const inner=stair?.inner??W-.37;
@@ -53,7 +53,7 @@ function cabinModel(p,role){
       for(const [j,[a,c]] of gaps.entries()){
         const len=c-a,mid=(a+c)*.5;
         if(len<.48)continue;
-        const longitudinal=!p.heritage&&(modern(p)||len<2.8||(p.id!=='blue'&&Math.abs(mid)<2.2));
+        const longitudinal=seatBank(p,len,mid);
         const add=(x,z,fx,fz,w,l,slot,suffix='')=>{
           // Never place an interactive eye in an end partition or gangway,
           // including where a trim mesh narrows the last authored seat bay.
@@ -64,10 +64,10 @@ function cabinModel(p,role){
             depth:fx?w:l,longitudinal});
         };
         if(longitudinal){
-          const n=Math.floor((len+.04)/(p.id==='blue'||p.id==='red18'?.482:.47));
-          const accessible=len>2.3&&(Math.abs(mid)<1.01||p.articulated&&Math.abs(mid)<4.9)&&s>0;
+          const n=baySeatCount(p,len);
+          const accessible=mobilityBay(p,len,mid,s);
           if(accessible){
-            for(const [i,z] of [a+.26,c-.26].entries())add(s*(W-.329),z,-s,0,crrc(p)?.512:.460,.449,i);
+            for(const [i,z] of [a+.24,c-.24].entries())add(s*(W-.329),z,-s,0,crrc(p)?.512:.460,.449,i);
           }else for(let i=0;i<n;i++){
             const z=mix(a,c,(i+.5)/n);
             add(s*(W-.326),z,-s,0,crrc(p)?.512:.460,len/n-(crrc(p)?0:.026),i);

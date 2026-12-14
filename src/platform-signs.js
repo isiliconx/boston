@@ -15,16 +15,16 @@ const glyphs={
 const grid=Object.fromEntries(Object.entries(glyphs).map(([k,v])=>[k,v.match(/../g).map(s=>parseInt(s,16))]));
 const plain=v=>String(v??'').normalize('NFKD').toUpperCase().replace(/\p{Diacritic}/gu,'').replace(/’/g,"'").replace(/[–—]/g,'-');
 const lineLabel=route=>route==='Mattapan'?'MATTAPAN TROLLEY':route?.startsWith('Green-')?'GREEN '+route.slice(-1):plain(route)+' LINE';
-const ETA_CAP=99;
+const ETA_CAP=60;
 const concise=v=>v==='GOVERNMENT CENTER'?'GOVERNMENT CTR':v;
 const onlyLive=(v,now)=>v&&!v.manual&&!v.isScheduled&&Number.isFinite(v.updated)&&Number.isFinite(now)&&
-  v.updated<=now+30&&now-v.updated<=LIVE_BOARDING_MAX_AGE;
-function etaLabel(seconds){
+  v.updated<=now+30&&now-v.updated<LIVE_BOARDING_MAX_AGE;
+function etaLabel(seconds,origin){
   if(!Number.isFinite(seconds)||seconds<0)return '';
-  if(seconds<15)return 'DUE';
-  if(seconds<60)return '<1 MIN';
-  const minutes=Math.ceil(seconds/60);
-  return minutes>ETA_CAP?'99+ MIN':minutes+' MIN';
+  // The visual arrival threshold is shorter than the spoken approach lead.
+  if(seconds<=30&&!origin)return 'ARR';
+  const minutes=Math.max(1,Math.round(seconds/60));
+  return minutes>ETA_CAP?'60+ MIN':minutes+' MIN';
 }
 
 export function platformDisplayRows({station,path,info,mode,now}={}){
@@ -48,7 +48,8 @@ export function platformDisplayRows({station,path,info,mode,now}={}){
   }
   const to=concise(plain(info.next.headsign||info.path?.headsign||v.headsign)||head);
   const matchLine=lineLabel(info.path?.route||v.route||route);
-  const status=info.phase==='departing'?'LEAVING':info.phase==='boarding'?'AT STN':etaLabel(info.next.eta??info.eta);
+  const status=info.phase==='departing'?'LEAVING':info.phase==='boarding'
+    ?info.canBoard?'BRD':'AT STN':etaLabel(info.next.eta??info.eta,info.stopIndex===0);
   return {label:to||name,status,source:prefix+' · '+matchLine};
 }
 

@@ -1,3 +1,6 @@
+import {liftBay,miniHighRange,rampFloor} from './trolley-access.js';
+import {pccColumns} from './station-loops.js';
+import {platformOpenings} from './station-openings.js';
 import {shelterForDeck,sparePlatform} from './station-street-layout.js';
 import {charlesWidth,charlesLayout} from './charles-layout.js';
 import {gaugeEnvelope,lightRail,platformHalfLength,profile} from './station-profiles.js';
@@ -38,10 +41,7 @@ export function platformSpecs(frame,d0,edge,side,p,route){
   };
   return {platforms,spacing:spacingAt(frame,d0),walls};
 }
-export function miniHighRange(begin,end,stop){
-  const center=stop.d+(end-begin)*.23;
-  return {begin:center-1.8,end:center+1.8,ramp:2.6,rise:.56,width:1.08};
-}
+export {miniHighRange};
 export const harvardColumnSites=(a,b)=>[.09,.205,.41,.58,.927].map(k=>a+(b-a)*k);
 const columnStep=p=>p.kind==='state'?6.35:p.kind==='aquarium'?12.1:p.kind==='north'?8.4:7.4;
 export function stairPosition(deck,d,spacing){
@@ -77,7 +77,13 @@ function deckFixtures(frame,deck,p,stop,type,begin,end,y,direction){
       }
   }else if(shelterStyle&&shelterStyle!=='none'){
     const [a,z,w,c]=dims(mid);
-    if(shelterStyle==='small'&&w>1.43){
+    if(p.ashmontPcc){
+      const span=L*p.canopy*.5;
+      for(const {d,x} of pccColumns(deck,d=>spacingAt(frame,d),mid-span,mid+span))
+        put('canopy column',d,x,.381,.381,3.46);
+      const cart=liftBay(deck,d=>spacingAt(frame,d),mid);
+      put('boarding lift',cart.d,cart.x,cart.width,cart.length,cart.height);
+    }else if(shelterStyle==='small'&&w>1.43){
       const shelter=(d,x,w,l)=>{
         // Glass rear and sides only; leave the track-facing door opening accessible.
         put('shelter back',d,x+side*w*.465,.14,l,2.59);
@@ -145,28 +151,51 @@ export function platformNavigation({route,stop,type,frame,direction=frame?.path?
   const {platforms}=platformSpecs(frame,stop.d,edge,stop.side??1,p,route);
   const preferredSide=stop.side<0?-1:1, sides=platforms.filter(x=>!x.opposite).map(x=>x.side);
   const obstacles=platforms.flatMap(deck=>deckFixtures(frame,deck,p,stop,type,start,end,y,direction));
+  // Bowdoin's eastbound edge is only four Blue cars long. Preserve the
+  // longer island walk; doors cannot be released against the return leg.
+  const release=route==='Blue'&&stop.id==='70038'?
+    {releaseStart:stop.d-14.9,releaseEnd:stop.d+44.7}:{};
+  if(Number.isFinite(release.releaseStart)){
+    const deck=platforms.find(q=>!q.opposite&&q.side===preferredSide);
+    const count=Math.ceil((release.releaseStart-start)/2.4);
+    for(let i=0;i<count;i++){
+      const step=(release.releaseStart-start-.58)/count,minD=start+.14+i*step,maxD=minD+step;
+      const x=d=>deck.edge(d,spacingAt(frame,d))+preferredSide*.40;
+      const low=x(minD),high=x(maxD);
+      obstacles.push({kind:'return railing',id:'rail-return-'+i,side:preferredSide,opposite:false,
+        minD,maxD,minX:Math.min(low,high)-(preferredSide<0?.286:.046),maxX:Math.max(low,high)+(preferredSide>0?.286:.046),yMin:y,yMax:y+1.72});
+    }
+  }
+  const portals=platformOpenings({route,stop,frame,platforms,start,end,obstacles,y,type,p});
   const deckFor=side=>side==='opposite'?platforms.find(deck=>deck.opposite):platforms.find(deck=>!deck.opposite&&deck.side===(side||preferredSide));
-  const mini=p.miniHigh?miniHighRange(start,end,stop):null;
+  // Keep the scheduled berth and queue envelope separate from the walkable
+  // ramp. No automatic passenger or normal door ends up on the lift landing.
+  const mini=p.trolleyAccess==='ramp'?miniHighRange(start,end):null;
+  const walkEnd=mini?.tip??end;
   function sample(d,side=preferredSide,x){
     const deck=deckFor(side);
     if(!deck||!Number.isFinite(d))return null;
     const s=spacingAt(frame,d),a=deck.edge(d,s),b=deck.back(d,s);
+    if(mini&&d>end&&!deck.opposite){
+      const inner=a+deck.side*(mini.offset+mini.rail),outer=inner+deck.side*(mini.width-2*mini.rail);
+      const minX=Math.min(inner,outer),maxX=Math.max(inner,outer),floor=y+rampFloor(mini,d);
+      const inBounds=d<=walkEnd&&(!Number.isFinite(x)||x>=minX&&x<=maxX);
+      return {side:deck.side,inside:false,opposite:false,edge:inner,back:outer,minX,maxX,width:maxX-minX,
+        d,start,end:walkEnd,y:floor,floor,inBounds,street:false,boardingRamp:true};
+    }
     const minX=Math.min(a,b),maxX=Math.max(a,b),width=maxX-minX;
     const inBounds=d>=start&&d<=end&&width>0&&(!Number.isFinite(x)||x>=minX&&x<=maxX);
-    const dx=(x-a)*deck.side;
-    let floor=y;
-    if(mini&&!deck.opposite&&Number.isFinite(x)&&dx>=-.014&&dx<=mini.width){
-      const away=Math.max(mini.begin-d,d-mini.end,0);
-      floor+=mini.rise*(1-Math.min(1,away/mini.ramp));
-    }
+    const floor=y;
     return {side:deck.side,opposite:!!deck.opposite,inside:!!deck.inside,edge:a,back:b,minX,maxX,width,
       d,start,end,y:floor,floor,inBounds,street:!!p.street};
   }
   const floorAt=(d,x,side=preferredSide)=>sample(d,side,x)?.floor??null;
   function walkSpans(d,{side=preferredSide,radius=.22}={}){
     const q=sample(d,side);
-    if(!q?.inBounds||d<start+radius||d>end-radius||q.width<radius*2)return [];
-    let spans=[[q.minX+radius,q.maxX-radius]];
+    if(!q?.inBounds||d<start+radius||d>(q.opposite?end:walkEnd)-radius||q.width<radius*2)return [];
+    // The closing posts leave only the ramp throat open across the seam.
+    const edge=mini&&!q.opposite&&d>end-radius&&d<=end?sample(end+.001,side):q;
+    let spans=[[edge.minX+radius,edge.maxX-radius]];
     for(const box of obstacles){
       if(box.opposite!==q.opposite||box.side!==q.side||d<box.minD-radius||d>box.maxD+radius)continue;
       const lo=box.minX-radius,hi=box.maxX+radius;
@@ -183,10 +212,11 @@ export function platformNavigation({route,stop,type,frame,direction=frame?.path?
   const canStand=(d,x,opts)=>Number.isFinite(x)&&walkSpans(d,opts).some(([lo,hi])=>x>=lo&&x<=hi);
   function clamp(d,x,{side=preferredSide,radius=.22}={}){
     if(!Number.isFinite(d)||!Number.isFinite(x))return null;
-    const d0=limit(d,start+radius,end-radius),sign=side||preferredSide;
+    const last=side==='opposite'?end:walkEnd;
+    const d0=limit(d,start+radius,last-radius),sign=side||preferredSide;
     let best=null,score=Infinity;
     for(const delta of [0,-.24,.24,-.54,.54,-1,1,-1.6,1.6,-2.5,2.5]){
-      const d1=limit(d0+delta,start+radius,end-radius);
+      const d1=limit(d0+delta,start+radius,last-radius);
       if(Math.abs(delta)>score)break;
       for(const [lo,hi]of walkSpans(d1,{side:sign,radius})){
         const xx=limit(x,lo,hi),q=Math.hypot(d1-d0,xx-x);
@@ -195,5 +225,5 @@ export function platformNavigation({route,stop,type,frame,direction=frame?.path?
     }
     return best;
   }
-  return {start,end,length:2*half,street:!!p.street,preferredSide,sides,obstructions:obstacles,sample,floorAt,canStand,clamp,walkSpans};
+  return {start,end,walkEnd,mini,...release,portals,length:2*half,street:!!p.street,preferredSide,sides,obstructions:obstacles,sample,floorAt,canStand,clamp,walkSpans};
 }

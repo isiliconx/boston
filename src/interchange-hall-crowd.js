@@ -11,12 +11,15 @@ const LANE=1.025;
 const STEP_FLAT=.52;
 const BAY=2.21;
 const POSITION_EPS=.0035;
+const hallFlights=path=>path.flights??[
+ {start:path.k0,end:path.k1,count:path.n1},
+ {start:path.k2,end:path.k3,count:path.n2}
+].filter(f=>f.count>0&&f.end>f.start);
 
 export function hallTreadY(path,s){
-  const flight=s>=path.k0&&s<path.k1?[path.k0,path.k1,path.n1]:
-    s>=path.k2&&s<path.k3?[path.k2,path.k3,path.n2]:null;
+  const flight=hallFlights(path).find(f=>s>=f.start&&s<f.end);
   if(!flight)return path.floor(s);
-  const [a,b,n]=flight,t=clamp((s-a)/(b-a),0,.9999999);
+  const {start:a,end:b,count:n}=flight,t=clamp((s-a)/(b-a),0,.9999999);
   return path.floor(lerp(a,b,(Math.floor(t*n)+1)/n));
 }
 export function hallLanePoint(path,s,x,y=path.floor(s)){
@@ -73,14 +76,14 @@ export function makeHallCrowdWalk(path,dir=1){
     const {s}=axis(distance);
     units.push({distance,s,tread:isTread,y:isTread?hallTreadY(path,s):path.floor(s)});
   }
-  const flights=path.change?[[path.k0,path.k1,path.n1],[path.k2,path.k3,path.n2]]:[];
+  const flights=hallFlights(path);
   let seg=0;
   function every(lo,hi){
     if(hi-lo<.05)return;
     const amount=Math.max(1,Math.round((hi-lo)/STEP_FLAT));
     for(let j=0;j<amount;j++)footUnit(lerp(lo,hi,(j+.5)/amount),false);
   }
-  for(const [a,b,count] of flights){
+  for(const {start:a,end:b,count} of flights){
     every(seg,metric(a));
     for(let i=0;i<count;i++)footUnit(metric(lerp(a,b,(i+.5)/count)),true);
     seg=metric(b);
@@ -164,6 +167,7 @@ export function createInterchangeCrowd({path,scene,quality,reduced=false,makeAct
     });
     return {walk,actor,offset,distance:offset,pace:spec.pace,soles,arms:null,armRig:null};
   });
+  const flights=hallFlights(path);
   let time=0,prev=null,disposed=false;
   function update({dt,eye,reduced:nowReduced=false}={}){
     if(disposed)return;
@@ -175,7 +179,8 @@ export function createInterchangeCrowd({path,scene,quality,reduced=false,makeAct
       const {actor,walk,offset,pace,soles}=person;
       const prior=walk.sample(person.distance,false);
       const slow=(a,b)=>ease((prior.s-a+.31)/.57)*(1-ease((prior.s-b+.22)/.56));
-      const speed=pace*(1-.34*Math.max(slow(path.k0,path.k1),slow(path.k2,path.k3))*(path.change?1:0));
+      const stairEase=flights.reduce((m,f)=>Math.max(m,slow(f.start,f.end)),0);
+      const speed=pace*(1-.34*stairEase);
       person.distance+=delta*speed;
       if(person.distance>walk.length+1.85)person.distance=-1.85;
       const distance=person.distance;

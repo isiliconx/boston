@@ -4,6 +4,7 @@
 import {clamp,mix,smooth} from './geometry.js';
 import {carSideX,insideFloor,sideDoors} from './trainSpec.js';
 import {trainAisleStair,trainStair} from './train-stairs.js';
+import {RELEASE_RATE} from './bowdoin-doors.js';
 
 export const BODY=.205;
 const DOOR_OPEN=.89,PACE=1.55;
@@ -58,7 +59,7 @@ function clear(nav,a,b,side,radius=BODY){
 export function pathToDoor(nav,at,to,side){
   if(clear(nav,at,to,side))return [to];
   const d0=Math.min(at.d,to.d),d1=Math.max(at.d,to.d);
-  const lo=Math.max(nav.start+BODY,d0-3.2),hi=Math.min(nav.end-BODY,d1+3.2);
+  const lo=Math.max(nav.start+BODY,d0-3.2),hi=Math.min((nav.walkEnd??nav.end)-BODY,d1+3.2);
   const cols=[at.d,to.d,lo,hi];
   for(const b of nav.obstructions){
     if(b.opposite||b.side!==side||b.minD>hi||b.maxD<lo)continue;
@@ -118,7 +119,7 @@ export function doorways({train,d,nav,side},index){
         const stair=trainStair(p,z0,s),z=clamp(z0,range.minZ,range.maxZ);
         if(Math.abs(z-z0)>p.doorW*.5-.16||stair&&Math.abs(z-z0)>stair.width*.5-.122)continue;
         const a=mid-z,q=nav.sample(a,s);
-        if(!q?.inBounds)continue;
+        if(!q?.inBounds||q.boardingRamp)continue;
         const target=nav.clamp(a,q.edge+s*.64,{side:s,radius:BODY});
         if(!target||Math.abs(a-target.d)>.24||Math.abs(target.x-q.edge)>1.10)continue;
         // A narrow canopy support must not be crossed straight through.
@@ -218,7 +219,9 @@ export function samplePlayerCrossing(path,seconds){
     pathDistance:mix(lengths[j-1],lengths[j],u),support: u<.5?from.surface:into.surface};
 }
 
-const eligible=s=>!!(s?.valid&&s.train&&s.nav&&s.door>=DOOR_OPEN&&s.speed<.08);
+const alongside=s=>!!(s?.valid&&s.train&&s.nav&&s.speed<.08);
+const localAmount=(s,door)=>s.release.amount(door.car,door.side,door.z0??door.z);
+const eligible=(s,door)=>alongside(s)&&(s.release?(door?localAmount(s,door):0)>=DOOR_OPEN:s.door>=DOOR_OPEN);
 const angleDiff=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 
 // Look a stride ahead along the real walk path. At corners the aim point
@@ -299,33 +302,36 @@ export class Traveler{
     // outer platform. The train keeps both sets of physical leaves open.
     const island=!this.outside&&this.frameState?.side===0&&
       ['70075','70076'].includes(this.frameState.stop?.id);
-    return this.doors.filter(d=>!this.outside||d.side===this.side).map(door=>({door,distance:score(door)}))
+    return this.doors.filter(d=>(!this.outside||d.side===this.side)&&(!this.frameState?.release||this.frameState.release.accepts(d))).map(door=>({door,distance:score(door)}))
       .sort((a,b)=>a.distance-b.distance||(island?a.door.side-b.door.side:0));
   }
   get closest(){return this.candidates()[0]}
   get canCross(){const near=this.closest;return Boolean(near&&this.canStart(near.door));}
-  availableTime(s){return s?.source==='incoming'&&Number.isFinite(s.remainingDwell)?s.remainingDwell:Infinity;}
+  get canRelease(){const near=this.closest;return Boolean(near&&this.canStart(near.door,true));}
+  availableTime(s){return (s?.source==='incoming'||s?.release)&&Number.isFinite(s.remainingDwell)?s.remainingDwell:Infinity;}
   durationFor(door,car,platform){
     const s=this.frameState;
     return s?.crossPath?s.crossPath(s,door,car,platform):playerCrossingPath(s,door,car,platform);
   }
-  canStart(door){
+  canStart(door,request=false){
     const s=this.frameState;
-    if(!eligible(s))return false;
+    if(request?!(alongside(s)&&s.release?.enabled&&s.release.accepts(door)):!eligible(s,door))return false;
     if(this.availableTime(s)===Infinity)return true;
     const a={x:door.x,z:door.z,car:door.car,place:'car',train:s.train,d:s.d};
     const b={...door.landing,place:'platform'};
-    return this.durationFor(door,a,b)?.duration+.91<=this.availableTime(s);
+    const opening=request?Math.max(0,DOOR_OPEN-localAmount(s,door))/RELEASE_RATE:0;
+    return this.durationFor(door,a,b)?.duration+.91+opening<=this.availableTime(s);
   }
   // Interact never reserves a train. Leaving a platform before the walker
   // reaches the door cancels the action, even if they pressed E in time.
   interact(){
     if(!this.active||this.cross)return 'busy';
     if(this.target){this.cancel();return 'cancelled'}
-    const s=this.frameState,open=eligible(s);
-    if(!s||this.outside&&!open)return 'waiting';
+    const s=this.frameState,local=s?.release;
+    if(!s||this.outside&&!eligible(s)&&!local?.enabled)return 'waiting';
     for(const {door,distance}of this.candidates()){
-      if(this.outside&&!this.canStart(door))continue;
+      const open=eligible(s,door),ask=!open&&this.canStart(door,true);
+      if(local?!ask&&!this.canStart(door):this.outside&&!this.canStart(door))continue;
       const path=[];
       if(this.outside){
         if(distance>24)return 'closer';
@@ -339,8 +345,9 @@ export class Traveler{
         }
         path.push({x:door.x,z:door.z});
       }
-      this.target={door,path,train:s.train,alight:open||s.opening,stop:s.stop};
-      return open?'crossing':'position';
+      if(ask&&distance<1.09)s.release.request(door);
+      this.target={door,path,train:s.train,alight:open||s.opening||ask,request:ask,stop:s.stop};
+      return ask?'release':open?'crossing':'position';
     }
     return this.outside?(this.canCross?'closer':'waiting'):'no-door';
   }
@@ -387,12 +394,13 @@ export class Traveler{
         const wanted=inside(car,this.x+moveX,this.z-moveD);
         Object.assign(this,wanted);
       }
-      if(allowCross&&Math.abs(moveX)>.0005&&!this.hold&&eligible(s)){
+      if(allowCross&&Math.abs(moveX)>.0005&&!this.hold&&(eligible(s)||alongside(s)&&s.release?.enabled)){
         const dock=this.doors.find(a=>out?
           a.side===this.side&&(a.across?-a.side:a.side)*moveX<0&&Math.abs(this.d-a.d)<a.half-.18&&Math.abs(this.x-a.edge)<.49:
           a.car===this.car&&a.side*moveX>0&&Math.abs(this.z-a.z0)<a.half-.2&&this.x*a.side>Math.abs(a.x)-.075);
         if(dock){
           if(this.crossing(dock,true))break;
+          if(this.canStart(dock,true))s.release.request(dock);
         }
       }
     }
@@ -406,7 +414,7 @@ export class Traveler{
       const c=this.cross,before=c.elapsed;
       const side=c.door.across?-c.door.side:c.door.side;
       turn=easeHead(c.aim,turn,side*(c.reverse?1:-1)*Math.PI/2,dt);
-      const open=eligible(s)&&s.train===c.train;
+      const open=eligible(s,c.door)&&s.train===c.train;
       if(!open&&!c.interrupt){
         const canonical=c.reverse?c.duration-c.elapsed:c.elapsed;
         // A person already outboard of the closing leaf completes their
@@ -438,8 +446,8 @@ export class Traveler{
       length=this.move((Math.cos(pan)*right-Math.sin(pan)*forward)*pace*dt,
                        (Math.sin(pan)*right+Math.cos(pan)*forward)*pace*dt);
     }else if(this.target){
-      const t=this.target,door=t.door,open=eligible(s);
-      if(!t.islandWalk&&(!s||s.train!==t.train||t.alight&&!open&&!s.opening||t.stop!==s.stop)){
+      const t=this.target,door=t.door,open=eligible(s,door),ask=t.request&&this.canStart(door,true);
+      if(!t.islandWalk&&(!s||s.train!==t.train||t.alight&&!open&&(s.release?!ask:!s.opening)||t.stop!==s.stop)){
         this.cancel();outcome={kind:'missed',outside:this.outside};
       }else{
         const p=t.path[0],dx=p.x-this.x,dd=this.outside?p.d-this.d:this.z-p.z;
@@ -450,7 +458,9 @@ export class Traveler{
           // The short anti-backstep hold prevents accidental pressure
           // re-entry. It must not silently drop a deliberate new E command
           // made immediately after reaching the platform.
-          const waitingAtGate=t.path.length===1&&t.alight&&open&&this.hold>0;
+          const pressing=t.path.length===1&&!open&&ask;
+          if(pressing)s.release.request(door);
+          const waitingAtGate=t.path.length===1&&t.alight&&((open&&this.hold>0)||pressing);
           if(!waitingAtGate)t.path.shift();
           if(!t.path.length){
             if(t.alight&&open){

@@ -1,6 +1,10 @@
 # Passenger platform service
 
+[Platform announcements](audio.md#what-the-platform-says) follow the sign configuration for that boarding point. **ARR** means approaching; only **BRD** means the boarding window is open. The source line on the sign distinguishes an estimate from the simulated timetable.
+
 Passenger movement and train movement are separate. Leaving a train never alters its clock or holds its doors. Returning through its open doorway is subject to its existing local or observed departure, not special boarding logic. A new ride can begin only after the player reaches a safe doorway on another train whose boarding window is still open.
+
+For what happens between reports and as a train rolls into sight, see [train motion at the platform](platform-motion.md).
 
 ## What counts as the next train
 
@@ -27,7 +31,11 @@ The authority to board and the visible model have different lifetimes. The platf
 
 A second pass tests what happens to the original train after a passenger steps off. It takes one example per train, trip and reported stop, allows four seconds to exit and requires at least two minutes of later sample coverage. A departure counts as moving while visible when the train model has not been discarded and has advanced more than two metres at over 0.5 m/s. The test calls the game’s service logic without rendering bodies or drawing frames. It does not infer actual door states or passenger behavior.
 
-In one timeout-heavy test on December 12, 2026 (4:07–4:27 pm Boston time), 50 of 81 polls returned 3,159 vehicle observations. Replaying the same file on both builds, 388 of 416 simulated exits lost sight of the original train before it moved on the earlier build, compared with 43 on this one. In the latter run, 362 moved while still visible and 11 were unresolved at the end of the observation window. All 455 attempted transfers at the 45-second expiry were refused. This is a comparison of service logic under deliberately sparse updates, not a real-world reliability estimate. No raw feed log is distributed.
+In one timeout-heavy test on December 12, 2026 (4:07–4:27 pm Boston time), 50 of 81 polls returned 3,159 vehicle observations. In version 7.1, 362 of 416 simulated exits moved while still visible, 43 were removed before moving and 11 were unresolved. That version refused all 455 attempted expired transfers.
+
+On the same recording under 8.1, 361 of 416 moved while visible, 44 were removed before moving, and 11 were unresolved. All 394 eligible expired transfers were refused. The motion audit logged 470 rolling entries, 345 of which reached a playable stop. A service call can depart before the shown train has time to reach the berth; this version does not rush it to the marker to manufacture a boarding. The test uses the service logic, not rendered pixels or actual passenger counts.
+
+For an old recording only, append `--legacy-71` after the replay filename. This example required 22 exact child-stop registrations at Haymarket, 214 rebased distances, and 10 proportional position estimates on the replaced ends of simplified shapes, where the saved record lacks raw coordinates. The displacement comparison is not an estimate of real-world reliability. No raw observation log is distributed.
 
 ## Integration
 
@@ -38,6 +46,8 @@ The returned `canBoard` never means automatically board. Capture `wait.board()` 
 The opposing-traffic renderer anchors proximity and audio around the player's `eyeD`, not around their departed train. Pass the candidate vehicle's ID in `excludedIds` so it cannot be drawn twice. In a live wait, explicitly use `source:'live'` or pass the raw live fleet.
 
 ### Terminal turnbacks are a separate maneuver
+
+For terminal leads, physical approaches, Union Square and both one-way loops, see [Where the first train comes from](terminal-tracks.md). The table below describes the remaining **cross-direction walking** and vehicle-assignment questions, not how a first departure now appears.
 
 The calibrated metric frames show why a terminus is not simply the same platform with the travel direction flipped. These are model measurements rather than survey-grade elevations.
 

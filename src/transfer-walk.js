@@ -141,8 +141,11 @@ export function passageMotion(state,{dt,forward=0,right=0,pan=0,brisk=false}){
   (Math.sin(pan)*right+Math.cos(pan)*forward)*gain;
  const dx=state.auto?-state.x*2.1:(Math.cos(pan)*right-Math.sin(pan)*forward)*gain;
  const end=state.hall.length,previous=state.step,x=state.x;
- state.x=clamp(x+dx*dt,-.64,.64);
- state.step=clamp(previous+dz*dt,0,end);
+ const next=clamp(previous+dz*dt,0,end);
+ const width=Math.min(.64,(state.sourceLimit??.64)+.55*Math.max(0,next-.15),
+   (state.targetLimit??.64)+.55*Math.max(0,end-next-.15));
+ state.x=clamp(x+dx*dt,-Math.max(width,Math.abs(x)),Math.max(width,Math.abs(x)));
+ state.step=Math.abs(state.x)>width+.0001?previous:next;
  const displacement=Math.hypot(state.step-previous,state.x-x);
  let outcome=null;
  if(state.step>=end-.0001)outcome='arrive';

@@ -1,5 +1,6 @@
 import {DoubleSide} from 'three';
 import {surface,textureSign,random} from './station-materials.js';
+import {bakeContact} from './station-irradiance.js';
 import {lamp} from './station-details.js';
 
 const RED='#b41d37',GREEN='#00794d',INK='#202a27',PAPER='#f5f3e9';
@@ -103,33 +104,69 @@ function heritagePanel(level){
 
 export function parkLandmarks(b,level,begin,end,roof,y,decks,walls){
   const red=level==='red',len=end-begin,sign=heritagePanel(level);
-  const apron=surface('steel',red?'#83544a':'#a2a7a0',red?.19:.28),flange=surface('steel','#6d7774',.20);
-  for(const side of [-1,1])for(const fraction of [red?.32:.24,red?.75:.74]){
+  const vc={side:DoubleSide,vertexColors:true};
+  const nearPortal=(side,d,size)=>b.portals?.some(p=>p.side===side&&p.face===0&&Math.abs(p.d-d)<(p.width+size)*.56);
+  const apron=surface('steel',red?'#83544a':'#9da5a1',red?.19:.245),flange=surface('steel','#68716d',.19);
+  const brow=surface('glaze',red?'#6d393b':'#36594a',red?.147:.17,
+    {...vc,roughness:.43,clearcoat:.41,clearcoatRoughness:.29});
+  const plinth=surface('graniteEdge',red?'#6f6660':'#585d55',.157,{...vc,roughness:.76});
+  const gutter=surface('plain','#332d29',.055,{side:DoubleSide,roughness:.83});
+  const screws=surface('steel','#8f8880',.18,{roughness:.53});
+  for(const side of [-1,1]){
+    const wallAt=(d,s)=>walls(d,s)[side===1?1:0]-side*.016;
+    const stops=(b.portals??[]).filter(q=>q.face===0&&q.side===side)
+     .map(q=>[Math.max(begin,q.d-q.width*.53-.12),Math.min(end,q.d+q.width*.53+.12)])
+     .sort((a,b)=>a[0]-b[0]);
+    let previous=begin;
+    const runs=[];
+    for(const [a,z]of stops){if(a>previous)runs.push([previous,a]);previous=Math.max(previous,z);}
+    if(previous<end)runs.push([previous,end]);
+    for(const [a,z]of runs){
+     const vertex=(x,h,d)=>bakeContact(b.irradiance(x,h,d,{role:'floor'}),.75);
+     b.strip(a,z,[(d,s)=>[wallAt(d,s)-side*.028,y+.024],(d,s)=>[wallAt(d,s)-side*.026,y+.180]],plinth,
+       {tileU:.39,tileD:2.48,step:.74,shade:vertex});
+     b.strip(a,z,[(d,s)=>[wallAt(d,s)-side*.026,y+.173],(d,s)=>[wallAt(d,s)-side*.031,y+.222]],brow,
+       {tileU:.26,tileD:1.94,step:.72,shade:vertex});
+     b.strip(a,z,[(d,s)=>[wallAt(d,s)-side*.075,y+.004],(d,s)=>[wallAt(d,s)-side*.038,y+.004]],gutter,{step:.91});
+    }
+    const fraction=side===1?(red?.31:.27):(red?.734:.732);
     const d=begin+fraction*len,s=b.frameAt(d).spacing??4.35;
-    const wall=walls(d,s)[side===1?1:0],x=wall-side*.019,width=red?4.45:5.14;
-    b.box(apron,x,y+1.80,d,.061,1.49,width+.10);
-    b.sign(sign,x-side*.035,y+1.80,d,width,1.43,-side*Math.PI*.5);
+    const x=wallAt(d,s)-side*.07,width=red?4.17:4.89;
+    if(!nearPortal(side,d,width+.08)){
+     b.box(apron,x,y+1.52,d,.052,1.33,width+.11);
+     b.sign(sign,x-side*.029,y+1.52,d,width,1.274,-side*Math.PI*.5);
+     for(const j of [-1,1])for(const k of [-1,1])b.cyl(screws,x-side*.048,y+1.52+k*.625,d+j*width*.489,.027,.018);
+    }
   }
   if(!red)return;
 
-  // The shallow Red-level curved concrete liner, brackets and paired lamps
-  // follow platform bands above headroom without changing rail apertures.
-  const vault=surface('concrete','#a8a499',.23,{side:DoubleSide,vertexColors:true});
-  const seam=surface('concrete','#79756c',.19,{side:DoubleSide,vertexColors:true});
-  const shade=(x,yy,d)=>.69+.29*Math.cos(d*.613+x*.20)**2;
+  // Park Street Under has a long shallow segmented liner above the Red
+  // island and outer decks. Preserve the structural clearance underneath.
+  const vault=surface('concrete','#a9a69e',.26,{...vc,roughness:.80,bumpScale:.008});
+  const seam=surface('graniteEdge','#797469',.158,vc);
+  const wire=surface('steel','#5b554a',.15,{roughness:.63});
   for(const deck of decks){
-    const arch=(lift)=>Array.from({length:11},(_,i)=>(d,s)=>{
-      const k=i/10,a=deck.edge(d,s)+deck.side*.19,z=deck.back(d,s)-deck.side*.19;
-      return [a+(z-a)*k,roof-.054-.30*(2*k-1)**2-lift];
+    const arch=(lift)=>Array.from({length:13},(_,i)=>(d,s)=>{
+      const k=i/12,a=deck.edge(d,s)+deck.side*.19,z=deck.back(d,s)-deck.side*.19;
+      return [a+(z-a)*k,roof-.067-.32*(2*k-1)**2-lift];
     });
-    b.strip(begin,end,arch(0),vault,{tileU:2.9,tileD:4.6,step:1.15,shade});
-    for(let d=begin+4.1;d<end-1.1;d+=7.4)b.strip(d-.079,d+.079,arch(.013),seam,{tileU:2.9,tileD:4.6,shade});
-    for(let d=begin+2.8;d<end-1.7;d+=5.18){
-      const s=b.frameAt(d).spacing??4.35,a=deck.edge(d,s),z=deck.back(d,s);
-      const x=a+(z-a)*(deck.inside?.51:.39),x1=x-.57,x2=x+.57;
-      b.box(flange,x,roof-.1,d,1.24,.16,.112);
-      for(const side of [x1,x2])b.rod(apron,[side,roof-.21,d],[side,roof-.03,d],.042);
-      lamp(b,x,roof-.255,d,.135,3.74,{bright:true});
+    const along=(d,s,t)=>deck.edge(d,s)+(deck.back(d,s)-deck.edge(d,s))*t;
+    for(let i=0,d=begin+2.57;d<end-1.75;d+=5.19,i++){
+      const s=b.frameAt(d).spacing??4.35,x=along(d,s,deck.inside?.52:.39);
+      b.box(flange,x,roof-.12,d,1.197,.141,.112);
+      for(const t of [-.54,.54])b.rod(apron,[x+t,roof-.225,d],[x+t,roof-.052,d],.038);
+      const hue=i%8===4,offset=deck.side*.08;
+      lamp(b,x+offset,roof-.263,d,.181,3.72,{bright:true,warm:hue});
+      if(i%3===1){
+       b.rod(wire,[x-.48,roof-.055,d-.084],[x+.21,roof-.177,d-.084],.022);
+       b.box(flange,x+.55,roof-.091,d-.089,.174,.062,.24);
+      }
+    }
+    const shade=(x,h,d)=>b.irradiance(x,h,d,{role:'roof'});
+    b.strip(begin,end,arch(0),vault,{tileU:2.96,tileD:4.6,step:.77,shade});
+    for(let d=begin+4.22,i=0;d<end-1.1;d+=7.44,i++){
+     b.strip(d-.046,d+.046,arch(.017),seam,{tileU:2.9,tileD:4.6,shade});
+     if(i%2===1)b.strip(d-.125,d-.089,arch(.015),vault,{tileU:2.9,tileD:4.6,shade});
     }
   }
 }

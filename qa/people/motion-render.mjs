@@ -44,7 +44,7 @@ try{
  const focus=await p.evaluate(()=>window.focusFade());
  assert.ok(focus.every(f=>!f.depthChanges),'the near-camera effect may not change depth writes');
  assert.ok([0,1,5].every(i=>focus[i].visible&&!focus[i].masked),'normal distances preserve the authored material');
- assert.ok([2,3].every(i=>focus[i].visible&&focus[i].masked>0),'partial coverage at the body boundary');
+ assert.ok([2,3].every(i=>focus[i].visible&&focus[i].masked>0&&focus[i].masked===focus[i].coated),'partial coverage at the body boundary');
  assert.equal(focus[4].visible,false,'avoid eye/camera intersections');
  console.log('PASS personal-space coverage',focus);
  await writeFile(dir+'walk-summary.json',JSON.stringify(results,null,2));

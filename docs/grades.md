@@ -8,6 +8,25 @@ The MBTA GTFS shapes and supplemental mapped tracks fix the horizontal route, no
 
 Kendall/MIT was a regression case: the old terrain-derived grade was about +3.1% in one direction and −3.6% in the other. The fitted berth is +0.5% / −0.9%. Both Red branches clear the platform in P1 and slow in B1 in both directions. The fit improves the minimum modeled raw-terrain cover across both Kendall platforms compared with the old alignment; the raw model still does not supply full measured roof cover everywhere.
 
+## Stacked Red Line platforms
+
+Two independently mapped curves are not a survey of their heights. At
+**Harvard**, the upper berth is northbound to Alewife; the lower is
+southbound to Ashmont/Braintree. GTFS lists 28 connected stair risers.
+Using 171 mm per modeled riser gives a 4.788 m separation. The passenger
+ramps run in opposite directions from a shared lobby between the levels.
+See the [Harvard reference study](harvard-platforms.md).
+
+At **Porter**, the direction order reverses: 70065 toward Ashmont/Braintree
+is above 70066 toward Alewife. The GTFS 22-step link gives a modeled
+3.762 m separation. [MassDOT's station-depth comparison](https://www.mass.gov/doc/north-south-rail-link-presentation-june-21-2018/download#page=34)
+rounds Porter to 105 ft deep. The model uses that as a design depth for
+the lower boarding floor, not a surveyed platform coordinate. The upper
+floor and the 117-step walk to the lobby are tied to it. This produces
+level boarding zones and a continuous Porter approach no steeper than 4.1%.
+Harvard and Porter's vertical anchors do not move the track coordinates
+in plan. Park Street's two lines keep their separate level fit.
+
 ## References and scope
 
 - [MassDOT/MBTA North South Rail Link Feasibility Reassessment, Chapter 5, Table 15](https://www.mass.gov/doc/chapter-5/download#page=7) gives 0.5% ideal and 1% selected maximum in stations and distinguishes station grade from approach grade. This is a **commuter/intercity tunnel design reference**, not an as-built standard for Kendall/MIT, the historic subway, or the Green Line.

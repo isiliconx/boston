@@ -6,22 +6,51 @@ import terrain from '../data/city-terrain.json' with {type:'json'};
 import alignment from '../data/transit-rail.json' with {type:'json'};
 import {Run,scenario} from '../src/service.js';
 
+// A short-turn GTFS shape may be clipped inside its first or final platform.
+// Compare with the independently sampled OSM offsets on the full shape at
+// homologous stop marks, never with an extrapolated end of the cut shape.
+function surveyedRun(p,frame){
+  const survey=frame.throughId?net.paths.find(q=>q.id===frame.throughId):p;
+  assert.equal(survey.route,p.route);assert.equal(survey.direction,p.direction);
+  const first=survey.stops.findIndex(s=>s.id===p.stops[0].id);
+  const marks=p.stops.map((s,i)=>{
+    const t=survey.stops[first+i];
+    assert.equal(t.id,s.id);assert.equal(t.side,s.side);
+    return t.d-s.d;
+  });
+  // Independently bound the correction at each end. A detour of the same
+  // name, a new alignment or skipped stop must not silently qualify.
+  assert(marks.every(d=>Math.abs(d-marks[1])<70));
+  assert(marks.slice(1,-1).every(d=>Math.abs(d-marks[1])<.1));
+  const at=d=>{
+    const k=p.stops.findIndex(s=>s.d>=d);
+    if(k<=0)return d+marks[k===0?0:marks.length-1];
+    const t=(d-p.stops[k-1].d)/(p.stops[k].d-p.stops[k-1].d);
+    return d+marks[k-1]*(1-t)+marks[k]*t;
+  };
+  return {survey,at};
+}
+
 for(const p of net.paths){
   test(p.id+' • all stops, grade and terminal',()=>{
     const f=createMetricFrame(p,terrain,alignment),events=[];
-    const corrected=alignment.profiles[p.id],geo=mapGeometry(p);
+    const {survey,at}=surveyedRun(p,f);
+    const corrected=alignment.profiles[survey.id],geo=mapGeometry(survey);
     // GTFS measures a smoothed schedule corridor; the independently mapped
     // running rail may be tens of metres to one side under the city.
-    assert.ok(Math.abs(f.lengthMeters/p.length-1)<.015);
+    assert.ok(Math.abs(f.lengthMeters/(at(p.length)-at(0))-1)<.015);
     assert.ok(p.stops.length>=2);
     for(let d=0;d<p.length;d+=corrected.step){
-      const u=f.fromNative(d),v=f.point(u),gx=geo.at(d);
+      const u=f.fromNative(d),v=f.point(u),ref=at(d),gx=geo.at(ref);
       assert.ok(Number.isFinite(f.yaw(u)));
       assert.ok(Math.abs(f.pitch(u))<.047);
       assert.ok(f.spacing(u)>=4.34);
       assert.ok(Math.abs(f.toNative(u)-d)<1e-7);
-      const a=geo.at(d-8),b=geo.at(d+8),tangent=Math.atan2(b.x-a.x,a.z-b.z);
-      const off=corrected.offsets[d/corrected.step],x=gx.x+off*Math.cos(tangent),z=gx.z+off*Math.sin(tangent);
+      const a=geo.at(ref-8),b=geo.at(ref+8),tangent=Math.atan2(b.x-a.x,a.z-b.z);
+      const j=Math.min(corrected.offsets.length-2,Math.floor(ref/corrected.step));
+      const t=(ref-j*corrected.step)/Math.min(corrected.step,survey.length-j*corrected.step);
+      const off=corrected.offsets[j]*(1-t)+corrected.offsets[j+1]*t;
+      const x=gx.x+off*Math.cos(tangent),z=gx.z+off*Math.sin(tangent);
       assert.ok(Math.hypot(v.x-x,v.z-z)<5.2,'smoothed vs surveyed overlay at '+d);
       const meter=f.point(u+8).distanceTo(v)/8;
       assert.ok(meter>.97&&meter<1.005,'arc-length spacing at '+d);

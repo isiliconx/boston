@@ -8,6 +8,9 @@ import {addParkwayApproach} from './farehall-parkway.js';
 import {glassPortal,lowEGlass} from './farehall-portal.js';
 import {gateSheen} from './farehall-sheen.js';
 import {wayfinding,addFareControl,machines} from './farehall-fixtures.js';
+import {harvardWalk,rampPosition} from './harvard-walk.js';
+import {harvardRamps} from './harvard-ramps.js';
+import {stationReveal} from './hall-reveal.js';
 import {visitProfile} from './visit-profile.js';
 import {flightPose} from './porter-flight.js';
 import {porterMachinery} from './porter-machinery.js';
@@ -67,7 +70,8 @@ function paving(k,m,a,b,y,width,guide=false){
 function stairwell(k,p,c){
  const {m,tube,box,wall,across,horizontal,beam}=k;
  const {hall,half:w,ceiling:h,surface,style,glx,old}=p,covered=!surface||glx;
- const first=[{s0:-3.4,s1:0,y0:0,y1:0,risers:0},...p.pieces.slice(0,-1)];
+ const first=p.pieces.slice(0,-1);
+ if(!p.connection)first.unshift({s0:-3.4,s1:0,y0:0,y1:0,risers:0});
  for(const part of first){
   const {s0:a,s1:b,y0:y,y1:z,risers}=part,L=b-a;
   const sh=p.shaft,wing=sh&&a>=sh.begin&&b<=sh.finish,shaft=wing&&a>=sh.s0&&b<=sh.s1;
@@ -147,7 +151,7 @@ function stairwell(k,p,c){
    }
   }
  }
- if(!surface){
+ if(!surface&&!p.connection){
   across(c.wall,-3.4,-w,w,0,h);
   box(0,.465,-3.375,2*w,.93,.045,c.base);
  }
@@ -375,8 +379,8 @@ function backdropSkirt(k,p){
   box(d*(w-.082),t-.154,rear-.079,.163,.307,.16,m.step);
  }
 }
-export function createStationVisit({option:o,quality='medium',reduced=false,actorFactory=createPedestrian,data=null,skySource=null,readPlatform=null}={}){
- const p=visitProfile(o),scene=new T.Scene();
+export function createStationVisit({option:o,quality='medium',reduced=false,actorFactory=createPedestrian,data=null,skySource=null,readPlatform=null,connection=null}={}){
+ const plain=visitProfile(o),p=connection?harvardWalk({...plain,connection},o):plain,scene=new T.Scene();
  scene.name=o.station+' / '+o.title+' · '+(p.paid?'paid concourse':'station walk');
  scene.background=new T.Color(0x252826);
  scene.fog=new T.FogExp2(0x393735,p.surface?.0087:p.glass?.011:.017);
@@ -390,7 +394,8 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
  else if(outlook&&p.glass){
   m.sidelight.transparent=true;m.sidelight.depthWrite=false;m.sidelight.opacity=.14;
  }
- stairwell(k,p,c);
+ if(p.ramps)harvardRamps(k,p.ramps);else stairwell(k,p,c);
+ if(connection)stationReveal(k,p,c,connection);
  paving(k,c.floor,hall,rear,t,w,!p.glass);
  if(p.style==='harvard'){
   for(const x of [-2.16,2.16])box(x,t+.003,(hall+gate)*.5,.217,.005,gate-hall,m.pale);
@@ -404,7 +409,7 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
  const section=hallSection(p.id,p.paid);
  if(section)section.build(k,p,c,o);
  else lobbyRoof(k,p,c);
- const signs=wayfinding(k,p,o);
+ const signs=wayfinding(k,p,p.ramps?{...o,returnSign:'←  ASHMONT / BRAINTREE       ALEWIFE  →'}:o);
  addFareControl(k,p,o);machines(k,p);
  const vaultRise={glazed:1.827,barrel:1.449,vault:.705}[stationCraft(p.id)?.roof];
  outerEnd(k,vaultRise?{...p,roomHeight:p.roomHeight-vaultRise}:p,c,o,signs);
@@ -436,6 +441,10 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
  const lightDay=new T.Color(1.48,1.763,1.87),lightNight=new T.Color(.047,.072,.095);
  let disposed=false;
  function pose(progress=0,x=0,passage=null){
+  if(p.ramps){
+   const r=rampPosition(passage??{hall:{profile:p},step:progress*p.length,x});
+   return {position:V(r.x,r.y+1.61,r.s),quaternion:new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.atan(r.slope)*.61-.052)};
+  }
   const d=clamp(progress,0,1)*p.length,s=p.at(d),l=p.lateral(d);
   if(p.shaft&&passage?.flight){
    const f=flightPose(passage,s);
@@ -448,9 +457,11 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
    // than a flat lobby. Smooth over a landing rather than nodding each
    // time a foot crosses the boundary between flights.
    const angle=Math.atan((p.floor(s+1.96)-p.floor(s-2.04))*.25);
-   pitch=angle*.94+.031;
+   pitch=angle*.94-.073;
   }
-  return {position:V(clamp(x,-l,l),p.eye(s),s),
+  const lip=connection?clamp(s/1.4,0,1):1;
+  pitch=-.052+(pitch+.052)*lip;
+  return {position:V(clamp(x,-l,l),p.eye(s)+(connection?.01:0),s),
    quaternion:new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),pitch)};
  }
  function update({dt,eye,reduced,night=0,wet=0,ordinal,weather,time,solar,passage}={}){

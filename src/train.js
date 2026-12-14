@@ -7,7 +7,7 @@ import { trainMaterials, trainAtlas, releaseTrainPatterns } from './trainPaint.j
 import { bodyHalf,cabOffset,roofY,overheadEquipment,sectionBody,underside } from './trainBody.js';
 import { endFace,frontOffset } from './trainFace.js';
 import {setCrrcLampNight} from './train-lamps.js';
-import {movePocket,pocketDoor,pocketMaterials} from './train-door.js';
+import {movePocket,pocketDoor,pocketMaterials,bowdoinButton} from './train-door.js';
 import {buildRunningGear,bindRunningGear} from './train-running.js';
 import {mountDrawbars,lineUpDrawbars} from './train-coupling.js';
 import { cabin,sectionInterior,articulationInterior } from './trainInterior.js';
@@ -110,7 +110,13 @@ function makeTemplate(p,serial,headsign,branch,role,detail,path,linkedFront,link
         a.position.set(-x,0,-z);b.position.set(-x,0,-pin);
         hinge.add(b);outer.add(a,hinge);group.add(outer);
       }else d.batch.finish(group,d.pocket?pockets.mesh:null);
-      doorNames.push({name,dir:d.dir,s:d.s,distance:d.distance,pocket:d.pocket,fold:!!d.fold});
+      let buttonName=null;
+      if(p.id==='blue'&&!low&&d.dir===1){
+        buttonName='passenger-release:'+d.s+':'+d.z;
+        const button=bowdoinButton(batch,m,at,{p,s:d.s,z:d.z,sideX:y=>carSideX(p,y),detail:high});
+        button.name=buttonName;g.add(button);
+      }
+      doorNames.push({name,dir:d.dir,s:d.s,z:d.z,distance:d.distance,pocket:d.pocket,fold:!!d.fold,buttonName});
       g.add(group);
     }
     batch.finish(g);
@@ -120,7 +126,7 @@ function makeTemplate(p,serial,headsign,branch,role,detail,path,linkedFront,link
     const bellows=new T.Group();
     bellows.name='articulation';
     const b=new Batch();
-    articulationInterior(b,m,p);
+    articulationInterior(b,m,p,!low);
     b.finish(bellows);root.add(bellows);
   }
   const running=buildRunningGear(root,p,m,low);
@@ -173,11 +179,11 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
     const doors=template.doorNames.map(d=>{
       const assembly=group.getObjectByName(d.name);
       if(d.pocket)for(const leaf of assembly.children)leaf.customDepthMaterial=template.pockets.depth;
-      return {...d,group:assembly,outer:d.fold?assembly.getObjectByName('fold-outer'):null,inner:d.fold?assembly.getObjectByName('fold-inner'):null};
+      return {...d,group:assembly,outer:d.fold?assembly.getObjectByName('fold-outer'):null,inner:d.fold?assembly.getObjectByName('fold-inner'):null,button:d.buttonName?group.getObjectByName(d.buttonName):null};
     });
     const collector=group.getObjectByName('collector');
     const running=bindRunningGear(group,profile,template.running.depth);
-    const car={group,running,trucks:running.supports,signs:template.at.signs,glass:template.m.glass,materials:template.m,length:profile.length,sections,articulationLength:profile.artLength||0,profile,serial,roofHeight:profile.H,radius:profile.width*.5};
+    const car={group,running,trucks:running.supports,signs:template.at.signs,glass:template.m.glass,materials:template.m,length:profile.length,sections,articulationLength:profile.artLength||0,profile,serial,roofHeight:profile.H,role,radius:profile.width*.5};
     cars.push(car);internal.push({template,key,car,markings,doors,collector});
   }
   const l=cars[0], at=bodyHalf(l.profile), floor=insideFloor(l.profile,at-.8), P=cabOffset(l.profile);
@@ -187,7 +193,7 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
   const passenger=new T.Vector3(0,insideFloor(l.profile,passengerZ)+1.54,passengerZ);
   const drawbars=mountDrawbars(cars);
   let disposed=false;
-  function update({door=0,side=0,speed=0,time=0,night=0,view='exterior',articulation=0,sectionAngles=null,overhead=false,throttle=0,wet=0}={}) {
+  function update({door=0,release=null,side=0,speed=0,time=0,night=0,view='exterior',articulation=0,sectionAngles=null,overhead=false,throttle=0,wet=0}={}) {
     if(disposed)return;
     const amount=clamp(door);
     for(const [i,info] of internal.entries()) {
@@ -199,8 +205,8 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
       if(template.at.destination)template.at.destination.userData.ledNight.value=pm.headlight.userData.crrcNight.value;
       pm.shell.roughness=.35-moist*.095;
       pm.paint.roughness=.43-moist*.095;
-      pm.portDoor.emissiveIntensity=(side<=0&&amount>.015)?1.84:.013;
-      pm.starDoor.emissiveIntensity=(side>=0&&amount>.015)?1.84:.013;
+      pm.portDoor.emissiveIntensity=(!release&&side<=0&&amount>.015)?1.84:.013;
+      pm.starDoor.emissiveIntensity=(!release&&side>=0&&amount>.015)?1.84:.013;
       const angle=clamp(Array.isArray(articulation)?(articulation[i]??0):articulation,-.68,.68);
       if(car.sections.length) {
         const bend=sectionAngles?.[i];
@@ -208,7 +214,8 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
         car.sections[1].rotation.y=bend?clamp(bend[1],-.36,.36):-angle*.5;
       }
       for(const d of doors) {
-        const open=side===0||side===d.s?amount:0;
+        const open=release?release.amount(i,d.s,d.z):side===0||side===d.s?amount:0;
+        if(d.button)d.button.visible=!!release?.ready(i,d.s,d.z);
         if(d.fold) {
           const angle=d.s*d.dir*open*1.48;
           d.outer.rotation.y=angle;
@@ -227,6 +234,7 @@ export function createTrain({route='Red',label='',headsign='',variant=''}={}) {
   function dispose() {
     if(disposed)return;
     disposed=true;
+    train.restoreReverseCab?.();
     train.operator?.dispose();
     train.signs?.dispose();
     for(const info of internal) {

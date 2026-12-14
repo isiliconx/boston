@@ -94,7 +94,22 @@ async function init(){
     }
    }
    const result=window.draw(s);
-   return {result,frame:document.querySelector('canvas').toDataURL('image/jpeg',.965).split(',')[1]};
+   const canvas=document.querySelector('canvas');
+   const frame=canvas.toDataURL('image/jpeg',.965).split(',')[1];
+   if(s.cameraGeo){
+    // Test the delivered JPEG, not a potentially discarded GL backbuffer.
+    // A context loss can look like a successful high-detail draw in the counters.
+    const img=new Image(); img.src='data:image/jpeg;base64,'+frame;await img.decode();
+    const preview=document.createElement('canvas'); preview.width=96;preview.height=54;
+    const ctx=preview.getContext('2d');ctx.drawImage(img,0,0,96,54);
+    const pixels=ctx.getImageData(0,0,96,54).data; let lo=255,hi=0;
+    for(let i=0;i<pixels.length;i+=4){
+     const luma=(54*pixels[i]+183*pixels[i+1]+19*pixels[i+2])/256;
+     lo=Math.min(lo,luma);hi=Math.max(hi,luma);
+    }
+    result.jpegLumaRange=[lo,hi];
+   }
+   return {result,frame};
  };
  window.loaded=true;
 }

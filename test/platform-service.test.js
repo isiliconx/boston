@@ -54,7 +54,8 @@ test('platform keys include Red/Green trunk equivalents, not opposite track or a
 test('scheduled train remains independent, constrains approach, closes before published departure',()=>{
   const wait=makeWait();
   const early=advance(wait,0,14,()=>({occupied:true}));
-  assert(early.every(o=>o.phase==='waiting'&&!o.visible&&!o.canBoard));
+  assert(early.every(o=>!o.canBoard));
+  for(const o of early.filter(o=>o.visible))assert(o.phase==='approach'&&o.behindTrain&&o.d+wait.half<oldStop.d-wait.half-17);
   assert.equal(early.at(-1).vehicle.pathId,b.id);
   const outputs=advance(wait,14.1,68), visible=outputs.filter(o=>o.visible);
   assert(visible.some(o=>o.phase==='approach'&&o.d<oldStop.d-130));
@@ -66,7 +67,11 @@ test('scheduled train remains independent, constrains approach, closes before pu
   }
   assert.equal(wait.board(),null,'missed the train');
   assert(!outputs.some(o=>o.vehicle?.id===original.id));
-  const next=advance(wait,68.1,86).at(-1);
+  const rest=advance(wait,68.1,98);
+  const trailing=rest.filter(o=>o.vehicle?.pathId===b.id&&o.visible);
+  assert.ok(trailing.at(-1).d-oldStop.d>=wait.clear-1.60,'rear is fully clear of the view corridor');
+  const next=rest.find(o=>o.path?.id===a.id);
+  assert(next,'real next branch appears after the preceding tail clears');
   assert.equal(next.path.id,a.id);
   assert.notEqual(next.vehicle.id,original.id);
 });
@@ -189,10 +194,10 @@ test('an active platform wait keeps advancing when the overview demonstration cl
   assert.equal(later.eta,first.eta-.5);
   assert.equal(later.waitSeconds,.5);
 });
-test('A first STOPPED_AT fix already at the platform does not spend its dwell on a fictional approach',()=>{
+test('A standing train is seeded only when already documented at the time the player opens the platform view',()=>{
  const wait=makeWait({mode:'live'});
  const v=report({updated:base-3,d:newStop.d,status:'STOPPED_AT',speed:0});
- const o=wait.update({dt:.1,now:base,scheduleNow:base,fleet:[v]});
+ const o=wait.update({dt:0,now:base,scheduleNow:base,fleet:[v]});
  assert.equal(o.phase,'boarding');assert.equal(o.d,oldStop.d);assert.equal(o.door,1);
  assert.ok(o.canBoard);
  const slow=makeWait({mode:'live'});
@@ -228,14 +233,17 @@ test('appearance at an old stop is capped at map expiry; an unconfirmed approach
   const lost=advance(other,4.1,12,()=>({fleet:[]})).at(-1);
   assert(!lost.visible&&!lost.canBoard);
 });
-test('a confirmed replacement takes an expired berth immediately; no stale or duplicate boarding',()=>{
+test('a confirmed replacement clears an expired berth and rolls from outside the platform before boarding',()=>{
   const wait=makeWait({mode:'live'});
   const old=report({d:newStop.d,status:'STOPPED_AT',speed:0});
   const next=report({id:'R-new',tripId:'T2',path:a,stop:oldStop,d:oldStop.d,status:'STOPPED_AT',speed:0,updated:base+54});
   const stopped=advance(wait,0,57,()=>({fleet:[old]})).at(-1);
   assert(stopped.visible&&!stopped.canBoard);
   const q=wait.update({dt:.1,now:base+57.1,fleet:[old,next]});
-  assert(q.visible&&q.canBoard);assert.equal(q.vehicle.id,'R-new');
+  assert(q.visible&&!q.canBoard&&q.d<oldStop.d-160);assert.equal(q.vehicle.id,'R-new');
+  assert.equal(wait.board(),null);
+  const through=advance(wait,57.2,91,sec=>({fleet:[old,{...next,updated:base+sec}]}));
+  assert(through.every(o=>o.vehicle?.id==='R-new'));
   assert.equal(wait.board()?.vehicle.id,'R-new');assert.equal(wait.board(),null);
 });
 test('fresh confirmation can restore a closed platform without changing trains',()=>{
@@ -304,4 +312,91 @@ test('a restored stop for the original train reopens only on fresh stop evidence
   assert.equal(run.served,0);assert.equal(run.stopErrors.length,0);
   assert.deepEqual(calls.map(c=>c.kind),['boarding']);
   assert.equal(calls.filter(e=>e.kind==='depart').length,0);
+});
+
+
+test('first stop fix during an active wait never opens doors until the visible train stops',()=>{
+  const wait=makeWait({mode:'live'});
+  advance(wait,0,3);
+  const fix=report({d:newStop.d,status:'STOPPED_AT',speed:0,updated:base+3.1});
+  const arrival=advance(wait,3.1,35,sec=>({fleet:[{...fix,updated:base+sec}]}));
+  assert(arrival[0].visible&&arrival[0].d<oldStop.d-170&&!arrival[0].canBoard);
+  assert(arrival.some(o=>o.canBoard));
+  let last=arrival[0];
+  for(const next of arrival.slice(1)){
+    assert(next.d>=last.d-1e-8&&next.d-last.d<1.49);
+    if(next.door>0)assert(next.speed<.10&&Math.abs(next.d-oldStop.d)<.001);
+    last=next;
+  }
+});
+test('brief unseen berth or stale report never grants boarding or extends the real stop',()=>{
+  const wait=makeWait({mode:'live'});
+  wait.update({dt:0,now:base});
+  const fix=report({d:newStop.d,status:'STOPPED_AT',speed:0,updated:base+2.5});
+  const up=b.stops[b.stops.indexOf(newStop)+1];
+  const brief=advance(wait,2.5,51,sec=>({fleet:[sec<10?fix:report({d:newStop.d+76,stop:up,speed:8,updated:base+sec})]}));
+  assert(brief[0].visible&&brief[0].phase==='approach');
+  assert(brief.every(o=>!o.canBoard&&o.door===0));
+  assert(brief.some(o=>o.phase==='departing'&&o.d>oldStop.d+135));
+  assert.equal(wait.board(),null);
+});
+
+test('every stock family can approach behind an occupied schedule berth and fully clear without a pose teleport',()=>{
+ const ids=['Red-3-0','Orange-3-0','Blue-6-0','Green-B-812-0','Green-C-832-0','Green-D-855-0','Green-E-886-0','Mattapan-_-0'];
+ for(const id of ids){
+  const p=find(id), stop=p.stops[Math.ceil(p.stops.length*.42)];
+  const r=new Run(p,createFrame(p),scenario(p,p.stops.indexOf(stop)),'ride');
+  const timetable={services:{weekday:{start:20261210,end:20261210,days:8,exceptions:{}}},groups:[mkGroup(p,stop,base+58)]};
+  const w=new PlatformService({network,timetable}).wait({run:r,stop,now:base,scheduleNow:base});
+  const timeline=advance(w,0,130,s=>({occupied:s<18}));
+  assert(timeline.slice(0,180).filter(v=>v.visible).every(v=>v.behindTrain));
+  assert(timeline.slice(180).every(v=>!v.behindTrain));
+  const visible=timeline.filter(v=>v.visible);
+  assert(visible.length>150,id);
+  assert.ok(visible[0].d+w.half<stop.d-36,id+' first nose upstream of platform');
+  assert.ok(visible.slice(0,timeline.slice(0,180).filter(v=>v.visible).length).every(v=>v.d+w.half<=stop.d-w.half-17),id+' no overlapping envelopes');
+  assert(visible.some(v=>v.canBoard),id+' boarding opportunity');
+  assert.ok(visible.at(-1).d-w.half>stop.d+70,id+' rear runs away before removal');
+  assert.ok(!timeline.at(-1).visible,id+' cleared');
+  for(let i=1;i<visible.length;i++){
+   const [last,v]=visible.slice(i-1,i+1);
+   assert(Math.abs(v.d-last.d)<w.limit*.1+.07,id+' contiguous poses');
+   if(v.door>0)assert(v.speed<.11,id+' never rolls with open doors');
+  }
+ }
+});
+
+test('a clear timetable approach reaches rest at the call, with no rolling through a zero countdown',t=>{
+ const ids=['Red-3-0','Orange-3-0','Blue-6-0','Green-B-812-0','Green-C-832-0','Green-D-855-0','Green-E-886-0','Mattapan-_-0'];
+ let trials=0,peak=0,late=0;
+ for(const id of ids){
+  const p=find(id),stop=p.stops[Math.ceil(p.stops.length*.42)];
+  const run=new Run(p,createFrame(p),scenario(p,p.stops.indexOf(stop)),'ride');
+  const timetable={services:{weekday:{start:20261210,end:20261210,days:8,exceptions:{}}},groups:[mkGroup(p,stop,base+58)]};
+  const service=new PlatformService({network,timetable});
+  for(const fps of [2,10,24,60]){
+   const w=service.wait({run,stop,now:base,scheduleNow:base});
+   let last=null,arrive=null,touched=false;
+   for(let k=0;k<58*fps;k++){
+    const now=base+k/fps,dt=1/fps;
+    const o=w.update({dt:k?dt:0,now,scheduleNow:now});
+    if(!o.visible)continue;
+    arrive??=w.active.call.arrival;
+    if(last){
+     assert.ok(o.d>=last.d-1e-6&&o.d-last.d<=w.limit*dt+.0001);
+     assert.ok(o.speed<=last.speed+.0001,'no acceleration toward these clear stops');
+     const decel=(last.speed-o.speed)/dt;
+     peak=Math.max(peak,decel);assert.ok(decel<=1.025,id+' brake '+decel);
+    }else assert(o.d+w.half<stop.d-36,id+' nose first appears before the platform');
+    if(o.phase==='boarding'){
+     assert.equal(o.speed,0);assert.equal(o.d,stop.d);
+     assert.ok(now>=arrive&&now-arrive<dt+.0001,id+' opened late: '+(now-arrive));
+     late=Math.max(late,now-arrive);touched=true;break;
+    }
+    assert.equal(o.door,0);assert(!o.canBoard);last=o;
+   }
+   assert(touched,id+' lacks berth');trials++;
+  }
+ }
+ t.diagnostic(trials+' approaches, peak decel '+peak.toFixed(3)+' m/s², worst late '+late.toFixed(3)+' s');
 });

@@ -4,6 +4,7 @@
 // approach that the passenger has just walked in the outdoor rail scene.
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const smooth=t=>(t=clamp(t,0,1),t*t*(3-2*t));
+import {rampMotion} from './harvard-walk.js';
 import {stationCraft} from './farehall-craft.js';
 import {hallSection} from './hall-families.js';
 import {porterFlight,boardFlight,carryFlight,hasPorterFlight} from './porter-flight.js';
@@ -84,6 +85,7 @@ export function visitProfile(option){
 
 export function exploreMotion(state,{dt,forward=0,right=0,pan=0,brisk=false}){
  const {profile:profile,length}=state.hall;
+ if(profile.ramps)return rampMotion(state,{dt,forward,right,pan,brisk});
  if(profile.shaft){
   state.shaftClock=(state.shaftClock||0)+dt;
   if(state.flight)return carryFlight(state,dt);
@@ -109,8 +111,11 @@ export function exploreMotion(state,{dt,forward=0,right=0,pan=0,brisk=false}){
   const boarding=boardFlight(state,before,next);
   if(boarding)return boarding;
  }
- const w=profile.lateral(next);
- state.x=clamp(localX,-w,w);state.step=next;
+ const w=state.sourceLimit==null?profile.lateral(next):
+  Math.min(profile.lateral(next),state.sourceLimit+Math.max(0,next-.14)*.66);
+ if(Math.abs(x)>w+.001&&next<before)next=before;
+ const width=next===before&&state.sourceLimit!=null?Math.max(w,Math.abs(x)):w;
+ state.x=clamp(localX,-width,width);state.step=next;
  const reached=next>=length-.001;
  const first=reached&&!state.visited;
  if(reached){state.auto=false;state.visited=true;state.back=false}

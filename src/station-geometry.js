@@ -5,6 +5,9 @@ import {RectAreaLightUniformsLib} from 'three/addons/lights/RectAreaLightUniform
 const boxGeo=new T.BoxGeometry(), cylGeo=new T.CylinderGeometry(.5,.5,1,10),
   ballGeo=new T.SphereGeometry(.5,10,7), capGeo=new T.CapsuleGeometry(.25,.5,4,10),
   planeGeo=new T.PlaneGeometry();
+// Keep the original linear (including over-white) light levels in the
+// instance buffer. A tinted status LED can share a draw with a diffuser.
+const fixtures=new T.MeshBasicMaterial();
 const axisY=new T.Vector3(0,1,0), defaultQuat=new T.Quaternion();
 const rotY = y => new T.Quaternion().setFromAxisAngle(axisY,y);
 let ltc=false;
@@ -63,15 +66,20 @@ export function maker(frame, base) {
     if(pos2.length===4)g.setIndex([0,1,2,0,2,3]);
     g.computeVertexNormals();addGeometry(mat,g);
   }
+  function addInstance(g,mat) {
+    const tint=mat.userData.fixture?mat.color:null;
+    const m=tint?fixtures:mat;
+    if(!inst.has(m))inst.set(m,new Map());
+    const byGeom=inst.get(m);
+    if(!byGeom.has(g))byGeom.set(g,[]);
+    byGeom.get(g).push({matrix:dummy.matrix.clone(),tint});
+  }
   function instance(g,m,x,y,d,sx,sy,sz,yaw=0,rotation=null) {
     dummy.position.copy(at(x,y,d));
     dummy.quaternion.copy(frameAt(d).quaternion).multiply(yaw ? rotY(yaw) : defaultQuat);
     if(rotation)dummy.quaternion.multiply(rotation);
     dummy.scale.set(sx,sy,sz);dummy.updateMatrix();
-    if(!inst.has(m))inst.set(m,new Map());
-    const byGeom=inst.get(m);
-    if(!byGeom.has(g))byGeom.set(g,[]);
-    byGeom.get(g).push(dummy.matrix.clone());
+    addInstance(g,m);
   }
   function box(m,x,y,d,w,h,l,yaw=0){instance(boxGeo,m,x,y,d,w,h,l,yaw)}
   function cyl(m,x,y,d,w,h,len=w,rotation=null){instance(cylGeo,m,x,y,d,w,h,len,0,rotation)}
@@ -83,10 +91,7 @@ export function maker(frame, base) {
     dummy.position.copy(p).lerp(q,.5);
     dummy.quaternion.setFromUnitVectors(axisY,dir.divideScalar(len));
     dummy.scale.set(w,len,w);dummy.updateMatrix();
-    if(!inst.has(m))inst.set(m,new Map());
-    const byGeom=inst.get(m);
-    if(!byGeom.has(shape))byGeom.set(shape,[]);
-    byGeom.get(shape).push(dummy.matrix.clone());
+    addInstance(shape,m);
   }
   function sign(mat,x,y,d,width,height,yaw, both=false) {
     signs.add(mat);
@@ -115,7 +120,12 @@ export function maker(frame, base) {
     }
     for(const [mat,bg] of inst)for(const [g,arr] of bg){
       const m=new T.InstancedMesh(g,mat,arr.length);
-      arr.forEach((v,i)=>m.setMatrixAt(i,v));m.instanceMatrix.needsUpdate=true;
+      arr.forEach(({matrix,tint},i)=>{
+        m.setMatrixAt(i,matrix);
+        if(tint)m.setColorAt(i,tint);
+      });
+      m.instanceMatrix.needsUpdate=true;
+      if(m.instanceColor)m.instanceColor.needsUpdate=true;
       m.computeBoundingSphere();m.receiveShadow=!mat.transparent&&!mat.isMeshBasicMaterial;
       group.add(m);
     }

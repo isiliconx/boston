@@ -76,7 +76,9 @@ export function attachGait(visual,rig,height,stance){
   right.set(forward.z,0,-forward.x);
   const a=Math.PI*2;
   const pace=clamp(speed,.18,1.83), stride=clamp((shortStep?.279:.34)+pace*.124,.31,.57);
-  if(walk&&!active){
+  // A short pause can still be a complete reversal. Restart support from
+  // the last standing pose, never from the swing target on the old heading.
+  if(walk&&(!active||activeIdle)){
    active=true;activeIdle=false;cycle=.538;
    for(const l of limbs){
     if(l.hadIdle)l.footPlant.copy(l.worldTarget);
@@ -130,7 +132,24 @@ export function attachGait(visual,rig,height,stance){
   const z=walk?.023+.010*Math.sin(cycle*a*2):.009;
   for(const l of limbs){
    const localTarget=visual.worldToLocal(wanted.copy(l.worldTarget));
-   const across=Math.hypot(localTarget.z-z,localTarget.x-l.side*.090-sway);
+   const hipX=l.side*.090+sway;
+   let across=Math.hypot(localTarget.z-z,localTarget.x-hipX);
+   if(!onTreads){
+    // A disappearing path or an abrupt evasive turn can strand a support
+    // foot beyond a full leg's reach. Let that foot take a recovery step
+    // rather than pulling the body half a metre into a crouch. Do not
+    // adjust authored stair contacts or a normal reachable planted foot.
+    const rise=Math.max(.1,H*.876-l.restY-.01);
+    const reach=Math.sqrt(Math.max(.065,(l.A+l.B-.006)**2-rise*rise));
+    if(across>reach){
+     const k=reach/across;
+     localTarget.x=hipX+(localTarget.x-hipX)*k;
+     localTarget.z=z+(localTarget.z-z)*k;
+     l.worldTarget.copy(localTarget);visual.localToWorld(l.worldTarget);
+     if(!l.lastSwing)l.footPlant.copy(l.worldTarget);
+     across=reach;
+    }
+   }
    const possible=Math.sqrt(Math.max(.13,(l.A+l.B-(onTreads?.012:.006))**2-across**2));
    y=Math.min(y,possible+localTarget.y+l.restY+.010);
   }

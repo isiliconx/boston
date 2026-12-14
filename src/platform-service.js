@@ -1,14 +1,36 @@
-import {clamp,smooth} from './geometry.js';
-import {scheduledPlatformCalls,LIVE_MAX_AGE_SECONDS,LIVE_BOARDING_MAX_AGE} from './transit.js';
+import {clamp} from './geometry.js';
+import {scheduledPlatformCalls,scheduledStopWindow,scheduledPose,LIVE_MAX_AGE_SECONDS,LIVE_BOARDING_MAX_AGE} from './transit.js';
 import {Run,lineOf,vehicleTag} from './service.js';
+import {stationHalfLength} from './station-profiles.js';
+import {platformMotionEnvelope,rollForward,approachPlan,advanceApproach,shuntPlan} from './platform-motion.js';
 
 export {LIVE_BOARDING_MAX_AGE};
 const GATE=.92;
+const UNION_OUT='70504',UNION_IN='70503';
+// Model a crossover reservation, not MBTA signal blocks or cab-change timing.
+const REVERSAL_MARK=185, REVERSAL_HANDOVER=12, REVERSAL_GAP=18, UNION_CLEAR_TIME=44;
+const UNION_THROAT=310;
 const safeNum=(v,f=0)=>Number.isFinite(v)?v:f;
 const identity=v=>v?.id?String(v.id)+'/'+String(v.tripId??''):'';
 const berthReport=(v,m)=>v.stopId===m.stop.id||(!v.stopId&&v.stationId===m.stop.parentId);
 const timestampValid=(v,now)=>Number.isFinite(v.updated)&&v.updated<=now+30&&now-v.updated<LIVE_BOARDING_MAX_AGE;
-const terminalClear=180;
+const usableSnap=v=>Number.isFinite(v.snapError)&&v.snapError>=0&&v.snapError<=18;
+
+function inboundUnionWindow(call){
+  const {path,vehicle:{schedule},index}=call;
+  const arrival=scheduledStopWindow(schedule,path,index+1);
+  const edge=path.stops[index+1].d-UNION_THROAT;
+  let lo=call.departure,hi=arrival.arrival;
+  // Reserve the throat at the same predicted pose used by ambient traffic,
+  // not the full trip from Lechmere. Some calls allow seven minutes for it.
+  if(call.stop.d<edge){
+    for(let i=0;i<16;i++){
+      const t=(lo+hi)/2;
+      if(scheduledPose(path,schedule,t).d<edge)lo=t;else hi=t;
+    }
+  }
+  return [lo-3,Math.max(arrival.arrival,arrival.publishedArrival)+12];
+}
 
 // The interchange departure board and the platform itself must agree on
 // route, direction, stale observations, stops passed and estimated journey
@@ -54,23 +76,51 @@ export class PlatformService{
     Object.assign(this,{network,timetable,alignment});
     this.paths=new Map(network.paths.map(p=>[p.id,p]));
     this.platforms=new Map();
+    this.unionInbound=network.paths.flatMap(path=>{
+      const index=path.stops.length-2;
+      return index>=0&&path.stops[index+1].id===UNION_IN?[{path,index,stop:path.stops[index],direction:path.direction}]:[];
+    });
   }
   wait({run,stop=run?.stop,mode=run?.live?'live':'schedule',departedId=run?.vehicle?.id,now=Date.now()/1000,scheduleNow=now}={}){
     if(!run?.frame||!stop||!Number.isFinite(stop.d))throw new Error('Waiting requires a platform and its track frame.');
     const path=this.paths.get(run.path.id)??run.path;
     const k=path.id+'/'+stop.id;
     if(!this.platforms.has(k))this.platforms.set(k,platformMatches(this.network,path,stop));
-    return new PlatformWait({run,path,stop,mode,departedId,now,scheduleNow,timetable:this.timetable,matches:this.platforms.get(k)});
+    return new PlatformWait({run,path,stop,mode,departedId,now,scheduleNow,timetable:this.timetable,matches:this.platforms.get(k),
+      unionInbound:this.unionInbound});
   }
 }
 class PlatformWait{
-  constructor({run,path,stop,mode,departedId,now,scheduleNow,timetable,matches}){
+  constructor({run,path,stop,mode,departedId,now,scheduleNow,timetable,matches,unionInbound}){
     Object.assign(this,{run,path,stop,mode,timetable,matches,started:now,wall:now,scheduleTime:scheduleNow});
     this.berth=stop.d;
-    this.clear=Math.max(45,Math.min(terminalClear,run.light?65:120));
-    this.approach=run.light?175:225;
-    this.lead=run.light?30:32;
-    this.limit=run.light?10.5:14.5;
+    const half=stationHalfLength(path.route,stop);
+    Object.assign(this,platformMotionEnvelope(path.route,half));
+    // A trip's first boarding stop isn't necessarily the start of the
+    // physical track. At Government Center a D/E train can approach the
+    // very same stop at which a shorter B/C service starts.
+    this.trackStart=run.frame.trackStart??run.frame.path?.stops?.[0]?.d??0;
+    const runningStart=Math.max(safeNum(run.frame.trackDrawStart,-175),Math.min(0,this.trackStart));
+    this.liveTrackStart=runningStart;
+    const stagingStart=Math.min(runningStart,safeNum(run.frame.terminalTrackStart,runningStart));
+    const stagedDistance=Math.min(this.approach,this.berth-stagingStart-this.half-4);
+    this.minimumShunt=Math.max(2*this.half+18,half+this.half+8);
+    this.light=path.route.startsWith('Green')||path.route==='Mattapan';
+    this.storage=Number.isFinite(run.frame.terminalTrackStart)&&this.berth===run.frame.path?.stops?.[0]?.d;
+    this.storageSpeed=this.storage&&run.frame.terminalSpeed>0?safeNum(run.frame.terminalSpeed,Infinity):Infinity;
+    this.shunt=stagedDistance>=this.minimumShunt?shuntPlan(stagedDistance,this.light,Infinity,this.storageSpeed):null;
+    const end=run.frame.trackEnd??run.frame.path?.stops?.at(-1)?.d??Infinity;
+    const isUnion=mode==='schedule'&&stop.id===UNION_OUT&&run.frame.path?.stops?.[0]?.id===UNION_OUT;
+    const blockEnd=this.berth+REVERSAL_MARK+2*this.half+REVERSAL_GAP;
+    if(isUnion&&end>blockEnd&&run.frame.path.stops[1]?.d>blockEnd){
+      this.reversal=shuntPlan(REVERSAL_MARK,true,Infinity,5);
+      this.reversalBlockEnd=blockEnd;
+      this.unionInbound=unionInbound;
+      this.clear=Math.max(this.clear,blockEnd-this.berth);
+    }
+    this.atTerminalEdge=end-this.berth<=this.clear;
+    this.clear=Math.max(0,Math.min(this.clear,end-this.berth));
+    this.samples=0;
     this.excluded=new Set();
     this.departedId=departedId??null;
     this.departedTrip=run.vehicle?.tripId??null;
@@ -82,27 +132,75 @@ class PlatformWait{
   unwanted(v){
     return !v||this.excluded.has(identity(v))||v.id===this.departedId&&(!this.departedTrip||this.departedTrip===v.tripId);
   }
-  snapshot(phase,{call=null,visible=false,door=0,eta=null,etaSource=null,d=this.berth,speed=0,canBoard=false,remainingDwell=null}={}){
+  needsOriginRunway(call){
+    return call.index===0||this.berth-this.trackStart<=this.half+4;
+  }
+  reversingCall(call){return !!this.reversal&&call?.index===0&&call.stop.id===UNION_OUT}
+  reversalTraffic(now,call){
+    const tick=Math.floor(now/120);
+    if(this.reversalTick!==tick){
+      this.reversalTick=tick;
+      const start=tick*120-1800;
+      const range={lookAhead:3600,limit:256};
+      this.unionWindows=scheduledPlatformCalls(this.timetable,this.unionInbound,start,range).map(inboundUnionWindow);
+      this.unionDepartures=scheduledPlatformCalls(this.timetable,this.matches,start,range).map(c=>c.departure);
+    }
+    // A freshly opened station has no old mesh, but its prior scheduled
+    // outbound trip can still be in the throat.
+    return this.unionDepartures.some(departure=>departure<call.departure&&departure<=now&&departure+UNION_CLEAR_TIME>now)||
+      this.unionWindows.some(([enters,clears])=>enters<call.departure+UNION_CLEAR_TIME&&clears>now);
+  }
+  originalInThroat(){
+    const r=this.run;
+    return !r.platformOnly&&!r.ended&&r.d>this.berth+.05&&r.d<this.reversalBlockEnd;
+  }
+  seedReversal(call,now,dt,seeded){
+    const plan={...this.reversal};
+    let dockAt=call.arrival-REVERSAL_HANDOVER;
+    if(now<dockAt-plan.duration)return null;
+    if(!seeded)dockAt=Math.max(dockAt,now+plan.duration-dt);
+    const ready=dockAt+REVERSAL_HANDOVER;
+    if(ready+GATE/.70+3>=call.closeAt)return null;
+    return {call,plan,reverseDockAt:dockAt,reverseReady:ready,d:this.berth+plan.shuntDistance,speed:0,door:0};
+  }
+  upstreamFix(call){
+    const {vehicle:v,raw}=call;
+    // A yard tangent is not an observation. Only use a clean approach fix on
+    // this call's actual archived track, with room for the complete consist.
+    if(call.path.id!==this.path.id||!berthReport(v,call)||raw<0||!usableSnap(v)||!(v.speed>.25)||
+       (v.status!=='INCOMING_AT'&&v.status!=='IN_TRANSIT_TO'))return null;
+    const d=this.run.frame.fromNative?.(raw)??raw;
+    if(d>=this.berth||d-this.half-4<this.liveTrackStart)return null;
+    const yaw=this.run.frame.yaw?.(d);
+    if(Number.isFinite(v.bearing)&&Number.isFinite(yaw)&&Math.cos(yaw+v.bearing*Math.PI/180)<.67)return null;
+    return d;
+  }
+  snapshot(phase,{call=null,visible=false,door=0,eta=null,etaSource=null,d=this.berth,speed=0,canBoard=false,remainingDwell=null,behindTrain=false,shuntStage=null}={}){
     const v=call?.vehicle??null, q=call?.path??null, stop=call?.stop??null;
     return {phase,visible,vehicle:v,path:q,stop,stopIndex:call?.index??null,index:call?.index??null,
-      direction:call?.direction??this.path.direction,d:Math.max(this.berth-this.approach-10,d),speed,door,
-      side:this.stop.side??1,canBoard,next:v?{id:v.id,pathId:q.id,label:vehicleTag(v),
+      direction:call?.direction??this.path.direction,d,speed,door,
+      side:this.stop.side??1,canBoard,behindTrain,next:v?{id:v.id,pathId:q.id,label:vehicleTag(v),
         headsign:v.headsign||q.headsign,eta,etaSource,stopIndex:call.index,direction:call.direction}:null,
       remainingDwell,eta,etaSource,waitSeconds:Math.max(0,this.wall-this.started),mode:this.mode,canWait:this.matches.length>0,
+      shuntLead:this.reversingCall(call)?this.reversal.duration+REVERSAL_HANDOVER:
+        this.mode==='schedule'&&call&&this.needsOriginRunway(call)?this.shunt?.duration??0:0,
+      travelDirection:shuntStage?-1:1,emptyStock:!!shuntStage,shuntStage,
       crowdTime:this.mode==='live'?this.wall:this.scheduleTime};
   }
-  update({fleet=[],dt=0,now=this.wall,scheduleNow=this.scheduleTime,occupied=false}={}){
+  update({fleet=[],dt=0,now=this.wall,scheduleNow=this.scheduleTime,occupied=false,reversalBlocked=false}={}){
     this.wall=Math.max(this.wall,safeNum(now,this.wall));
     const step=clamp(safeNum(dt),0,.5);
     const archiveClock=safeNum(scheduleNow,this.scheduleTime);
+    const seek=archiveClock>this.scheduleTime+step+.75;
     // The overview may loop its saved demonstration clock after midnight.
     // This already-waiting passenger stays on the continuous service clock.
     this.scheduleTime=archiveClock<this.scheduleTime-.75?this.scheduleTime+step:Math.max(this.scheduleTime,archiveClock);
     if(this.committed)return this.output=this.snapshot('waiting');
-    const result=this.mode==='live'?this.liveUpdate(fleet,step,occupied):this.scheduleUpdate(step,occupied);
+    this.samples++;
+    const result=this.mode==='live'?this.liveUpdate(fleet,step,occupied):this.scheduleUpdate(step,occupied,seek,reversalBlocked);
     return this.output=result;
   }
-  scheduleUpdate(dt,occupied){
+  scheduleUpdate(dt,occupied,seek,reversalBlocked){
     const now=this.scheduleTime;
     if(!this.timetable)return this.snapshot('waiting');
     if(Math.floor(now)!==this.lastQuery){
@@ -110,44 +208,101 @@ class PlatformWait{
       this.cached=scheduledPlatformCalls(this.timetable,this.matches,now,{limit:24});
     }
     let a=this.active;
-    if(a&&now>a.call.departure+36) {
-      this.excluded.add(identity(a.call.vehicle));this.active=a=null;
+    const blocked=this.reversal&&(reversalBlocked||occupied||this.originalInThroat());
+    if(a&&this.reversingCall(a.call)&&(blocked||(seek&&now>=a.call.departure))){
+      this.excluded.add(identity(a.call.vehicle));
+      this.active=a=null;
     }
     const upcoming=this.cached.find(c=>!this.unwanted(c.vehicle)&&c.departure>now);
     if(!a){
       if(!upcoming)return this.snapshot('waiting');
       const eta=Math.max(0,upcoming.arrival-now);
-      if(occupied||eta>this.lead)return this.snapshot('waiting',{call:upcoming,eta,etaSource:'published timetable'});
-      // If this train first became visible late (e.g. the old train still occupied
-      // the platform), it still has to run in; never appear at a player's feet.
-      const fraction=clamp(1-eta/this.lead,0,1);
-      const planned=this.berth-this.approach*(1-smooth(0,1,fraction));
-      const late=eta<7;
-      this.active=a={call:upcoming,d:late?Math.min(planned,this.berth-48):planned,speed:0,door:0,live:false};
+      const forecast=()=>this.snapshot('waiting',{call:upcoming,eta,etaSource:'published timetable'});
+      const opening=this.samples===1&&dt===0;
+      if(this.reversingCall(upcoming)){
+        if(blocked||eta>this.reversal.duration+REVERSAL_HANDOVER||this.reversalTraffic(now,upcoming))return forecast();
+        const seeded=this.samples===1||seek;
+        if(seeded&&now>=upcoming.arrival){
+          const door=clamp(Math.min((now-upcoming.arrival)*.70,(upcoming.departure-now)*.56),0,1);
+          this.active=a={call:upcoming,plan:null,d:this.berth,speed:0,door};
+        }else{
+          a=this.seedReversal(upcoming,now,dt,seeded);
+          if(!a)return forecast();
+          this.active=a;
+        }
+      }else if(this.needsOriginRunway(upcoming)){
+        if(occupied)return forecast();
+        // A timetable seek replaces the rendered instant. It does not put a
+        // train in the middle of an approach during continuous playback.
+        const seeded=opening||seek;
+        if(seeded&&now>=upcoming.arrival){
+          const door=clamp(Math.min((now-upcoming.arrival)*.70,(upcoming.departure-now)*.56),0,1);
+          this.active=a={call:upcoming,plan:null,d:this.berth,speed:0,door};
+        }else if(!this.shunt){
+          // Platform reversals and unmodeled loops have no honest run-in.
+          // They can only be shown parked inside the modeled boarding window.
+          if(now<upcoming.arrival||now+GATE/.70+.85>=upcoming.closeAt)return forecast();
+          this.active=a={call:upcoming,plan:null,d:this.berth,speed:0,door:0};
+        }else{
+          if(eta>this.shunt.duration){
+            // With the berth clear, a train standing on an actual storage
+            // lead is already visible before it starts to move. This must
+            // never park a short-turn consist on a shared through line.
+            if(this.storage)return this.snapshot('waiting',{call:upcoming,eta,etaSource:'published timetable',
+              d:this.berth-this.shunt.shuntDistance,visible:true,behindTrain:true});
+            return forecast();
+          }
+          let plan={...this.shunt};
+          if(seeded||eta+dt>=plan.duration)plan.remaining=eta+dt;
+          else if(now+plan.duration-dt+GATE/.70+3>=upcoming.closeAt){
+            const usable=upcoming.closeAt-now+dt-GATE/.70-3;
+            plan=shuntPlan(plan.shuntDistance,this.light,usable,this.storageSpeed);
+            if(!plan||plan.shuntDistance<this.minimumShunt)return forecast();
+          }
+          this.active=a={call:upcoming,plan,d:this.berth-plan.shuntDistance,speed:0,door:0};
+        }
+      }else{
+        if(eta>this.lead)return forecast();
+        const parked=opening&&now>=upcoming.arrival;
+        const d=parked?this.berth:Math.max(this.trackStart,this.berth-this.approach);
+        const plan=occupied?null:approachPlan(this.berth-d,eta+dt,this.limit);
+        const heldRoom=this.berth-2*this.half-18-d;
+        const speed=plan?.cruise??(parked?0:Math.min(this.entrySpeed,Math.sqrt(1.68*Math.max(0,heldRoom))));
+        this.active=a={call:upcoming,plan,d,speed,door:0};
+      }
     }
     const c=a.call, eta=Math.max(0,c.arrival-now);
+    if(a.reverseReady!=null&&a.plan){
+      // The mesh stays on the same rail and keeps the same car order; the
+      // cabs trade roles only after the consist is stopped with doors shut.
+      a.plan.remaining=clamp(a.reverseDockAt-now+dt,0,a.plan.duration+dt);
+      advanceApproach(a,this.berth,dt,-1);
+      if(now<a.reverseReady)return this.snapshot('approach',{call:c,d:a.d,speed:a.speed,visible:true,eta,etaSource:'published timetable',
+        shuntStage:now<a.reverseDockAt?'reverse-in':'cab-change'});
+      a.plan=null;
+    }
+    if(occupied){
+      a.plan=null; // Never jump to a planned pose after a train ahead clears.
+      return this.holdApproach(a,dt,eta,'published timetable');
+    }
     if(now>=c.closeAt){
       a.door=clamp((c.departure-now)*.56,0,a.door);
       if(now>=c.departure){
         a.door=0;
-        this.roll(a,this.berth+terminalClear,this.limit,dt,false);
-      }else if(a.d<this.berth)this.roll(a,this.berth,this.limit,dt,true);
-      if(a.d>this.berth+this.clear) {
+        rollForward(a,this.berth+this.clear,dt,this.limit,{exit:!this.atTerminalEdge});
+      }else if(a.d<this.berth)rollForward(a,this.berth,dt,this.limit,{stopAt:this.berth});
+      if(a.d>=this.berth+this.clear-.001) {
         this.excluded.add(identity(c.vehicle));this.active=null;
         return this.snapshot('waiting',{call:upcoming&&identity(upcoming.vehicle)!==identity(c.vehicle)?upcoming:null,
           eta:upcoming?Math.max(0,upcoming.arrival-now):null,etaSource:'published timetable'});
       }
-      return this.snapshot('departing',{call:c,d:a.d,speed:a.speed,door:a.door,visible:!occupied,eta:0,etaSource:'published timetable'});
+      return this.snapshot('departing',{call:c,d:a.d,speed:a.speed,door:a.door,visible:true,eta:0,etaSource:'published timetable'});
     }
-    if(occupied) {
-      a.door=0;
-      return this.snapshot('waiting',{call:c,eta,etaSource:'published timetable'});
-    }
-    const physical=this.berth-this.approach*(1-smooth(0,1,1-eta/this.lead));
     // Solve presentation motion independently of the GTFS clock. If the previous
     // train clears late this one can miss its visual boarding window, but its
     // published departure never slides later to accommodate the player.
-    this.roll(a,physical,this.limit,dt,true);
+    if(a.plan)advanceApproach(a,this.berth,dt);
+    else rollForward(a,this.berth,dt,this.limit,{stopAt:this.berth});
     const docked=this.berth-a.d<.065&&a.speed<.10;
     if(docked&&now>=c.arrival){
       a.d=this.berth;a.speed=0;a.door=Math.min(1,a.door+dt*.70);
@@ -155,6 +310,17 @@ class PlatformWait{
         remainingDwell:Math.max(0,c.closeAt-now),canBoard:a.door>=GATE&&c.closeAt-now>.85});
     }
     return this.snapshot('approach',{call:c,d:a.d,speed:a.speed,visible:true,eta,etaSource:'published timetable'});
+  }
+  holdApproach(a,dt,eta,etaSource,target=this.berth){
+    // A train can be seen closing up behind a vehicle in front, but its
+    // leading end must never enter the occupying train's rear envelope.
+    const heldAt=this.berth-this.half*2-18;
+    a.door=0;
+    const {call}=a;
+    if(a.d>heldAt)
+      return this.snapshot('waiting',{call,eta,etaSource});
+    rollForward(a,Math.min(target,heldAt),dt,this.limit,{stopAt:heldAt});
+    return this.snapshot('approach',{call,eta,etaSource,d:a.d,speed:a.speed,visible:true,behindTrain:true});
   }
   // Losing authority to board need not erase a standing consist. Hold its
   // last observed berth only until the map cutoff, never across a confirmed
@@ -175,28 +341,32 @@ class PlatformWait{
   liveUpdate(fleet,dt,occupied){
     let a=this.active;
     const current=this.liveMatches(fleet);
-    const forecast=current[0]??null;
+    const forecast=current.find(c=>c.confirmed)??current[0]??null;
     if(a){
-      const fit=current.find(c=>identity(c.vehicle)===identity(a.call.vehicle));
+      const originApproach=this.needsOriginRunway(a.call)&&!a.hadBerth;
+      const fit=current.find(c=>identity(c.vehicle)===identity(a.call.vehicle)&&
+        (!originApproach||c.confirmed||this.upstreamFix(c)!=null));
       const direct=fleet.find(v=>!v.isScheduled&&!v.manual&&identity(v)===identity(a.call.vehicle));
       const last=a.call.vehicle;
       if(fit&&fit.vehicle.updated>=last.updated)a.call=fit;
       const m=a.call;
       const moved=direct&&timestampValid(direct,this.wall)&&direct.updated>=last.updated&&
-        (direct.pathId!==m.path.id||((direct.reportedD??direct.d)>m.stop.d+13)||
+        (!originApproach||usableSnap(direct))&&
+        direct.pathId===m.path.id&&((direct.reportedD??direct.d)>m.stop.d+13||
         (a.hadBerth&&direct.updated>last.updated&&direct.status!=='STOPPED_AT'&&!berthReport(direct,m)));
       const fresh=!!fit&&fit.vehicle.updated>=last.updated&&timestampValid(fit.vehicle,this.wall);
       if(moved&&!a.departed)a.departed=this.wall;
       if(!fresh&&!a.departed){
         a.lost??=this.wall;
         a.door=Math.max(0,a.door-dt*.56);
-        a.speed=Math.max(0,a.speed-dt*1.05);
+        a.speed=0;
         // Preserve the original report's physical location; do not fabricate a
         // departure when the feed is unavailable. Let the HUD mark tracking lost.
         const replacement=current.find(c=>c.confirmed&&identity(c.vehicle)!==identity(last)&&c.vehicle.updated>last.updated);
         if(replacement){
           // The reports can miss the departure completely. A different
           // vehicle at the berth supersedes the last observation immediately.
+          this.excluded.add(identity(last));
           this.active=null;
           return this.liveUpdate(fleet,dt,occupied);
         }
@@ -211,9 +381,10 @@ class PlatformWait{
       }
       if(fresh)a.lost=null;
       if(a.departed){
+        if(occupied)return this.holdApproach(a,dt,0,'position estimate');
         a.door=Math.max(0,a.door-dt*.56);
-        if(!a.door)this.roll(a,this.berth+terminalClear,this.limit,dt,false);
-        if(a.d>=this.berth+this.clear||this.wall-a.departed>32){
+        if(!a.door)rollForward(a,this.berth+this.clear,dt,this.limit,{exit:!this.atTerminalEdge});
+        if(a.d>=this.berth+this.clear-.001){
           this.excluded.add(identity(a.call.vehicle));
           this.active=null;
           return this.snapshot('waiting',{call:forecast,eta:forecast?.eta??null,etaSource:forecast?'position estimate':null});
@@ -223,24 +394,33 @@ class PlatformWait{
     }
     if(!a){
       if(!forecast)return this.snapshot('waiting');
-      if(occupied||forecast.distance>this.approach+14||forecast.eta>this.lead+16){
+      const origin=this.needsOriginRunway(forecast);
+      const fix=origin&&!forecast.confirmed?this.upstreamFix(forecast):null;
+      const distanceToFix=this.berth-(fix??this.berth);
+      if((origin&&(occupied||!forecast.confirmed&&distanceToFix<12))||forecast.distance>this.approach+14||forecast.eta>this.lead+16){
         return this.snapshot('waiting',{call:forecast,eta:forecast.eta,etaSource:'position estimate'});
       }
       const age=clamp(this.wall-forecast.vehicle.updated,0,14);
       const moving=forecast.vehicle.status!=='STOPPED_AT';
       const velocity=moving?clamp(safeNum(forecast.vehicle.speed),0,this.limit):0;
-      // A fresh first sighting at the platform is already there. Replaying
-      // a manufactured 64 m approach consumes the entire real dwell.
-      const spawn=forecast.confirmed?0:clamp(forecast.distance-velocity*age,3,this.approach);
-      const speed=forecast.confirmed?0:Math.min(velocity,Math.sqrt(1.64*spawn));
-      this.active=a={call:forecast,d:this.berth-spawn,speed,door:forecast.confirmed?clamp(age*.70,0,1):0,
-        departed:null,lost:null,hadBerth:forecast.confirmed};
+      const opening=this.samples===1&&dt===0;
+      // First verified terminal sighting can be stationary, never a synthetic
+      // live shunt. Only an already-open view seed can inherit reported age
+      // as door motion; a late report starts from closed leaves.
+      const preset=!occupied&&forecast.confirmed&&(origin||opening);
+      const distance=Math.max(0,forecast.distance-velocity*age);
+      const reach=Math.max(0,this.berth-this.trackStart);
+      const spawn=preset?0:origin?distanceToFix:Math.min(reach,Math.max(this.approach,Math.min(this.approach+14,distance)));
+      const speed=preset?0:Math.min(this.limit,Math.sqrt(1.64*spawn),origin?velocity:Math.max(velocity,this.entrySpeed));
+      this.active=a={call:forecast,d:this.berth-spawn,speed,door:preset&&opening?clamp(age*.70,0,1):0,
+        departed:null,lost:null,hadBerth:preset};
     }
     const c=a.call,v=c.vehicle;
-    if(occupied) {
-      a.door=0;
-      return this.snapshot('waiting',{call:c,eta:c.eta,etaSource:'position estimate'});
-    }
+    const age=clamp(this.wall-v.updated,0,14);
+    const observedD=this.needsOriginRunway(c)&&c.path.id===this.path.id?this.run.frame.fromNative?.(c.raw):null;
+    const measuredSpeed=clamp(safeNum(v.speed),0,observedD==null?Infinity:this.limit);
+    const project=c.confirmed?this.berth:Math.min(this.berth-3,(observedD??this.berth-c.distance)+measuredSpeed*age);
+    if(occupied)return this.holdApproach(a,dt,c.eta,'position estimate',project);
     if((a.hadBerth&&v.status!=='STOPPED_AT'&&berthReport(v,c))||(!c.confirmed&&a.door>0)){
       a.door=Math.max(0,a.door-dt*.56);
       // Some trains report IN_TRANSIT_TO just before their GPS moves off the
@@ -248,31 +428,13 @@ class PlatformWait{
       if(v.speed>1&&a.hadBerth) a.departed??=this.wall;
       return this.snapshot(a.departed?'departing':'approach',{call:c,d:a.d,speed:a.speed,visible:true,door:a.door,eta:c.eta,etaSource:'position estimate'});
     }
-    const age=clamp(this.wall-v.updated,0,14);
-    const project=c.confirmed?this.berth:Math.min(this.berth-3,this.berth-c.distance+Math.max(0,safeNum(v.speed))*age);
-    if(c.confirmed&&this.berth-a.d>2){
-      // The next sampled fix has overtaken the smoothed position. Close
-      // the residual gap promptly; never extend a stop past a new report.
-      const gap=this.berth-a.d;
-      a.speed=Math.min(this.limit,Math.max(a.speed,gap/3.2));
-      a.d+=Math.min(gap,a.speed*dt);
-    }else this.roll(a,project,this.limit,dt,true);
+    rollForward(a,project,dt,this.limit,{stopAt:this.berth,observedStop:c.confirmed});
     if(c.confirmed&&this.berth-a.d<.065&&a.speed<.10){
       a.d=this.berth;a.speed=0;a.hadBerth=true;a.door=Math.min(1,a.door+dt*.70);
       return this.snapshot('boarding',{call:c,d:a.d,visible:true,door:a.door,eta:0,etaSource:'reported at station',
         canBoard:a.door>=GATE,remainingDwell:null});
     }
     return this.snapshot('approach',{call:c,d:a.d,speed:a.speed,visible:true,door:a.door,eta:c.eta,etaSource:'position estimate'});
-  }
-  roll(a,target,limit,dt,continual){
-    if(!(dt>0))return;
-    const gap=Math.max(0,target-a.d);
-    const room=Math.max(0,(continual?this.berth:target)-a.d);
-    const desired=Math.min(limit,Math.sqrt(2*.82*room),Math.sqrt(2*.98*gap));
-    const v=clamp(desired,a.speed-1.24*dt,a.speed+1.04*dt);
-    const step=Math.max(0,(a.speed+v)*dt*.5);
-    a.d+=Math.min(step,Math.max(0,(continual?this.berth:target)-a.d));
-    a.speed=gap<=step&&room<=step+.04?0:v;
   }
   board({now=this.wall,scheduleNow=this.scheduleTime}={}){
     now=Math.max(this.wall,safeNum(now,this.wall));

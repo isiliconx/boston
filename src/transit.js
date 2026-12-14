@@ -84,8 +84,14 @@ function matchingPath(network, entity, trip, stop, previous) {
       (stopMatch ? -38 : stopId ? 36 : 0) + (path.primary === false ? 12 : 0);
     if (previous?.pathId === path.id && !exactPattern) score -= 22;
     if (stopMatch && a.current_status === 'STOPPED_AT') {
-      score += Math.min(100, Math.abs(stopMatch.d - result.d) * 0.7);
-      if (Math.abs(stopMatch.d - result.d) <= 80) result.d = stopMatch.d;
+      // Some underground reports use the published GTFS stop coordinate,
+      // not the centre of the boarding island. A tightly matched coordinate
+      // counts only with an explicit STOPPED_AT at that same child stop.
+      const published=stopId===stopMatch.id&&Number.isFinite(stopMatch.gtfsProjectionD)&&
+        Math.abs(result.d-stopMatch.gtfsProjectionD)<12&&result.distance<18;
+      const error=published?0:Math.abs(stopMatch.d-result.d);
+      score += Math.min(100,error*.7);
+      if(error<=80)result.d=stopMatch.d;
     }
     candidates.push({pathId:path.id, ...result, score, stationId: stopMatch?.parentId ?? null, stopId:stopMatch?.id ?? stopId});
   }

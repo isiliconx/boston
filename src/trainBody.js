@@ -3,14 +3,16 @@ import {carSideX,insideFloor,sideDoors} from './trainSpec.js';
 import {externalStyle,exteriorMaterials,frontOffset,sideServiceHatch,isCrrcStock,crrcSkirtHatch} from './trainExterior.js';
 import {trainStair} from './train-stairs.js';
 import {doorPortal,doorSill,pocketDoor} from './train-door.js';
+import {trimWindow,printedWindowCards} from './train-saloon-details.js';
 import {saloonWindow,addSaloonReveal,doorWindowOpening,addDoorReveal} from './window-reveal.js';
+import {PCC_BELT,pccSideMarkings,pccRoofVent,pccPortal} from './pcc-trim.js';
 
 const HALF_GAUGE=.7175;
 export const bodyHalf=p=>p.length*.5-(p.heritage?.12:.19);
 export const roofY=(p,u)=>p.shoulder+(p.H-p.shoulder)*Math.pow(Math.max(0,1-u*u),p.heritage?.724:p.id==='type9'?.68:.59);
 export const cabOffset=p=>p.id==='pcc'?1.57:p.articulated?1.42:1.99;
 const band=p=>externalStyle(p).band;
-const shellAt=(p,m,y)=>y>band(p)[0]&&y<band(p)[1]?m.exteriorColor:m.shell;
+const shellAt=(p,m,y)=>y>band(p)[0]&&y<band(p)[1]?(p.id==='pcc'?m.pccOrange:m.exteriorColor):m.shell;
 const skinLivery=(b,p,m,s,lo,hi,z0,z1,off=0)=>{
   const ys=[lo,...band(p).filter(y=>y>lo&&y<hi),hi];
   for(let i=1;i<ys.length;i++)skin(b,p,shellAt(p,m,(ys[i-1]+ys[i])*.5),s,ys[i-1],ys[i],z0,z1,off);
@@ -69,8 +71,14 @@ function sideRun(batch,m,p,at,s,lo,hi,cabFront,cabBack,lowDetail){
   const type9=p.id==='type9',type7=p.id==='type7',type8=p.id==='type8';
   skinLivery(batch,p,m,s,p.sill,wb,lo,hi);
   if(p.heritage) {
-    skin(batch,p,m.exteriorDark,s,upper-.010,upper+.021,lo,hi,.016);
-    skin(batch,p,m.exteriorGrey,s,upper+.010,upper+.020,lo,hi,.021);
+    const {low,high,redLow}=PCC_BELT;
+    skin(batch,p,m.pccMaroon,s,low,high,lo,hi,.008);
+    skin(batch,p,m.pccMaroonShadow,s,low,redLow,lo,hi,.011);
+    skin(batch,p,m.exteriorDark,s,p.shoulder-.027,p.shoulder-.009,lo,hi,.010);
+    skin(batch,p,m.exteriorGrey,s,p.shoulder-.009,p.shoulder-.002,lo,hi,.009);
+    skin(batch,p,m.exteriorDark,s,p.sill+.142,p.sill+.184,lo+.011,hi-.011,.014);
+    skin(batch,p,m.exteriorGrey,s,p.sill+.172,p.sill+.184,lo+.011,hi-.011,.019);
+    pccSideMarkings(batch,m,p,at,s,lo,hi,!lowDetail);
   } else if(type7){
     skin(batch,p,m.exteriorGrey,s,upper+.008,upper+.026,lo,hi,.010);
   } else {
@@ -125,9 +133,10 @@ function sideRun(batch,m,p,at,s,lo,hi,cabFront,cabBack,lowDetail){
     }
     if(!p.heritage&&!lowDetail){
       batch.box(m.ivory,s*(carSideX(p,wt+.10)-.12),wt+.105,c,.059,.163,Math.min(.50,b-a));
-      batch.box(m.silver,s*(carSideX(p,wb)-.08),wb-.027,c,.03,.021,b-a+.10);
+      trimWindow(batch,m,p,s,a,b,!lowDetail);
     }
   }
+  if(!lowDetail)printedWindowCards(batch,m,p,at,s,lo,hi,ws);
   const clen=hi-lo, mid=(hi+lo)*.5;
   if(isCrrcStock(p)&&clen>1.58&&!lowDetail){
     const z=mid+(mid<0?.11:-.14);
@@ -153,13 +162,13 @@ function sideRun(batch,m,p,at,s,lo,hi,cabFront,cabBack,lowDetail){
       for(const z1 of [-p.wheelbase,p.wheelbase]){
         if(z1<lo||z1>hi)continue;
         const e0=Math.max(lo+.054,z1-.91),e1=Math.min(hi-.054,z1+.91);
-        if(e0>lo+.32)batch.shape(m.exteriorColor,[[lo+.07,p.sill+.04],[e0,p.sill+.04],[e0-.16,y],[lo+.18,y]],[],pr2);
-        if(e1<hi-.32)batch.shape(m.exteriorColor,[[e1,p.sill+.04],[hi-.07,p.sill+.04],[hi-.15,y],[e1+.15,y]],[],pr2);
+        if(e0>lo+.32)batch.shape(p.heritage?m.pccOrange:m.exteriorColor,[[lo+.07,p.sill+.04],[e0,p.sill+.04],[e0-.16,y],[lo+.18,y]],[],pr2);
+        if(e1<hi-.32)batch.shape(p.heritage?m.pccOrange:m.exteriorColor,[[e1,p.sill+.04],[hi-.07,p.sill+.04],[hi-.15,y],[e1+.15,y]],[],pr2);
       }
-      if(![-p.wheelbase,p.wheelbase].some(z=>z>=lo&&z<=hi))batch.shape(m.exteriorColor,out,[],pr2);
+      if(![-p.wheelbase,p.wheelbase].some(z=>z>=lo&&z<=hi))batch.shape(p.heritage?m.pccOrange:m.exteriorColor,out,[],pr2);
     }
   }
-  if(hi-lo>2.0) {
+  if(!p.heritage&&hi-lo>2.0) {
     const addId=(cabFront&&lo<-p.length*.28)||(cabBack&&hi>p.length*.28);
     if(addId)silk(batch,at,'sideSerial',[s*(carSideX(p,wt+.19)+.016),wt+.19,(lo+hi)*.5],.48,.165,[0,0,-s]);
   }
@@ -264,14 +273,25 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail,doorOrdinal,detail
     // Two folding panels on each jamb of the single right-side entrance.
     const winLo=p.windowBottom-.040,winHi=top-.09;
     const hingeX=s*(carSideX(p,winLo)-.043);
+    pccPortal(batch,m,p,z,low,top,hingeX,detail);
     const slab=(B,u,v)=>{
-      const window=rrect(u+.033,winLo,v-.033,winHi,.025);
-      B.shape(m.exteriorColor,rrect(u,low+.012,v,winLo-.037,.012),[],(z0,y)=>[hingeX+s*.010,y,z0]);
-      B.shape(m.shell,rrect(u,winLo-.037,v,top-.014,.017),[window],(z0,y)=>[hingeX+s*.010,y,z0]);
-      B.shape(m.ivory,rrect(u,low+.012,v,top-.014,.018),[window],(z0,y)=>[hingeX-s*.043,y,z0]);
-      frame(B,m.rubber,u+.022,winLo-.009,v-.022,winHi+.009,.041,.019,(z0,y)=>[hingeX+s*.015,y,z0]);
-      B.shape(m.glass,rrect(u+.039,winLo+.006,v-.039,winHi-.006,.018),[],(z0,y)=>[hingeX-s*.011,y,z0]);
-      B.box(m.rubber,hingeX+s*.012,winLo-.034,(u+v)*.5,.020,.022,v-u);
+      const window=rrect(u+.034,winLo,v-.034,winHi,.043);
+      const foot=rrect(u+.055,low+.204,v-.055,winLo-.156,.057);
+      const outer=(z0,y)=>[hingeX+s*.010,y,z0];
+      const inside=(z0,y)=>[hingeX-s*.043,y,z0];
+      B.shape(m.pccOrange,rrect(u,low+.012,v,PCC_BELT.seam,.011),[foot],outer);
+      B.shape(m.shell,rrect(u,PCC_BELT.seam,v,top-.014,.011),[window],outer);
+      B.shape(m.ivory,rrect(u,low+.012,v,top-.014,.013),[window,foot],inside);
+      B.box(m.pccMaroon,hingeX+s*.016,(PCC_BELT.high+PCC_BELT.low)*.5,(u+v)*.5,.011,PCC_BELT.high-PCC_BELT.low,v-u-.006);
+      B.box(m.pccMaroonShadow,hingeX+s*.020,(PCC_BELT.low+PCC_BELT.redLow)*.5,(u+v)*.5,.008,PCC_BELT.redLow-PCC_BELT.low,v-u-.006);
+      frame(B,m.rubber,u+.025,winLo-.010,v-.025,winHi+.011,.048,.015,(z0,y)=>[hingeX+s*.016,y,z0]);
+      frame(B,m.rubber,u+.045,low+.194,v-.045,winLo-.145,.061,.017,(z0,y)=>[hingeX+s*.015,y,z0]);
+      B.shape(m.glass,rrect(u+.039,winLo+.004,v-.039,winHi-.004,.035),[],(z0,y)=>[hingeX-s*.012,y,z0]);
+      B.shape(m.pccDoorGlass,foot,[],(z0,y)=>[hingeX-s*.014,y,z0]);
+      B.box(m.exteriorGrey,hingeX+s*.004,low+.071,(u+v)*.5,.011,.031,v-u-.012);
+      if(detail)for(let j=0;j<4;j++){
+        B.box(m.exteriorDark,hingeX-s*.020,low+.305+j*.135,(u+v)*.5,.011,.008,v-u-.118);
+      }
       B.box(m.rubber,hingeX-s*.002,low+.47,v-.003,.029,.89,.009);
     };
     for(const dir of [-1,1]){
@@ -289,7 +309,7 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail,doorOrdinal,detail
         }
       }
       const fold={x:hingeX,z:edge,pin:split};
-      doors.push({batch:A,inner:B,s,dir,fold});
+      doors.push({batch:A,inner:B,s,dir,z,fold});
     }
     return;
   }
@@ -305,7 +325,7 @@ function doorway(batch,m,p,at,s,z,leafBuckets,doors,lowDetail,doorOrdinal,detail
     const leaf=leafBuckets.get(dir);
     if(pocketDoor(p)&&!lowDetail)leaf.pocketLimit=dir<0?a:b;
     leaf.shape(p.id==='type9'?m.exteriorColor:p.heavyOld||p.id==='type7'?m.shell:m.silver,outer,[hole],(z0,y)=>[xb(y)-s*.018,y,z0]);
-    leaf.shape(p.id==='red'||p.id==='orange'||p.id==='blue'?m.leaf:m.ivory,outer,[rrect(...cut.open,cut.n)],(z0,y)=>[ip(y)+s*.027,y,z0]);
+    leaf.shape(p.id==='red'||p.id==='orange'||p.id==='blue'||!lowDetail&&(p.id==='type8'||p.id==='red18')?m.leaf:m.ivory,outer,[rrect(...cut.open,cut.n)],(z0,y)=>[ip(y)+s*.027,y,z0]);
     frame(leaf,m.rubber,edge0+.062,winLo-.009,edge1-.062,winHi+.009,r+.011,.036,(z0,y)=>[xb(y)-s*.004,y,z0]);
     addDoorReveal({b:leaf,m,p,s,cut});
     leaf.shape(m.glass,rrect(edge0+.088,winLo+.011,edge1-.088,winHi-.011,r-.016),[],(z0,y)=>[xg(y),y,z0]);
@@ -378,16 +398,22 @@ export function sectionBody({staticBatch:batch,m,p,atlas,doors,lo,hi,cabFront=fa
   const lowDetail=detail==='low';
   for(const side of [-1,1]){
     const s=side,D=sideDoors(p,s).filter(z=>z>=lo && z<=hi);
-    const leaves=new Map([[-1,new Batch()],[1,new Batch()]]);
+    // The Siemens train has individually released door pairs at Bowdoin.
+    // Distant stock keeps its existing two batches per side.
+    const selective=p.id==='blue'&&!lowDetail;
+    const store=()=>new Map([[-1,new Batch()],[1,new Batch()]]);
+    const leaves=selective?null:store();
     let cursor=lo;
     for(const [doorOrdinal,z] of D.entries()) {
       const low=z-p.doorW*.5;
       if(low>cursor)sideRun(batch,m,p,atlas,s,cursor,low,cabFront,cabBack,lowDetail);
-      doorway(batch,m,p,atlas,s,z,leaves,doors,lowDetail,doorOrdinal,detail==='high');
+      const local=selective?store():leaves;
+      doorway(batch,m,p,atlas,s,z,local,doors,lowDetail,doorOrdinal,detail==='high');
+      if(selective)for(const [dir,b] of local)doors.push({batch:b,s,dir,z,distance:p.doorW*.49});
       cursor=z+p.doorW*.5;
     }
     if(cursor<hi)sideRun(batch,m,p,atlas,s,cursor,hi,cabFront,cabBack,lowDetail);
-    if(D.length&&!p.heritage)for(const [dir,b] of leaves)doors.push({batch:b,s,dir,distance:p.doorW*.49,pocket:pocketDoor(p)&&!lowDetail});
+    if(leaves&&D.length&&!p.heritage)for(const [dir,b] of leaves)doors.push({batch:b,s,dir,distance:p.doorW*.49,pocket:pocketDoor(p)&&!lowDetail});
   }
   const stairways=stairsFor(p,lo,hi);
   deckWithWells(batch,m.primer,stairways,Math.min(p.sill+.026,p.floor-.052),.099,p.width-.258,lo,hi);
@@ -613,10 +639,7 @@ function grille(b,m,x,y,z,W,L,offset) {
 export function overheadEquipment(b,m,p,lo,hi,detail=true) {
   exteriorMaterials(m,p);
   if(p.heritage){
-    b.round(m.roof,0,p.H-.048,0,1.37,.169,4.24,.073);
-    b.round(m.exteriorGrey,0,p.H+.023,0,1.05,.093,3.71,.042);
-    b.rod(m.primer,[.04,p.H+.02,-2.04],[.04,p.H+.056,4.13],.026,7);
-    for(const z of [-3.0,-1.96,3.23,4.15])b.rod(m.exteriorDark,[-.047,p.H-.006,z],[.047,p.H-.006,z],.031,7);
+    pccRoofVent(b,m,p,detail);
     return;
   }
   const mid=(lo+hi)/2, L=hi-lo;

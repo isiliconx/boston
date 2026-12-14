@@ -65,9 +65,10 @@ const finish=`
  }else{ // Fluted rubber runner, directional grain; no extra geometric grooves.
   float ridges=.84+.16*cos(P.x*1332.);
   float alias=1.-smoothstep(.2,.78,fwidth(P.x)*114.);
-  float broad=(1.-smoothstep(.14,.88,abs(P.x)));
+  float broad=1.-smoothstep(.14,.88,abs(P.x));
+  float spotted=.915+.125*pccFleck(floor(P.xz*54.));
   outgoingLight=(outgoingLight*.9+diffuseBounce*.63+vec3(.018,.012,.007))
-   *mix(1.,ridges,alias)*(.86+.18*wear)+lustre*.30*(.45+broad*.55);
+   *mix(1.,ridges,alias)*(.86+.18*wear)*spotted+lustre*.30*(.45+broad*.55);
  }
  #include <opaque_fragment>
 `;
@@ -89,14 +90,14 @@ export function tulipPccMaterials(){
  const physical=(name,color,roughness,metalness,clearcoat,K,shine)=>response(
   new T.MeshPhysicalMaterial({name,color,roughness,metalness,clearcoat,clearcoatRoughness:roughness*.59,envMapIntensity:1.03,side:T.DoubleSide}),K,roughness,shine);
  return {
-  pccEnamel:physical('PCC honey-cream baked enamel',0xd4aa6d,.209,.15,.76,1,.64),
-  pccCove:physical('PCC amber wagon-roof lining',0xaa7840,.219,.13,.77,5,.74),
-  pccCasing:physical('PCC satin-painted saloon cases',0xab8d60,.393,.23,.43,1,.25),
-  pccFiberglass:physical('PCC dark bottle-green fiberglass',0x122d28,.175,.094,.91,2,.48),
-  pccInsert:physical('PCC graphite-green seat cushion',0x203830,.292,.05,.68,2,.25),
+  pccEnamel:physical('PCC honey-cream baked enamel',0xb4a187,.241,.15,.76,1,.64),
+  pccCove:physical('PCC amber wagon-roof lining',0x9b8167,.303,.13,.77,5,.74),
+  pccCasing:physical('PCC satin-painted saloon cases',0x948873,.493,.23,.43,1,.25),
+  pccFiberglass:physical('PCC dark bottle-green fiberglass',0x0c211d,.189,.094,.91,2,.48),
+  pccInsert:physical('PCC graphite-green seat cushion',0x13201f,.268,.05,.68,2,.25),
   pccChrome:physical('PCC saloon polished ring and rail chrome',0xd9d6cc,.132,.87,.59,3,.77),
-  pccRunner:physical('PCC fluted charcoal and brown rubber',0x302925,.630,.018,.11,4,.11),
-  pccTungsten:new T.MeshStandardMaterial({name:'PCC warm opal globe',color:0xffedcb,emissive:0xffcb7c,emissiveIntensity:3.25,roughness:.28}),
+  pccRunner:physical('PCC fluted charcoal and brown rubber',0x201f1e,.650,.018,.11,4,.11),
+  pccTungsten:new T.MeshStandardMaterial({name:'PCC warm opal globe',color:0xffedcb,emissive:0xffca89,emissiveIntensity:2.86,roughness:.28}),
  };
 }
 function curvedRoof(b,m,a,z,detail){

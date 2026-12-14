@@ -1,14 +1,17 @@
+import {rampTour,rampGuide} from './harvard-walk.js';
+import {alternateRamp,approachOpening,arrivalOpening,enteringOpening,openingChoice,portalFor} from './access-walk.js';
+import {openingAxis,openingPoint,openingCoordinates,doorwayLimit} from './station-openings.js';
 import {canPrepare,passageBatches} from './program-prep.js';
 import {connectingLabel} from './connection-board.js';
 import {transferOptions} from './interchanges.js';
 import {TransferUI} from './transfer-ui.js';
-import {approachTransfer,lengthOfWalk,passageMotion,planArrival,waitingMark,alongPlatform} from './transfer-walk.js';
+import {lengthOfWalk,passageMotion,planArrival,waitingMark,alongPlatform} from './transfer-walk.js';
 import {createInterchangeHall} from './interchange-hall.js';
-import {availableVisits,visitApproach} from './visit-approach.js';
+import {availableVisits} from './visit-approach.js';
 import {createStationVisit} from './station-farehall.js';
 import {exploreMotion} from './visit-profile.js';
 import {hasPorterFlight} from './porter-flight.js';
-import {pathToDoor} from './walking.js';
+import {carCenter,pathToDoor} from './walking.js';
 import {routeAcross,farSide} from './island-journey.js';
 import {scheduledPlatformCalls} from './transit.js';
 import {routeName} from './service.js';
@@ -25,6 +28,7 @@ const eta=s=>!Number.isFinite(s)?'':s<=0?'due':s<60?Math.ceil(s)+' sec':Math.cei
 export class TransferController{
  constructor(journey){
   this.j=journey;this.ui=new TransferUI();this.walk=null;
+  journey.w.onOpening=q=>this.startAtSign(q);
  }
  get active(){return Boolean(this.walk)}
  from(){
@@ -37,17 +41,52 @@ export class TransferController{
   const {g,island,a}=this.j;
   if(!a.outside)return [];
   const {path,stop}=this.from(),key=[path.id,stop.id,a.side,!!island].join('/');
-  if(this.cache?.key!==key){
-   const list=transferOptions(g.network,path,stop,{islandReady:!!island,sourceSide:a.side});
+  if(this.cache?.key!==key)this.cache={key,list:this.optionsAt(a,path,stop,!!island)};
+  return this.cache.list;
+ }
+ optionsAt(a,path,stop,islandReady){
+   const {g}=this.j;
+   const list=transferOptions(g.network,path,stop,{islandReady,sourceSide:a.side});
    for(const option of availableVisits(path,stop,a)){
     const to=new Set(g.network.paths.filter(p=>p.direction===path.direction&&p.stops.slice(0,-1).some(s=>s.id===stop.id)).map(p=>p.headsign));
     const returnSign=!to.size?'RETURN TO PLATFORM':path.route==='Red'&&to.has('Braintree')&&to.has('Ashmont')?
      'ASHMONT & BRAINTREE':to.size>3?'RETURN TO PLATFORM':Array.from(to).join(' / ').toUpperCase();
     list.push({...option,destination:option.title,fromStation:stop.name,pathways:option.steps,returnSign});
    }
-   this.cache={key,list};
+   return list;
+ }
+ // Warm only the likely first entrance. The prepared walk owns geometry,
+ // not authority to change platforms or keep a live train waiting. Its
+ // service clock is created again at first use.
+ prepareEntrance(guided=null){
+  const {g,w}=this.j,{run}=g,stop=run.stop,path=run.path;
+  if(!stop||!run.docked||w.view!=='passenger'||!w.train||this.walk||this.peek||this.ready)return;
+  const nav=w.stationNav(stop);
+  if(!nav?.portals.length)return;
+  const side=run.side||nav.preferredSide;
+  const d=carCenter(w.train,run.d,w.carIndex);
+  const person={station:stop,nav,side,d,outside:true};
+  const list=this.optionsAt(person,path,stop,true);
+  const matching=nav.portals.filter(q=>q.side===side)
+   .sort((a,b)=>Math.abs(a.d-d)-Math.abs(b.d-d));
+  const q=guided==='ramps'?matching.find(q=>q.special==='ramp'):
+   guided==='escalator'?matching.find(q=>hasPorterFlight(openingChoice(q,list)??{})):
+   matching.find(q=>Math.abs(q.d-d)<12.9);
+  if(!q)return;
+  const option=openingChoice(q,list);
+  if(!option)return;
+  const state=this.createWalk(option,q,false,{from:{path,route:path.route,stop},list});
+  if(!state?.hall)return;
+  this.ready=state;
+  return state;
+ }
+ dropReady(){
+  if(this.ready){
+   const state=this.ready;this.ready=null;
+   this.j.w.releaseThreshold?.(state);
+   state.hall?.dispose();
+   state.stagedRail?.dispose();
   }
-  return this.cache.list;
  }
  button(){
   const {a}=this.j;
@@ -77,10 +116,128 @@ export class TransferController{
  watch(option){
   this.goal=option;this.cache=null;this.nextCheck=-Infinity;
  }
+ startHarvardRamps(){
+  const options=this.options(),idx=options.findIndex(o=>o.kind==='visit'&&o.threshold.gateId==='harsq-071');
+  if(idx<0||this.active||this.j.a.cross)return;
+  this.list=options;this.start(idx);
+  if(this.walk?.target&&this.walk.rampLane)this.walk.rampTour=true;
+ }
  startEscalator(){
   const options=this.options(),idx=options.findIndex(o=>o.kind==='visit'&&hasPorterFlight(o));
   if(idx<0||this.active||this.j.a.cross)return;
   this.list=options;this.start(idx,true);
+ }
+ // Build one visible opening in advance. No service is placed or removed by
+ // looking through it, and the route planner is never consulted by movement.
+ releasePreview(except=null){
+  const p=this.peek;
+  if(p&&p!==except){p.hall?.dispose();p.stagedRail?.dispose();this.j.w.releaseThreshold?.(p)}
+  this.peek=null;
+  if(this.j.w.threshold===p)this.j.w.threshold=null;
+ }
+ createWalk(option,q=null,escalator=false,preflight=null){
+  const j=this.j,{w,a,g}=j,from=preflight?.from??this.from(),visit=option.kind==='visit';
+  const deck=option.access==='along-platform';
+  const input=g.platformInputs();
+  const setup={...w.data,service:j.service,mode:j.live?'live':'schedule',now:input.now,scheduleNow:j.scheduleNow};
+  const alt=q?alternateRamp(q,preflight?.list??this.options()):null;
+  const arrival=visit?alt:option;
+  const destination=arrival?planArrival(arrival,setup):null;
+  if(arrival&&!destination)return null;
+  const target=deck?alongPlatform(option,g.run,a,destination,setup):destination;
+  if(deck&&!target)return null;
+  const connection=q?{start:q,end:target?arrivalOpening(target,from,q):null}:null;
+  if(connection&&target&&!connection.end)return null;
+  const buildHall=visit?createStationVisit:createInterchangeHall;
+  const hall=deck?null:buildHall({from,option,connection,quality:w.quality,reduced:w.reduced,data:w.data,skySource:w.atmo?.sky,
+   readPlatform:()=>j.current});
+  const rampLane=hall?.profile?.ramps?.source;
+  const state={option,arrival,from,connection,target,hall,deck,visit,step:0,x:rampLane?.x??0,rampLane,stage:'approach',
+    sourceLimit:q?doorwayLimit(q):null,targetLimit:connection?.end?doorwayLimit(connection.end):null,
+    escalator:Boolean(escalator&&visit&&hall?.profile.shaft),shaftClock:0,
+    auto:true,back:false,turning:false};
+  if(hall&&canPrepare(w.renderer))state.warm=passageBatches(hall.scene);
+  return state;
+ }
+ through(q,option=openingChoice(q,this.options())){
+  if(!option)return null;
+  const old=this.peek;
+  if(old&&old.connection.start===q&&old.option.id===option.id&&old.from.stop===this.from().stop)return old;
+  this.releasePreview();
+  if(this.ready){
+   const ready=this.ready,j=this.j;
+   if(ready.connection.start===q&&ready.option.id===option.id&&ready.from.stop.id===this.from().stop.id){
+    this.ready=null;this.peek=ready;
+    if(ready.target){
+     const {run,stop}=ready.target;
+     run.serviceTime=j.scheduleNow;
+     ready.target.wait=j.service.wait({run,stop,mode:j.live?'live':'schedule',now:j.g.platformInputs().now,scheduleNow:j.scheduleNow});
+    }
+    return ready;
+   }
+   this.dropReady();
+  }
+  const p=this.createWalk(option,q);
+  if(p)this.peek=p;
+  return p;
+ }
+ seeOpening(dt){
+  const j=this.j,{a,w,g}=j;
+  if(!a.outside||a.cross||this.walk||!a.nav?.portals.length||a.target&&!a.target.platformWalk){
+   if(this.peek)this.releasePreview();
+   return;
+  }
+  let best=null,cost=Infinity;
+  for(const q of a.nav.portals){
+   if(q.side!==a.side||Math.abs(q.d-a.d)>13)continue;
+   const pt=openingCoordinates(q,a.d,a.x),d=Math.hypot(pt.s,pt.x);
+   if(pt.s>.12||d>12.5)continue;
+   const face=(-(q.x-a.x)*Math.sin(w.pan)+(q.d-a.d)*Math.cos(w.pan))/Math.max(.05,d);
+   const aligned=pt.s<-.05&&Math.abs(pt.x)<q.width*.51+.81*Math.abs(pt.s);
+   if(d>1.44&&(!aligned||face<.33))continue;
+   const prio=d+.66*(1-face)-(q===this.peek?.connection.start?1.2:0);
+   if(prio<cost){best=q;cost=prio}
+  }
+  if(!best){
+   if(this.peek&&dist(a,this.peek.connection.start)>15)this.releasePreview();
+   w.threshold=null;return;
+  }
+  const p=this.through(best);
+  if(!p)return;
+  w.threshold=p;
+  p.target?.wait.update({...g.platformInputs(),scheduleNow:j.scheduleNow,occupied:false,dt});
+ }
+ startAtSign(q){
+  const {a,g}=this.j;
+  if(!a.outside||a.cross||this.walk||g.paused||this.ui.modal.open||a.side!==q.side)return;
+  const current=this.options(),choice=openingChoice(q,current);
+  if(!choice)return;
+  this.list=current;this.start(current.indexOf(choice));
+ }
+ enter(state,at={s:0,x:0}){
+  const j=this.j,{a,w,g}=j,q=state.connection.start;
+  this.releasePreview(state);
+  this.walk=state;w.threshold=null;w.passage=state;
+  state.stage='passage';state.drawTime=undefined;
+  state.step=at.s;state.x=at.x+(state.rampLane?.x??0);
+  state.entryYaw=openingAxis(q).yaw;
+  w.pan=wrap(w.pan-state.entryYaw);
+  state.turning=state.auto&&Math.abs(w.pan)>.035;
+  a.cancel();a.sync(null);j.turnAt=null;
+  g.caption=null;g.pending.length=0;g.guideDismissed=true;g.dirty=true;
+  this.hud();
+ }
+ walkIn(before,input){
+  const j=this.j,{a,w,g}=j;
+  if(!a.outside||a.cross||this.walk||g.paused)return false;
+  const at=enteringOpening(a,before,input,w.pan);
+  if(!at)return false;
+  const s=this.through(at.q);
+  if(!s)return false;
+  const landing=openingPoint(at.q);
+  s.approach={landing,path:[],length:0,q:at.q};s.origin=landing;
+  s.auto=false;
+  this.enter(s,at);g.renderStatic();return true;
  }
  start(idx,escalator=false){
   const option=this.list?.[idx],j=this.j,{g,w,a}=j;
@@ -95,27 +252,19 @@ export class TransferController{
   if(option.access==='island'&&j.island){
    this.watch(option);j.crossIsland();return;
   }
-  const input=g.platformInputs();
-  const setup={...w.data,service:j.service,mode:j.live?'live':'schedule',now:input.now,scheduleNow:j.scheduleNow};
-  const visit=option.kind==='visit';
-  const destination=visit?null:planArrival(option,setup);
-  if(!visit&&!destination){toast('A usable boarding platform is not available for this route.');return}
-  const deck=option.access==='along-platform';
-  const target=deck?alongPlatform(option,g.run,a,destination,setup):destination;
-  const from=this.from();
-  const approach=visit?visitApproach(option,a,{stop:from.stop}):deck?target?.approach:approachTransfer(a.nav,a);
+  const deck=option.access==='along-platform',q=deck?null:portalFor(a.nav,a.side,option);
+  if(!deck&&!q){toast('That passage is not on this side of the platform.');return}
+  const s=q?this.through(q,option):this.createWalk(option);
+  if(!s){toast('A usable boarding platform is not available for this route.');return}
+  const approach=deck?s.target.approach:approachOpening(a,q);
   if(!approach){toast('Move a little farther along the platform for a clear path.');return}
-  const buildHall=visit?createStationVisit:createInterchangeHall;
-  const hall=deck?null:buildHall({from,option,quality:w.quality,reduced:w.reduced,data:w.data,skySource:w.atmo?.sky,
-   readPlatform:()=>j.current});
-  this.walk={option,from,approach,target,hall,deck,visit,step:0,x:0,stage:'approach',
-   escalator:Boolean(escalator&&visit&&hall?.profile.shaft),shaftClock:0,
-   auto:true,back:false,turning:false,origin:visit?{d:a.d,x:a.x,y:a.y,side:a.side}:null};
+  this.releasePreview(s);
+  s.origin=s.visit?{d:a.d,x:a.x,y:a.y,side:a.side}:null;
+  s.approach=approach;
+  s.escalator=Boolean(escalator&&s.visit&&s.hall?.profile.shaft);
+  this.walk=s;w.threshold=q?s:null;
   j.clear();a.cancel();
   this.headTo(approach.path,deck);
-  // The initial platform walk buys time to link the different passage light
-  // model. Don't wait here: doors, announcements and movement remain live.
-  if(hall&&canPrepare(w.renderer))this.walk.warm=passageBatches(hall.scene);
   g.caption=null;g.pending.length=0;g.guideDismissed=true;
   g.dirty=true;g.renderStatic();this.hud();
  }
@@ -138,7 +287,7 @@ export class TransferController{
    this.reverse();return;
   }
   if(s.stage==='approach'){
-   const current=s.visit&&!s.rejoining?visitApproach(s.option,a,{stop:this.from().stop}):null;
+   const current=s.connection&&!s.rejoining?approachOpening(a,s.connection.start):null;
    if(s.visit&&!s.rejoining&&!current){toast('Step away from the obstruction first.');return}
    if(current)s.approach=current;
    const path=current?.path??pathToDoor(a.nav,a,s.approach.landing,a.side);
@@ -146,7 +295,7 @@ export class TransferController{
    this.headTo(path,s.deck);
   }else{
    if(!s.visit)s.back=false;
-   s.turning=Math.abs(wrap((s.back?Math.PI:0)-w.pan))>.018;
+   s.turning=!(s.rampTour&&s.turnProgress!=null)&&Math.abs(wrap((s.back?Math.PI:0)-w.pan))>.018;
   }
   s.auto=true;
  }
@@ -160,7 +309,7 @@ export class TransferController{
    g.dirty=true;
    return;
   }
-  s.atGate=false;s.back=!s.back;s.turning=s.auto=true;g.dirty=true;
+  s.rampTour=false;s.atGate=false;s.back=!s.back;s.turning=s.auto=true;g.dirty=true;
  }
  action(name,button){
   if(name==='transfers')this.choose();
@@ -196,7 +345,10 @@ export class TransferController{
     else s.warm=null;
    }
    a.sync(null);
-   if(manual){s.auto=false;a.cancel()}
+   if(manual){
+    if(s.connection){s.auto=false;this.finish(false);j.motion(dt);return}
+    s.auto=false;a.cancel()
+   }
    if(s.auto&&!a.target){
     const path=pathToDoor(a.nav,a,s.approach.landing,a.side);
     if(path?.length)this.headTo(path,s.deck);else s.auto=false;
@@ -204,13 +356,15 @@ export class TransferController{
    const step=a.go(dt,{...input,pan:w.pan,brisk});w.pan=step.pan;
    if(step.outcome?.kind==='blocked'){s.auto=false;toast('Walk around the obstruction, or tap Auto-walk.')}
    const d=dist(a,s.approach.landing);
-   if(d>.41&&step.outcome?.kind!=='positioned')return;
-   a.cancel();j.clear();
+   if(d>(s.connection&&!s.rejoining?.011:.41)&&step.outcome?.kind!=='positioned')return;
+   a.cancel();if(s.auto)j.clear();
    if(s.rejoining){this.finish(false);return}
    if(s.deck){this.finish(true);return}
-   s.stage='passage';w.pan=w.tilt=0;w.zoom=1;
-   w.passage=s;
-   g.caption=null;g.pending.length=0;
+   if(s.connection){
+    const r=openingCoordinates(s.connection.start,a.d,a.x);
+    if(Math.abs(r.x)>=s.sourceLimit+.001||Math.abs(r.s)>.065){s.auto=false;return}
+    this.enter(s,{x:r.x,s:Math.max(0,r.s)});
+   }
    return;
   }
   if(s.turning&&!manual){
@@ -221,8 +375,14 @@ export class TransferController{
     w.pan=wrap(w.pan+Math.sign(delta)*Math.min(Math.abs(delta),dt*3.6));a.speed=0;return;
    }
   }
-  const r=(s.visit?exploreMotion:passageMotion)(s,{dt,...input,pan:w.pan,brisk});
-  if(r.first)toast(s.hall.profile.paid?'Fare gates · Turn back to stay inside.':'Station exit · Turn back for the platform.',3100);
+  const before=s.step;
+  const r=(s.rampTour?rampTour:s.visit?exploreMotion:passageMotion)(s,{dt,...input,pan:w.pan,brisk});
+  if(r.pan!=null)w.pan=r.pan;
+  if(manual&&s.rampLane&&!s.atGate){
+   if(Math.abs(s.step-before)>.0001)s.back=s.step<before;
+   s.turnProgress=undefined;
+  }
+  if(r.first)toast(s.rampLane?'Both ramps are open. Follow the signs for your train.':s.hall.profile.paid?'Fare gates · Turn back to stay inside.':'Station exit · Turn back for the platform.',3100);
   a.distance+=r.displacement;a.since+=dt;
   a.speed+=(r.displacement/dt-a.speed)*(1-Math.exp(-dt*13));
   if(r.outcome)this.finish(r.outcome==='arrive');
@@ -233,33 +393,42 @@ export class TransferController{
   // A stair enclosure can be closer to the opposite track on a single
   // island. Walk back to the original marked position from the landing;
   // never magically select the other track as the concourse unloads.
+  const passage=s.stage==='passage'&&s.connection;
+  const connectedSide=passage&&(arrived?s.connection.end:s.connection.start);
+  if(connectedSide){
+   const lane=s.rampLane,sameWay=lane||!arrived;
+   const offset=s.x-(lane?.x??0),point=openingPoint(connectedSide,0,sameWay?offset:-offset);
+   if(arrived)s.target.landing=point;
+   else{a.x=point.x;a.d=point.d;a.y=point.y}
+   w.pan=wrap(w.pan+openingAxis(connectedSide).yaw+(sameWay?0:Math.PI));
+  }
   if(s.visit&&s.stage==='passage'&&!arrived){
    const mismatch=j.island&&farSide(j.island,a)!==j.island.selected;
    const path=pathToDoor(a.nav,a,s.origin,a.side)??(mismatch?routeAcross(j.island,a,j.island.selected):null);
-   if(path?.length&&(mismatch||s.auto&&lengthOfWalk(a,path)>.58)){
+   if(s.auto&&path?.length&&(mismatch||lengthOfWalk(a,path)>.58)){
     s.returningLength=s.hall.length;
-    s.hall.dispose();w.passage=null;s.hall=null;s.warm=null;
+    w.releaseThreshold?.(s);s.hall.dispose();w.passage=null;w.threshold=null;s.hall=null;s.warm=null;s.stagedRail?.dispose();s.stagedRail=null;
     s.approach={path,length:lengthOfWalk(a,path),landing:{...path.at(-1),side:a.side}};
     s.stage='approach';s.rejoining=true;s.step=0;s.back=false;s.auto=true;s.atGate=false;
-    w.pan=(j.island?.selected?-1:1)*a.side*Math.PI/2;w.tilt=-.023;w.zoom=1;w.windowDrop=0;
     a.cancel();j.clear();this.headTo(path,true);
     g.dirty=true;this.hud();return;
    }
   }
-  this.walk=null;w.passage=null;s.hall?.dispose();
+  this.walk=null;w.passage=null;w.threshold=null;
+  w.releaseThreshold?.(s,arrived);s.hall?.dispose();
   if(!arrived)s.stagedRail?.dispose();
-  a.cancel();j.clear();a.speed=0;a.hold=.55;
+  a.cancel();if(s.auto)j.clear();a.hold=.55;
   if(arrived&&s.deck){
    // Do not re-instantiate the station or remove a departing trolley to
    // change the marker. The next movement uses this track until boarded.
    const {stop,wait,path}=s.target;
    this.deckPath=path;this.watch(s.option);
    a.station=stop;a.last=null;w.stopNav.set(stop,a.nav);
-   j.wait=wait;j.info=wait.output;j.notice=null;j.serviceStep(0,g.platformInputs());
+   j.wait=wait;j.info=wait.output;j.serviceStep(0,g.platformInputs());
    tint(path.route);toast(stop.name+' · '+s.option.destination,2400);
   }else if(arrived){
    this.deckPath=null;
-   const {target,option}=s,{run,frame,nav,landing,wait}=target;
+   const {target}=s,option=s.arrival??s.option,{run,frame,nav,landing,wait}=target;
    w.waitAt(run,s.stagedRail);
    g.run=run;g.frame=frame;g.vehicle=run.vehicle;g.isLiveFollow=wait.mode==='live';
    g.startDistance=run.d;g.via='';g.summaryShown=false;g.oldLever=undefined;g.pending.length=0;g.caption=null;
@@ -268,7 +437,7 @@ export class TransferController{
    a.station=run.stop;a.nav=nav;a.rest=null;
    a.x=landing.x;a.d=landing.d;a.y=landing.y;a.side=landing.side;
    w.stopNav.set(run.stop,nav);
-   j.wait=wait;j.gone=true;j.mutedOld=true;j.notice=null;j.info=wait.output;
+   j.wait=wait;j.gone=true;j.mutedOld=true;j.info=wait.output;
    j.exitedAt=j.elapsed;j.scheduled=null;j.lastTick=null;
    j.prepareIsland(g.platformInputs());this.watch(option);
    j.serviceStep(0,g.platformInputs());
@@ -280,9 +449,7 @@ export class TransferController{
    }
    toast(option.station+' · '+option.destination+(boarding?' · Check doors and destination':' · Check the next train'),3150);
   }
-  if(s.stage==='passage'||s.rejoining){
-   w.pan=(j.island?.selected?-1:1)*a.side*Math.PI/2;w.tilt=-.023;w.zoom=1;w.windowDrop=0;
-  }
+  if(connectedSide)w.windowDrop=0;
   j.refresh();this.ui.passage(null);g.dirty=true;g.renderStatic();g.updateHUD();
  }
  preference(){
@@ -315,18 +482,23 @@ export class TransferController{
   const s=this.walk,{a,w}=this.j;
   if(!s)return;
   const to=s.approach.landing,path=a.target?.path;
-  const length=s.back?s.hall.length+(s.visit?s.approach.length:0):
+  let length=s.back?s.hall.length+(s.visit?s.approach.length:0):
    Math.max(.001,s.approach.length+(s.hall?.length??s.returningLength??0));
-  const distance=s.back?s.hall.length-s.step:s.stage==='passage'?s.approach.length+s.step:
+  let distance=s.back?s.hall.length-s.step:s.stage==='passage'?s.approach.length+s.step:
    (s.returningLength??0)+Math.max(0,s.approach.length-(path?lengthOfWalk(a,path):dist(a,to)));
   const aim=path?.[0]??to;
   const bearing=wrap(Math.atan2(aim.x-a.x,aim.d-a.d)+w.pan);
-  this.ui.passage({option:s.option,stage:s.stage,returning:s.back||s.rejoining,rejoining:s.rejoining,auto:s.auto,bearing,length,distance,progress:distance/length,
+  const ramp=rampGuide(s,distance);
+  if(ramp?.length){length=ramp.length;distance=ramp.distance}
+  this.ui.passage({option:s.option,rampToward:ramp?.toward,rampGuided:ramp?.guided,rampInstruction:ramp?.instruction,stage:s.stage,returning:s.back||s.rejoining,rejoining:s.rejoining,auto:s.auto,bearing,length,distance,progress:distance/length,
    flight:s.flight,escalator:s.escalator,shaft:s.hall?.profile?.shaft,atGate:s.atGate,atLobby:s.visit&&s.stage==='passage'&&s.step>=s.hall.length-s.hall.profile.depth});
-  const info=s.back||s.visit?this.j.current:s.target.wait.output;
+  // A paired-ramp tour already has a destination, even on its first ramp.
+  // A free walk stays with the source berth until the rider changes sides.
+  const other=ramp&&s.target&&(ramp.guided||s.rampLane&&s.rampLane!==s.hall.profile.ramps.source);
+  const info=(s.back||s.visit)&&!other?this.j.current:s.target.wait.output;
   const live=this.j.live;
-  setText('nextCaption',s.visit?'On your platform':s.back?'Returning to':info?.canBoard?'Boarding now':'Next on platform');
-  setText('nextName',info?.next?.headsign||(s.back||s.visit?s.from.path.headsign:s.option.destination));
+  setText('nextCaption',other?(s.hall.profile.ramps.opposite.upper?'Upper platform':'Lower platform'):s.visit?'On your platform':s.back?'Returning to':info?.canBoard?'Boarding now':'Next on platform');
+  setText('nextName',info?.next?.headsign||(other?ramp.toward:s.back||s.visit?s.from.path.headsign:s.option.destination));
   setText('distance',info?.canBoard?eta(info.remainingDwell)||'At stop':eta(info?.eta)||'—');
   setText('roadway',routeName(info?.path?.route||(s.back?s.from.route:s.option.route)));
   setText('serviceStatus',live?'Live reports · estimated arrival':'Published timetable · simulated');
@@ -335,10 +507,11 @@ export class TransferController{
   for(const id of ['onFoot','nextTrain','skipWait','lineEnd','guide'])show(id,false);
  }
  reset(){
-  this.deckPath=null;this.watch(null);this.list=null;this.ui.passage(null);this.ui.close();this.ui.button();
+  this.releasePreview();this.deckPath=null;this.watch(null);this.list=null;this.ui.passage(null);this.ui.close();this.ui.button();
  }
  dispose(){
-  if(this.walk){this.walk.hall?.dispose();this.walk.stagedRail?.dispose();this.walk=null;this.j.w.passage=null}
+  this.dropReady();this.releasePreview();this.j.w.onOpening=null;
+  if(this.walk){this.j.w.releaseThreshold?.(this.walk);this.walk.hall?.dispose();this.walk.stagedRail?.dispose();this.walk=null;this.j.w.passage=null}
   this.ui.dispose();
  }
 }

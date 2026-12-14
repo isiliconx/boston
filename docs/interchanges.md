@@ -1,5 +1,7 @@
 # Passenger interchanges
 
+For stair counts and modeled level changes, see [stairs on platform-to-platform walks](interchange-stairs.md).
+
 Transfer choices connect actual directional platform stops. A valid walk does not imply that a train is present or boarding. The live and timetable waits still decide what arrives and when its doors can be used.
 
 | Location | Verified connection |
@@ -16,7 +18,7 @@ Opposite directions are listed where the feed supports a physical passage withou
 
 ## Picking a train
 
-Open **Transfers** (T) after you step off. A platform change is not a train reservation. Each row compares the walk with an arrival for the selected destination on that specific boarding stop. If the first train is close enough that you may miss it, the board can show the one after it too. The board updates while open. In timetable play it uses the simulated service clock. In live mode it estimates arrivals from vehicle observations, not agency predictions. **No fresh report** does not mean a service has been cancelled. An unconfirmed approach or an observation 45 seconds old cannot open the doors.
+Walk through a signed opening after you step off, or open **Transfers** (T) for a list. [Walking without menus](throughway.md). A platform change is not a train reservation. Each row compares the walk with an arrival for the selected destination on that specific boarding stop. If the first train is close enough that you may miss it, the board can show the one after it too. The board updates while open. In timetable play it uses the simulated service clock. In live mode it estimates arrivals from vehicle observations, not agency predictions. **No fresh report** does not mean a service has been cancelled. An unconfirmed approach or an observation 45 seconds old cannot open the doors.
 
 The [guided walk](interchange-hall.md) lets you take over, reverse, or continue. A B-to-D change at Park Street keeps you on the same platform and walks to the other stopping position. Going from Red to Green uses the stairs. The walking estimates are separate from the time needed to play the compressed scenes. This is not a journey planner.
 
