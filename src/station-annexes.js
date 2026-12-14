@@ -5,6 +5,8 @@ const ds={side:DoubleSide};
 const R='#9f2e38', O='#ad552c', G='#29745a', B='#265b86';
 const entry=(theme,label,sub,tone,wall,roof,bays,ceiling)=>({theme,label,sub,tone,wall,roof,bays,ceiling});
 const bay=(at,width,depth,kind='gallery')=>({at,width,depth,kind});
+const stairBays=new Set(['stairs','escalators','porter']);
+const fareBays=new Set(['lobby','cambridge']);
 
 // Scenic sightlines against real-world references, not additional mapped
 // circulation edges. The shapes here never define a player's walkable floor.
@@ -65,7 +67,7 @@ export const STATION_ARCHITECTURE=Object.freeze({
     [bay(.59,7.8,6.5,'trolleyWall')],'coffers'),
 });
 
-export function planArchitecture(key,begin,end,decks,walls,spacing,direction){
+export function planArchitecture(key,begin,end,decks,walls,spacing,direction,portals=[]){
   const record=STATION_ARCHITECTURE[key];
   if(!record)return null;
   // Alewife-bound Porter is the lower berth: reach the upper berth before
@@ -80,11 +82,19 @@ export function planArchitecture(key,begin,end,decks,walls,spacing,direction){
   const deck=candidates.find(a=>!a.opposite)??candidates[0];
   const side=deck?.side??1;
   const onDisplay=key!=='boylston'||direction===1;
+  // Actual walkable openings take precedence over the earlier view-only
+  // approximation. Don't send someone towards a second, glassed-in stair
+  // on the same deck. Keep the ceiling shape; the new opening owns its jamb.
+  const real=portals.filter(a=>a.side===side);
+  const hasVertical=real.some(a=>a.kind==='steps'||a.kind==='ramp');
+  const hasFare=real.some(a=>a.key?.startsWith('gate/'));
+  const masks=(center,width)=>real.some(q=>q.face===0&&Math.abs(q.d-center)<(width+q.width)*.5+.57);
   const bays=(onDisplay?style.bays:[]).map(d=>{
     const center=begin+d.at*len,start=center-d.width/2,end=center+d.width/2;
     return {...d,center,start,end,side,viewOnly:!deck,
       wallAt:(v,s)=>walls(v,s)[side===1?1:0]+side*.04};
-  }).filter(a=>a.start>begin+1.4&&a.end<end-1.4);
+  }).filter(a=>a.start>begin+1.4&&a.end<end-1.4
+    &&!(hasVertical&&stairBays.has(a.kind))&&!(hasFare&&fareBays.has(a.kind))&&!masks(a.center,a.end-a.start));
   return {key,style,bays};
 }
 
@@ -142,7 +152,7 @@ export function renderAnnex(b,style,a,y,roof,quality){
   const local=(j,depth,alt)=>[home(j,b.frameAt(j).spacing??4.35,depth),alt];
   const wall=(depth,mat,bottom,top)=>b.strip(start,end,[(d,s)=>[home(d,s,depth),bottom],(d,s)=>[home(d,s,depth),top]],mat,
     {tileU:1.16,tileD:1.40,swapUV:true});
-  const stairs=['stairs','escalators','porter'].includes(a.kind), deep=a.kind==='porter';
+  const stairs=stairBays.has(a.kind), deep=a.kind==='porter';
   const hMax=deep?h+3.74:stairs?Math.min(roof-.21,h+1.90):h+.15;
   // Glazed/closed boundaries lie outside the existing deck, so this is a
   // view into adjacent architecture rather than invisible walk collision.
@@ -264,6 +274,8 @@ export function renderAnnex(b,style,a,y,roof,quality){
 }
 
 export function architecturalCeiling(b,style,begin,end,roof,decks,quality){
+  // Porter's full-width sleeved vault comes from station-porter.js.
+  if(style.ceiling==='vault'&&style.theme==='deep')return;
   const pale=surface(style.ceiling==='iron'?'steel':'concrete',style.roof,.20,ds);
   const rib=surface('steel',style.ceiling==='iron'?'#3e6150':'#717e78',.18,ds);
   const cord=surface('steel',style.tone,.15,ds);

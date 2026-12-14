@@ -5,6 +5,7 @@ import {wiperEnvelope} from './audio-wipers.js';
 import {createPorterSound} from './porter-sound.js';
 import {authoredPA,jointBeat,phraseGap,speakerCharacter} from './audio-character.js';
 import {murmurField,createMurmurPlan} from './car-murmur.js';
+import {createPassengerVoices} from './passenger-voices.js';
 
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const step=(a,b,x)=>{const y=clamp((x-a)/(b-a)); return y*y*(3-2*y)};
@@ -84,9 +85,13 @@ const transfers={
   'Copley':'eBranch'
 };
 
-export function announcementCues({kind,station='',headsign='',route='Red',side,terminal=false}={}){
+export function announcementCues({kind,station='',headsign='',route='Red',side,terminal=false,platformTrack=null}={}){
   if(kind==='platformNotice')return {voice:'platform',keys:['platformNotice']};
-  if(kind==='platformApproach'||kind==='platformArrive')return {voice:'platform',keys:headsign?[kind+':'+route+':'+headsign]:[]};
+  if(kind==='platformApproach'||kind==='platformArrive'){
+    const named=kind==='platformApproach'&&route==='Red'&&headsign==='Alewife'&&
+      (platformTrack==='Braintree'||platformTrack==='Ashmont');
+    return {voice:'platform',keys:headsign?[kind+':'+route+':'+headsign+(named?':'+platformTrack:'')]:[]};
+  }
   const light=/^(green|mattapan)/i.test(route), pcc=/^mattapan/i.test(route);
   const current=String(route || 'Red').replace(/-.+$/,'').toLowerCase();
   station=String(station).trim(); headsign=String(headsign).trim();
@@ -181,7 +186,7 @@ export function createAudio({context=null,destination=null}={}){
   let murmurBuffer=null,murmurPending=null,murmurRetryAt=0,murmurScene=null;
   const murmurs=new Set();
   let lastWiperPhase,lastWiperClock,lastWindshieldTrain,nextDrop=0;
-  let porterSound=null;
+  let porterSound=null,passengerVoices=null;
   const offline=typeof context?.startRendering==='function';
   const usable=()=>graph && (c.state==='running'||offline&&c.state==='suspended') && !disposed;
   function decode(key,base64,cache=decoded,cacheCount=9){
@@ -426,7 +431,7 @@ export function createAudio({context=null,destination=null}={}){
     param(graph.stationAir.gain,space.mounted?0:space.ambience*(.040+.022*ap.depth),t,.31);
     param(graph.carStationAir.gain,space.mounted?ap.level*(.142+.068*(1-ap.surface)):0,t,.24);
   }
-  function updateMurmur(st,real){
+  function updateMurmur(st,real,voicesNearby){
     const field=murmurField(st);
     if(!murmurBuffer&&field.level&&!murmurPending&&real>=murmurRetryAt){
       murmurPending=sample('ambient-boston').then(b=>{
@@ -438,7 +443,7 @@ export function createAudio({context=null,destination=null}={}){
     const speaking=voiceDuckUntil>real;
     // A separate bus protects intelligibility. Scene changes cutoff old
     // reflections; an announcement also ducks fragments already in flight.
-    const gain=muted?0:field.level*(speaking?.23:1);
+    const gain=muted?0:field.level*(speaking?.23:voicesNearby?.62:1);
     param(graph.murmurGain.gain,gain,real,.061);
     param(graph.murmurH.frequency,field.passing?235:184,real,.15);
     param(graph.murmurL.frequency,field.passing?1180:1470,real,.15);
@@ -846,7 +851,10 @@ export function createAudio({context=null,destination=null}={}){
       updateLoops(s,t);
       updatePassing(s,t,st.nearby);
       updateRoomBed(space,aperture,real);
-      updateMurmur(st,real);
+      if(!passengerVoices&&!muted&&st.view==='passenger'&&st.murmur?.talk?.candidates?.length)
+        passengerVoices=createPassengerVoices(c,{master:graph.master,cabinSend:graph.cabinSend,load:sample,random:seedRandom(1835885)});
+      const voicesNearby=passengerVoices?.update(st,real,{muted,duck:voiceDuckUntil>real});
+      updateMurmur(st,real,voicesNearby);
       const shaft=st.passage&&st.porter?.family==='porter'?st.porter:null;
       if(shaft&&!muted&&!porterSound)porterSound=createPorterSound(c,graph.room);
       porterSound?.update(shaft,{muted,duck:voiceDuckUntil>real});
@@ -927,7 +935,7 @@ export function createAudio({context=null,destination=null}={}){
     }
     if(manual&&count)hiss(t+.016,.011,.096,1560,0,graph.pa);
     if(count){
-      voiceDuckUntil=t+.13;
+      voiceDuckUntil=t+.13;passengerVoices?.interrupt(c.currentTime,voiceDuckUntil);
       previousPA={kind:event.kind,route:event.route,headsign:event.headsign,until:t+.055};
     }
     return count>0;
@@ -936,6 +944,7 @@ export function createAudio({context=null,destination=null}={}){
     if(disposed)return;
     disposed=true;cancelVoice();decoded.clear();effects.clear();
     porterSound?.dispose();porterSound=null;
+    passengerVoices?.dispose();passengerVoices=null;
     for(const source of murmurs){try{source.stop()}catch{}}
     murmurs.clear();murmurBuffer=null;
     if(c&&c.state!=='closed')stopHorn(c.currentTime);

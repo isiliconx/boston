@@ -17,14 +17,15 @@ const hash=x=>{const h=Math.sin(x*15.1167+36.11)*8171.482;return h-Math.floor(h)
 
 // Shared concrete pad around both streetcar tracks. Gauge-side flangeways
 // are physically recessed; the field side is filled up to the rail shoulder.
-export function embeddedStreetSection(trackSeparation,d){
+export function embeddedStreetSection(trackSeparation,d,single=false){
+ if(single)trackSeparation=0;
  const phase=.0058*Math.sin(d*.17)+.0034*Math.sin(d*1.72);
  const shoulder=.021*Math.cos(d*.156)+.011*Math.sin(d*.617);
  const ripple=.0017*Math.sin(d*1.37)+.0013*Math.cos(d*.517);
  const railY=STREET_TREAD_Y+ripple;
  const a=-trackSeparation-STREET_TRACK_WIDTH,z=STREET_TRACK_WIDTH;
  const out=[[a,-.09], [a+.40,-.074],[a+.63,-.066],[a+.89,-.055],[-trackSeparation-1.46,-.048]];
- for(const center of [-trackSeparation,0]){
+ for(const center of single?[0]:[-trackSeparation,0]){
   for(const side of [-1,1]){
    const x=center+side*gauge;
    const limit=flank+FLANGE_OPENING+phase;

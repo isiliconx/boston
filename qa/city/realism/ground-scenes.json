@@ -1,0 +1,6 @@
+[
+ {"id":"Green-D-855-0","d":21019,"view":"passenger","cameraGeo":[-71.23009,42.32624,2.20,-0.32,-45,66],"clean":true,"hour":13.0,"calendar":{"offset":-4,"yearDays":365,"ordinal":173},"quality":"medium","tag":"waban-verge-summer","warm":58,"settled":true},
+ {"view":"passenger","d":21019,"cameraGeo":[-71.23009,42.32624,2.20,-0.32,-45,66],"clean":true,"hour":14.0,"calendar":{"offset":-4,"yearDays":365,"ordinal":298},"quality":"medium","tag":"waban-verge-fall","warm":22,"settled":true},
+ {"id":"Green-D-855-0","d":11163.8,"view":"passenger","cameraGeo":[-71.12680,42.33145,1.85,0.4,-38,64],"clean":true,"hour":13,"quality":"medium","tag":"brookline-ground","warm":52,"settled":true},
+ {"id":"Orange-3-0","d":5027.551,"view":"passenger","cameraGeo":[-71.0771,42.39229,6.7,0.03,-114,66],"clean":true,"hour":20.8,"weather":"rain","calendar":{"offset":-4,"yearDays":365,"ordinal":271},"quality":"medium","tag":"assembly-night","warm":38,"settled":true}
+]

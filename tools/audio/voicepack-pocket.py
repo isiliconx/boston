@@ -69,15 +69,25 @@ def style_of(route):
 def utterances(paths,style):
     if style=="platform":
         for route,goal in sorted({(p["route"],p["headsign"]) for p in paths}):
-            if route=="Mattapan":
-                label="Mattapan trolley"
-            elif route.startswith("Green-"):
-                branch=route[-1]
-                label=f"Green Line {branch} train"
+            # Approach and boarding are different events. A person waiting
+            # at a through stop normally hears just the first of these.
+            if route.startswith("Green-"):
+                branch={"B":"Bee","C":"See","D":"Dee","E":"E"}[route[-1]]
+                label=f"{branch} train to {speech_name(goal)}"
             else:
-                label=route+" Line train"
-            for event,step in (("platformApproach","approaching"),("platformArrive","arriving")):
-                yield f"{event}:{route}:{goal}",sentence(f"The next {label} to {speech_name(goal)} is now {step}")
+                label=f"{speech_name(goal)} train"
+            phrase=f"Attention, passengers. The next {label} is now approaching"
+            caution="Please stand back from the platform edge."
+            # This pause avoids a repeated word in the Alewife safety line.
+            lead=phrase.replace("Attention, passengers.","Attention passengers.") if route=="Red" and goal=="Alewife" else phrase
+            yield f"platformApproach:{route}:{goal}",f"{lead}. {caution}"
+            yield f"platformArrive:{route}:{goal}",f"The next {label} is now boarding."
+            # Both inbound tracks at JFK/UMass go to Alewife, so the
+            # destination alone doesn't tell a rider which edge to stand by.
+            if route=="Red" and goal=="Alewife":
+                for platform in ("Ashmont","Braintree"):
+                    tag=f"platformApproach:{route}:{goal}:{platform}"
+                    yield tag,f"{phrase} on the {speech_name(platform)} platform. {caution}"
         yield "platformNotice","Attention, passengers. Please stand behind the yellow line."
         return
     ps=[p for p in paths if style_of(p["route"])==style]

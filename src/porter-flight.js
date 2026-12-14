@@ -117,7 +117,7 @@ export function flightPose(state,s){
  const f=state.flight,p=state.hall.profile,sh=p.shaft;
  const r=sh.lanes[f.lane];
  const angle=Math.atan((beltHeight(sh,s+.42)-beltHeight(sh,s-.42))/.84);
- const pitch=f.dir>0?angle*.41-.04:angle*.84+.031;
+ const pitch=f.dir>0?angle*.41-.04:angle*.84-.073;
  // Ease the gaze toward each side step. Do not force the passenger's pan.
  const lateral=f.stage==='align'?Math.abs((state.x-f.startX)/(r.x-f.startX)):
   f.stage==='cross'?Math.abs(state.x/r.x):0;

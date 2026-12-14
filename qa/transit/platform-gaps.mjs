@@ -5,6 +5,7 @@ import {readFileSync,writeFileSync,appendFileSync,mkdirSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fetchFleet} from '../../src/transit.js';
 import {PlatformService,boardRun} from '../../src/platform-service.js';
+import {PlatformPA} from '../../src/platform-pa.js';
 import {createMetricFrame} from '../../src/geometry.js';
 import {Run,lineOf,trainLabel} from '../../src/service.js';
 import {FLEET,chooseFleet} from '../../src/trainSpec.js';
@@ -54,6 +55,42 @@ if(mode==='--capture') {
   // uses only its service methods and therefore supplies an empty catalog.
   globalThis.PREVIEW_ASSETS={};
   const {Journey}=await import('../../src/journey.js');
+  // Optional backward compatibility ONLY for pre-registration recordings:
+  // these have path-relative distances but no raw GPS. Never apply this
+  // correction to the current feed or a recording made by this version.
+  const legacy=number==='--legacy-71';
+  if(number!=null&&!legacy)throw Error('Unknown replay option');
+  let registeredStops=0,rebased=0,interpolated=0;
+  if(legacy)for(const s of samples)for(const v of s.fleet){
+    const path=network.paths.find(p=>p.id===v.pathId);
+    if(v.status==='STOPPED_AT'){
+      const mark=path?.stops.find(t=>t.id===v.stopId);
+      if(mark&&v.d===mark.gtfsProjectionD){v.d=mark.d;registeredStops++}
+    }
+    const q=path?.turnback;
+    if(!q)continue;
+    const delta=path.length-q.priorLength;
+    const oldOrigin=q.departure?0:q.priorLength;
+    const currentOrigin=q.departure?0:path.length;
+    const before=Math.abs(v.d-oldOrigin);
+    if(before>=q.priorJoin){
+      if(q.departure){v.d+=delta;rebased++}
+      continue;
+    }
+    if(v.status==='STOPPED_AT'&&v.stopId===q.stopId&&Math.abs(v.d-q.priorD)<.001){
+      v.d=currentOrigin;rebased++;continue;
+    }
+    const next=path.stops.at(q.departure?1:-2);
+    const priorNext=q.departure?next.d-delta:next.d;
+    if(v.status==='STOPPED_AT'&&v.stopId===next.id&&Math.abs(v.d-priorNext)<.003){
+      v.d=next.d;rebased++;continue;
+    }
+    // Lost the old GPS position inside the replaced end segment. Use
+    // proportional progress only on this short piece and report its count.
+    const ratio=(before-Math.abs(q.priorD-oldOrigin))/(q.priorJoin-Math.abs(q.priorD-oldOrigin));
+    v.d=currentOrigin+(q.departure?1:-1)*Math.max(0,ratio)*(q.priorJoin+delta);
+    interpolated++;
+  }
   const service=new PlatformService({network});
   const frames=new Map(),paths=new Map(network.paths.map(p=>[p.id,p]));
   const getFrame=path=>{
@@ -64,6 +101,10 @@ if(mode==='--capture') {
   const id=v=>v.id+'/'+(v.tripId??'')+'/'+v.stopId;
   const active=new Set(samples.flatMap(s=>s.fleet.map(v=>v.pathId)));
   const places=new Map(),seen=new Set(),fresh=new Set(),open=new Set(),pairs=new Set();
+  // One entry per displayed trajectory, not per report. A signal gap can
+  // end a trajectory; a later report can start another for the same train.
+  const entries=new WeakSet(),reached=new WeakSet(),runIns=new WeakSet();
+  const motion={origin:0,alreadyStopped:0,runIns:0,runInsToBoarding:0,confirmedAtEntry:0};
   let moments=0,denied=0;
   const actualNow=Date.now;
   let now=start;
@@ -85,7 +126,23 @@ if(mode==='--capture') {
     const tick=(fleet,dt)=>{
       for(const [k,a] of places){
         const q=a.wait.update({fleet,dt,now});
+        const train=a.wait.active;
+        if(q.visible&&train&&!entries.has(train)){
+          entries.add(train);
+          if(q.stopIndex===0)motion.origin++;
+          else if(now===start&&q.phase==='boarding')motion.alreadyStopped++;
+          else{
+            assert(q.phase==='approach'&&q.door===0&&q.d<a.stop.d-1,
+              'Through trains must enter short of the berth with doors closed');
+            runIns.add(train);motion.runIns++;
+            if(train.call.confirmed)motion.confirmedAtEntry++;
+          }
+        }
         if(!q.canBoard)continue;
+        assert(q.visible&&q.speed===0&&Math.abs(q.d-a.stop.d)<.001,'Board only at rest at the berth');
+        if(runIns.has(train)&&!reached.has(train)){
+          reached.add(train);motion.runInsToBoarding++;
+        }
         const v=q.vehicle,live=fleet.find(z=>z.id===v.id&&z.tripId===v.tripId);
         assert(q.phase==='boarding'&&q.door>=.92&&live&&live.status==='STOPPED_AT');
         assert(live.pathId===q.path.id&&live.updated===v.updated&&now-live.updated<45);
@@ -140,6 +197,8 @@ if(mode==='--capture') {
         const j=Object.create(Journey.prototype);
         j.g={run:r,event(){},renderStatic(){}};
         j.a={outside:true,station:stop};
+        // Replay a listener standing on the platform, outside any transfer passage.
+        j.transfers={active:false};j.platformPA=new PlatformPA();
         j.w={train:{total:stock.length*stock.cars},setIncoming(){},discardDeparted(){this.departedDisposed=true}};
         j.wait=service.wait({run:r,stop,mode:'live',departedId:v.id,now});
         j.island=null;j.gone=false;j.exitedAt=4;j.elapsed=4;j.scheduleNow=now;
@@ -172,9 +231,9 @@ if(mode==='--capture') {
     exits.unresolved=exits.eligible-exits.movedWhileVisible-exits.removedBeforeMoving;
     console.log(JSON.stringify({
       first:new Date(start*1000).toISOString(),last:new Date(end*1000).toISOString(),received:samples.length,
-      reports:samples.reduce((sum,s)=>sum+s.fleet.length,0),
+      reports:samples.reduce((sum,s)=>sum+s.fleet.length,0),registeredStops,rebased,interpolated,
       service:{directionalPlatforms:places.size,reportedStops:seen.size,freshStops:fresh.size,offered:open.size,
-        eligibleTicks:moments,expiredTransfersDenied:denied,platformsWithDistinctTrains:pairs.size},exits
+        eligibleTicks:moments,expiredTransfersDenied:denied,platformsWithDistinctTrains:pairs.size},motion,exits
     },null,2));
   }finally{Date.now=actualNow}
 }

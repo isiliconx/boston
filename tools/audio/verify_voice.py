@@ -14,6 +14,7 @@ def main():
     opts.add_argument("--assets",type=Path,default=Path("assets/audio"))
     opts.add_argument("--out",type=Path,default=Path("qa/audio/pa-recognition.json"))
     opts.add_argument("--banks",nargs="+",choices=["rapid","light","pcc","platform"])
+    opts.add_argument("--all-cues",action="store_true",help="Check all clips in each requested bank")
     args=opts.parse_args()
     matrix={
         "rapid":[
@@ -35,6 +36,7 @@ def main():
     for bank,keys in matrix.items():
         if args.banks and bank not in args.banks:continue
         index=json.loads((args.assets/(bank+".json")).read_text())
+        if args.all_cues:keys=index["cues"]
         chunks={}
         for key in keys:
             i,s,d=index["cues"][key]

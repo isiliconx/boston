@@ -219,7 +219,7 @@ export class TransferUI{
    this.progress.setAttribute('aria-label',visit?'Station walk progress':'Distance to connecting platform');
   }
   const to=destination(option)??platform(option)??'Connecting platform';
-  setText(this.parts.Destination,returning?(visit?'Trains to '+option.headsign:from??'Original platform'):to);
+  setText(this.parts.Destination,(returning||state.rampGuided)&&state.rampToward?'To '+state.rampToward:returning?(visit?'Trains to '+option.headsign:from??'Original platform'):to);
   const approach=option.access==='along-platform'?'Follow this platform':option.access==='island'?'Cross the platform':option.access==='surface'?'Head for the exit':
    option.access==='fare-gate'?'Head to the fare gates':option.pathways?.some(p=>Number(p.mode)===2)?
     'Head to the stairs':'Head to the passage';
@@ -227,12 +227,12 @@ export class TransferUI{
   const flightStage=f?(f.turnAtExit?'Turn at landing':f.stopAtExit?'Pause at landing':
    f.stage==='align'||f.stage==='enter'||f.stage==='wait'?'Stepping on':
     f.stage==='ride'?'Escalator '+state.shaft.lanes[f.lane].id+(up?' · Up':' · Down'):'Stepping off'):null;
-  setText(this.parts.Stage,flightStage?flightStage:choice?'Back to the platform':returning?(from?'Returning to '+from:'Returning to the original platform'):
+  setText(this.parts.Stage,state.rampInstruction?state.rampInstruction:flightStage?flightStage:choice?'Back to the platform':returning?(from?'Returning to '+from:'Returning to the original platform'):
    stage==='approach'?approach:visit?atGate?(paid?'Stay inside the gates':'You’re at the exit'):
     atLobby?(paid?'Walk to the gates':'Walk to the exit'):'Follow the exit signs':
     option.access==='surface'?'Follow the walkway':'Follow the transfer signs');
   setText(this.turnBack,f?f.turnAtExit?'Keep going':'Turn at landing':choice?state.escalator?'Ride down':'Take stairs':state.rejoining?'Stop here':returning?'Continue':visit&&atGate?'To platform':'Turn back');
-  const autoLabel=f?f.stopAtExit?'Keep walking':'Pause at landing':choice?state.escalator?'Take stairs':'Ride down':'Auto-walk';
+  const autoLabel=f?f.stopAtExit?'Keep walking':'Pause at landing':choice?state.escalator?'Take stairs':'Ride down':auto?'Pause walk':'Auto-walk';
   setText(this.autoLabel,autoLabel);
   this.autowalk.hidden=Boolean(visit&&atGate&&!choice);
   this.bearing.hidden=stage!=='approach'||auto||!Number.isFinite(bearing);

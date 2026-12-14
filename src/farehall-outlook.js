@@ -5,6 +5,9 @@ import {getTerrain} from './city-terrain.js';
 import {createWoodlands,portalWoodlands} from './city-woodland.js';
 import {groveDrop} from './riverside-bridge.js';
 import {readGroundPack} from './city-ground.js';
+import {EARTH_COLOR,EARTH_UNIFORMS,earthNoiseTexture,earthPatchTexture,earthClimate,bindEarthSurface} from './city-earth.js';
+import {groundCover} from '../assets/city/ground-cover.js';
+import {canopyCells} from '../assets/city/woodland-data.js';
 import {createTrees} from './city-trees.js';
 import {MeshBatch,addBox,boundsOf,building,groundPolygon,pointIn,polygon,polygonArea,roadDist2,unpack} from './city-geometry.js';
 import {hash} from './city-materials.js';
@@ -243,19 +246,20 @@ function steelFacade(clock){
 // Each canvas/image is independently owned; the live city's GPU objects are not used.
 function terrainColors(data,layout,stats){
  const pack=packFor(data.ground);
- if(!pack||typeof document==='undefined'||typeof createImageBitmap!=='function')return null;
+ if(typeof document==='undefined')return null;
  const radius=173,S=radius*2,{x,z}=layout.frame.entrance,ox=x-radius,oz=z-radius;
  const tiles=[];
- for(let ix=Math.floor(ox/pack.size);ix<=Math.floor((x+radius)/pack.size);ix++)
+ if(pack&&typeof createImageBitmap==='function')for(let ix=Math.floor(ox/pack.size);ix<=Math.floor((x+radius)/pack.size);ix++)
   for(let iz=Math.floor(oz/pack.size);iz<=Math.floor((z+radius)/pack.size);iz++){
    const bytes=pack.tiles.get(ix+','+iz);
    if(bytes)tiles.push({bytes,ix,iz});
   }
- if(!tiles.length)return null;
  const c=document.createElement('canvas');c.width=c.height=layout.level?512:256;
  const ctx=c.getContext('2d');if(!ctx)return null;
  const tex=new T.CanvasTexture(c);tex.flipY=false;tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
  const map={value:tex},fade={value:0};
+ const earth=earthPatchTexture(groundCover,canopyCells,ox,oz,S,64);
+ const detail=earthNoiseTexture(),origin=new T.Vector2(ox,oz),climate={value:new T.Vector3()};
  let start=null,ended=false;
  Promise.all(tiles.map(async ({bytes,ix,iz})=>{
   let image;
@@ -280,6 +284,9 @@ function terrainColors(data,layout,stats){
   material(mat){
    mat.onBeforeCompile=sh=>{
     sh.uniforms.fareOrthoMap=map;sh.uniforms.fareOrthoFade=fade;
+    sh.uniforms.earthMask={value:earth};bindEarthSurface(sh,detail,climate);
+    sh.uniforms.earthOrigin={value:origin};
+    sh.uniforms.fareEarthSize={value:S};
     sh.vertexShader=`attribute float fareOrthoMask;
      varying float vFareOrthoMask;
      varying vec2 vFareOrthoUV;
@@ -287,20 +294,32 @@ function terrainColors(data,layout,stats){
     sh.fragmentShader=`varying float vFareOrthoMask;
      varying vec2 vFareOrthoUV;
      uniform sampler2D fareOrthoMap;
-     uniform float fareOrthoFade;
+     uniform float fareOrthoFade,fareEarthSize;
+     ${EARTH_UNIFORMS}
     `+sh.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
      vec2 margin=min(vFareOrthoUV,vec2(1.)-vFareOrthoUV);
      float edge=smoothstep(0.,.056,min(margin.x,margin.y));
      float nearMask=smoothstep(.009,.063,distance(vFareOrthoUV,vec2(.5)));
      vec4 survey=texture2D(fareOrthoMap,clamp(vFareOrthoUV,vec2(.002),vec2(.998)));
-     survey.rgb=pow(max(survey.rgb,vec3(.001)),vec3(.94))*1.03;
-     diffuseColor.rgb=mix(diffuseColor.rgb,survey.rgb,edge*nearMask*survey.a*.79*vFareOrthoMask*fareOrthoFade);
+     // The street surface, open water, and the retaining cut keep their
+     // own materials. Only the exposed terrain shares the city's earth shader.
+     vec3 stock=diffuseColor.rgb;
+     vec2 eUV=vFareOrthoUV,surveyPosition=earthOrigin+eUV*fareEarthSize;
+     float surveyStrength=survey.a*fareOrthoFade*nearMask,surveyEdge=edge;
+     vec3 surveyColor=mix(vec3(.08,.073,.066),survey.rgb,surveyStrength);
+     float earthPark=smoothstep(.004,.026,stock.g-stock.r);
+     float landMask=step(.5,vFareOrthoMask)*(1.-step(stock.r*1.16,stock.b));
+     ${EARTH_COLOR}
+     diffuseColor.rgb=mix(stock,diffuseColor.rgb,edge*landMask);
     `);
    };
-   mat.customProgramCacheKey=()=>'fare-outlook-ground-ortho-v1';
+   mat.customProgramCacheKey=()=>'fare-outlook-mapped-earth-v2';
   },
-  update(){if(start!==null)fade.value=clamp((performance.now()-start)/275,0,1)},
-  dispose(){if(ended)return;ended=true;tex.dispose();c.width=c.height=1;}
+  update(ordinal,wet=0){
+   if(start!==null)fade.value=clamp((performance.now()-start)/275,0,1);
+   const {dormancy,litter}=earthClimate(ordinal);climate.value.set(dormancy,litter,wet);
+  },
+  dispose(){if(ended)return;ended=true;tex.dispose();earth.dispose();detail.dispose();c.width=c.height=1;}
  };
 }
 
@@ -983,7 +1002,7 @@ export function createFareOutlook({scene,profile,option,data,quality='medium',ki
    if(ended)return;
    clock.value=clamp(night,0,1);
    if(geos.length)groundMat.roughness=.92-.37*clamp(wet,0,1);
-   forest?.update(ordinal);neighborhood.update(ordinal,night,wet);ortho?.update();parked?.update(night,wet);
+   forest?.update(ordinal);neighborhood.update(ordinal,night,wet);ortho?.update(ordinal,wet);parked?.update(night,wet);
   },
   dispose(){
    if(ended)return;

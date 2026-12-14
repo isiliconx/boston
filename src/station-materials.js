@@ -1,4 +1,5 @@
 import {photoLayer} from './materials.js';
+import {applyPlatformResponse} from './station-surface-response.js';
 import * as T from 'three';
 
 const ctex = new Map(), mats = new Map(), scanMaps=new Map();
@@ -49,7 +50,7 @@ function makeSurface(name) {
   }
   if(photographed)return {map:photographed,bumpMap:photographed};
   const laid=name==='kendallTile'||name==='harvardTile'||name==='broadwayPaver';
-  const n=laid?512:1024, [c,ctx]=canvas(n,n), [b,bctx]=canvas(n,n);
+  const n=laid||name==='tactile'||name==='graniteEdge'||name==='terrazzo'?512:1024, [c,ctx]=canvas(n,n), [b,bctx]=canvas(n,n);
   const diffuse=ctx.createImageData(n,n), bump=bctx.createImageData(n,n);
   const rng=random(hash(name)), cells=16;
   const cellsNoise=Array.from({length:cells*cells},()=>rng());
@@ -61,12 +62,28 @@ function makeSurface(name) {
     return T.MathUtils.lerp(T.MathUtils.lerp(idx(ix,iy),idx(ix+1,iy),ux),T.MathUtils.lerp(idx(ix,iy+1),idx(ix+1,iy+1),ux),uy);
   };
   const tunnel=name.startsWith('tunnel');
+  const chromatic=laid||['brick','glaze','terrazzo','graniteEdge','smalltile','tactile','deckcast'].includes(name);
   const tile = name==='glaze' ? [8,4] : name==='brick' ? [8,13] : name==='paver' ? [5,5] : name==='smalltile' ? [12,12] : null;
   for(let y=0;y<n;y++) for(let x=0;x<n;x++) {
     const j=(y*n+x)*4, r=rng(), coarse=sample(x,y,4), grain=sample(x,y,16);
     let d=203+(coarse-.5)*47+(grain-.5)*20+(r-.5)*22;
-    let v=128+(grain-.5)*40+(r-.5)*28;
-    if(name==='deckcast'){
+    let v=128+(grain-.5)*40+(r-.5)*28,nu=0;
+    if(name==='terrazzo'){
+      // Flat ground stone mix with dark basalt and pale marble chips;
+      // color variation lives at aggregate scale, not in metre-wide blobs.
+      const chip=sample(x,y,13),stone=r>.90?29+rng()*41:r<.115?-42-rng()*69:0;
+      d=201+stone+(r-.5)*27+(grain-.5)*14+(coarse-.5)*8+2.4*Math.sin(x*.31+y*.12);
+      v=131+(r-.5)*11+(chip-.5)*4+stone*.055;
+      nu=(chip-.5)*5+stone*.04;
+    }else if(name==='graniteEdge'){
+      const chipA=Math.sin(x*2.11+y*1.63+2.7*Math.sin(y*1.73));
+      const chipB=Math.sin(y*1.37-x*.942+2*grain);
+      const veins=(sample(x,y,8)-.5)*47;
+      const mica=r>.957?37*rng():0,dark=r<.045?53*rng():0;
+      d=184+veins+(.5*chipA+.5*chipB)*24+(r-.5)*39+mica-dark;
+      v=131+(grain-.5)*35+chipA*6+chipB*7+dark*.12;
+      nu=(grain-.5)*16+.43*mica;
+    }else if(name==='deckcast'){
       const chalk=sample(x,y,4)*.59+sample(x,y,8)*.41;
       const cluster=sample(x,y,16);
       const pit=r<.027?18+34*rng():0;
@@ -93,13 +110,15 @@ function makeSurface(name) {
       const yy=y/n*ny,rw=Math.floor(yy),xx=x/n*nx+(kendall?0:(rw&1)*.5),cw=Math.floor(xx);
       const fx=xx-cw,fy=yy-rw, t=Math.min(Math.min(fx,1-fx)*n/nx,Math.min(fy,1-fy)*n/ny);
       const mineral=(r-.5)*(kendall?20:29)+(grain-.5)*13+(coarse-.5)*18;
-      const patch=Math.sin(rw*78.249+cw*88.17)*13+Math.sin(rw*11.73-cw*71.34)*4;
-      const clay=kendall?213:188, seam=kendall?1.15:1.02;
-      const edge=1-T.MathUtils.smoothstep(t,seam,seam+1.54);
-      const glaze=2.8*Math.sin(1.42*x+.76*y)*Math.sin(.53*y-.16*x);
-      const scuff=kendall?Math.max(0,sample(x+4,y,16)-.68)*52:0;
-      d=clay+mineral+patch+glaze-edge*(kendall?84:66)-(r>.991?30:0)-scuff;
-      v=147+(r-.5)*12+(grain-.5)*22-edge*24;
+      const corners=Math.sin(rw*44.931+cw*31.293), nick=Math.max(0,corners-.76)*4.9*Math.sin(fx*3.141)**4;
+      const patch=Math.sin(rw*78.249+cw*88.17)*(kendall?15:16)+Math.sin(rw*11.73-cw*71.34)*4;
+      const clay=kendall?181:184, seam=kendall?.90:1.02;
+      const edge=1-T.MathUtils.smoothstep(t,seam+nick,seam+nick+1.49);
+      const glaze=2.7*Math.sin(1.22*x+.76*y)*Math.sin(.53*y-.16*x);
+      const scuff=Math.max(0,sample(x+4+(cw&1)*13,y,16)-.633)*(kendall?78:49);
+      d=clay+mineral+patch+glaze-edge*(kendall?61:61)-(r>.985?20:0)-scuff;
+      v=146+(r-.5)*10+(grain-.5)*26-edge*31;
+      nu=corners*(kendall?4:3.2)+(coarse-.5)*(kendall?15:6);
     }else if(tunnel){
       const u=x/n,vv=y/n, board=name==='tunnelboard',stone=name==='tunnelblock';
       const bay=stone?11:board?5:7,courses=stone?12:board?9:5;
@@ -128,6 +147,13 @@ function makeSurface(name) {
         if(p<.024){d-=47;v-=33}
         if(p>.030&&p<.041)d+=14;
       }
+    }else if(name==='platformTimber'){
+      const grainWave=(sample(x,y,4)-.51)*37;
+      const tight=Math.sin(.43*y+.027*x+grainWave*.21)*.67+Math.sin(y*1.89+x*.009)*.33;
+      const flame=Math.max(0,tight)*Math.cos(y*.025+.81*Math.sin(x*.04))**9;
+      const pores=Math.max(0,r-.981)*530;
+      d=188+28*tight+25*flame+(coarse-.5)*36-pores;
+      v=129+18*tight+5*(grain-.5)-pores*.45;
     }else if(name==='steel'){
       const wiped=Math.sin(.45*y+coarse*.64)*2.7+Math.sin(y*2.83)*(1.3+(grain-.5)*1.8);
       d=212+(grain-.5)*25+(rng()-.5)*11+wiped-(r>.994?24:0);
@@ -143,27 +169,44 @@ function makeSurface(name) {
       const dist=Math.hypot(dx,dy),dark=1-T.MathUtils.smoothstep(dist,.128,.205);
       d=226-138*dark+(coarse-.5)*10+(r-.5)*6;v=150-67*dark;
     } else if(name==='tactile'){
-      const dx=(x/n*7+.5)%1-.5,dy=(y/n*7+.5)%1-.5,dist=Math.hypot(dx,dy);
-      const dome=T.MathUtils.clamp((.27-dist)/.09,0,1);
-      v=90+dome*106+(r-.5)*10;
-      d=204+dome*22+18*T.MathUtils.clamp(dx*10,0,1)*dome+(r-.5)*15-(dist<.31&&dist>.25?25:0);
+      // 9 domes per .49 m panel repeat ≈54.4 mm center to center.
+      // Close to a 31 mm footprint and an 18 mm flattened crown.
+      const u=x/n*9+.5,z=y/n*9+.5,dx=u%1-.5,dy=z%1-.5,dist=Math.hypot(dx,dy);
+      const wear=Math.max(0,.38*Math.sin(Math.floor(u)*45.7+Math.floor(z)*19.4)+(grain-.49));
+      const dome=1-T.MathUtils.smoothstep(dist,.162-wear*.023,.286+wear*.013);
+      const collar=(1-T.MathUtils.smoothstep(Math.abs(dist-.311),.019,.045))*(1-dome);
+      const scratch=Math.pow(Math.max(0,Math.sin(1.37*x+.295*y+3.18*coarse)),12.0)*wear;
+      const grit=(r-.5)*16-(r<.026?38*rng():0);
+      v=101+91*dome*(1-.082*wear)+(r-.5)*9-18*collar;
+      d=214+12*dome-37*collar+(coarse-.5)*21+(grain-.5)*23+grit-71*scratch-26*wear;
+      nu=(grain-.48)*7;
     } else if(tile) {
       const brick=name==='brick', shiny=name==='glaze'||name==='smalltile';
       const u=y/n*tile[1],t=x/n*tile[0]+(brick&&Math.floor(u)%2?.5:0);
       const px=Math.min(t%1,1-t%1)*n/tile[0],py=Math.min(u%1,1-u%1)*n/tile[1];
-      const edge=Math.min(px,py), mortar=brick?4.1:shiny?2.3:3.7;
-      const tileOffset=(Math.sin(Math.floor(t%tile[0])*12.787+Math.floor(u)*78.249)*.5+.5)-.5;
+      const nX=Math.floor(t%tile[0]),nY=Math.floor(u);
+      const tileOffset=.5*Math.sin(nX*12.787+nY*78.249);
+      const tooth=Math.max(0,Math.sin(nX*43.43+nY*71.84)-.85);
+      const nick=tooth*20.2*Math.max(0,1-py/16.3)*Math.max(0,1-px/18.7);
+      const edge=Math.min(px,py), mortar=(brick?3.5:shiny?1.87:3.0)+nick;
+      const grime=Math.max(0,Math.sin(nX*67.2+nY*18.83)*.38+coarse-.61);
+      const water=Math.max(0,sample(x,n*.32,16)-.59)*Math.max(0,.72*Math.sin(y*.064+x*.0067)+.29);
       if(edge<mortar){
-        d=(shiny?145:113)+(coarse-.5)*25+(r-.5)*16; v=75+(r-.5)*18;
-      }else if(edge<mortar+2.8){
-        const bevel=T.MathUtils.clamp((edge-mortar)/2.8,0,1);
-        d=168+bevel*48+(r-.5)*14; v=83+bevel*68;
+        d=(shiny?154:117)+(coarse-.5)*24+(r-.5)*19-grime*26-water*22;
+        v=85+(r-.5)*19;
+      }else if(edge<mortar+2.10){
+        const bevel=T.MathUtils.smoothstep(edge,mortar,mortar+2.1);
+        d=174+bevel*38+(r-.5)*14-water*15;
+        v=92+bevel*61;
       }else{
-        d=(shiny?224:207)+tileOffset*(shiny?12:38)+(coarse-.5)*(shiny?10:33)+(grain-.5)*14+(r-.5)*(shiny?7:26);
-        v=151+(grain-.5)*(shiny?9:23)+(r-.5)*(shiny?4:27);
+        const fleck=r<.018?(shiny?12:23)*rng():0;
+        d=(shiny?224:205)+tileOffset*(shiny?17:37)+(coarse-.5)*(shiny?14:34)+(grain-.5)*17+(r-.5)*(shiny?9:25)-fleck-water*23;
+        v=152+(grain-.5)*(shiny?9:23)+(r-.5)*(shiny?3:27)-fleck*.28;
       }
+      nu=(brick?8:5)*tileOffset+(grain-.5)*(shiny?6:13)-water*5;
     }
-    diffuse.data[j]=diffuse.data[j+1]=diffuse.data[j+2]=d; diffuse.data[j+3]=255;
+    diffuse.data[j]=d+(chromatic?.64*nu:0);diffuse.data[j+1]=d;
+    diffuse.data[j+2]=d-(chromatic?1.2*nu:0);diffuse.data[j+3]=255;
     bump.data[j]=bump.data[j+1]=bump.data[j+2]=v; bump.data[j+3]=255;
   }
   ctx.putImageData(diffuse,0,0); bctx.putImageData(bump,0,0);
@@ -194,13 +237,13 @@ export function surface(name,color,light=0,opts={}) {
   const [metal,rough,depth]=({
     glaze:[.055,.295,.0055], smalltile:[.036,.39,.0055], brick:[.012,.88,.014],
     paver:[.018,.74,.010], concrete:[.018,.86,.015], tar:[.018,.91,.013],
-    steel:[.62,.32,.0037], tactile:[.025,.63,.008], iron:[.47,.69,.008],
-    timber:[.018,.92,.012], perforated:[.55,.42,.004], plain:[.035,.67,0],
+    steel:[.62,.32,.0037], tactile:[.024,.57,.0057], iron:[.47,.69,.008],
+    timber:[.018,.92,.012], platformTimber:[.024,.63,.0068], perforated:[.55,.42,.004], plain:[.035,.67,0],
     kendallTile:[.017,.55,.0044], harvardTile:[.016,.67,.0068], broadwayPaver:[.021,.80,.0084],
-    deckcast:[.016,.91,.012], tunnelboard:[.02,.88,.026], tunnelblock:[.026,.85,.037], tunnelcast:[.021,.79,.030]
+    terrazzo:[.038,.35,.0033], deckcast:[.016,.91,.012], graniteEdge:[.032,.63,.0048], tunnelboard:[.02,.88,.026], tunnelblock:[.026,.85,.037], tunnelcast:[.021,.79,.030]
   })[name];
   const tex=name==='plain'?{}:makeSurface(name);
-  const physical=!!opts.clearcoat||name==='glaze'||name==='steel'||name==='smalltile'||name==='perforated';
+  const physical=!!opts.clearcoat||name==='terrazzo'||name==='glaze'||name==='steel'||name==='smalltile'||name==='perforated';
   const M=physical?T.MeshPhysicalMaterial:T.MeshStandardMaterial;
   const m=new M({
     color, ...tex, bumpScale:depth, roughness:rough, metalness:metal,
@@ -208,18 +251,19 @@ export function surface(name,color,light=0,opts={}) {
     emissive:color, emissiveMap:tex.map??null, emissiveIntensity:light,
     vertexColors:opts.vertexColors??false, side:opts.side??T.FrontSide, ...opts
   });
-  if(m.vertexColors&&light>0){
-    m.onBeforeCompile=shader=>{
-      shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )\n totalEmissiveRadiance *= vColor.rgb;\n#endif');
-    };
-    m.customProgramCacheKey=()=> 'station-vertex-irradiance-v1';
-  }
+  applyPlatformResponse(m,name,m.vertexColors);
   mats.set(key,m); return m;
 }
+// Common brushed frames, polished edges and weathered base trim. Give the
+// lift, the stair casework and the column sleeves the same steel stock so
+// their repeated details can be drawn in a single instanced batch.
+export const frameSteel=()=>surface('steel',0xadb1ad,.164);
+export const polishedSteel=()=>surface('steel',0xd4d4c6,.21);
+export const wornSteel=()=>surface('steel',0x868c88,.15);
+export const smokedSteel=()=>surface('steel','#535954',.14,{roughness:.53,metalness:.6});
 export function glow(color,intensity=1.4) {
   const k=`glow|${color}|${intensity}`;
-  if(!mats.has(k)) mats.set(k,new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(intensity)}));
+  if(!mats.has(k)) mats.set(k,new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(intensity),userData:{fixture:true}}));
   return mats.get(k);
 }
 export function transparentGlass(tint) {

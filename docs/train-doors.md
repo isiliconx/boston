@@ -4,6 +4,8 @@ On close views, the CRRC sliding leaves recede into a fixed jamb instead of cutt
 
 The long CRRC roof ribs are geometry, not painted stripes. Blue, Green and legacy Red retain their stock-specific layouts and have the quieter threshold profile where no stairwell is present; the PCC keeps the original two-panel fold and gains visible hinge knuckles on its leading car.
 
+**Mattapan PCC:** Each of the four panel pairs now folds into a square post where the orange skirt curves back toward the car. The return panels bridge that change in depth without widening the opening or covering the two stair treads. [Bowdoin’s short platform](terminal-tracks.md) uses a different release at every eligible pair of Blue Line doors.
+
 ## Evidence
 
 Original detail studies, not assets in the game:

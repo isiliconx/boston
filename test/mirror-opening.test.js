@@ -59,3 +59,13 @@ test('straight ahead, outside, hidden cars and shallow Low angles do not allocat
  car.group.visible=true;car.glass.userData.reflection=null;skipped();
  dispose();
 });
+
+test('a stopped passenger turning to step off has the otherwise hidden reflection program ready',()=>{
+ const {scene,camera,car,reflect,visible,dispose}=model();
+ const before=visible();
+ camera.lookAt(0,1,-1);
+ const queued=reflect.queueOpening(scene,camera,car,'medium',target=>[target.width],true);
+ assert.deepEqual(queued,[548]);
+ assert.deepEqual(before,visible());assert.equal(reflect.active,null);
+ dispose();
+});

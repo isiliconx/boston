@@ -3,6 +3,7 @@ import {scenicServiceTime} from './traffic.js';
 import {cabKeys,notch} from './driver.js';
 import {preparePeople} from './people-assets.js';
 import {Journey} from './journey.js';
+import {isBowdoinRelease,bowdoinDoorState} from './bowdoin-doors.js';
 import {LIVE_BOARDING_MAX_AGE} from './transit.js';
 import {Viewfinder} from './photo.js';
 import {prepareLayers} from './materials.js';
@@ -89,7 +90,7 @@ export class Experience{
   const stop=vehicle.status==='STOPPED_AT'||custom.stationStart;
   const stationPoster=stop&&({
    'Park Street':'Park','Kendall/MIT':'Kendall','Assembly':'Assembly','Boylston':'Boylston',
-   'Riverside':'Riverside','Porter':'Porter','Charles/MGH':'Esplanade','Mission Park':'Huntington'
+   'Riverside':'Riverside','Harvard':'Harvard','Porter':'Porter','Charles/MGH':'Esplanade','Mission Park':'Huntington'
   })[closest.name];
   const line=routeName(path.route),scene=custom.poster||(stationPoster==='Park'&&path.route!=='Red'?null:stationPoster);
   const image=previews[scene]||previews[lineOf(path.route)];
@@ -98,7 +99,7 @@ export class Experience{
   setText('loadingLine',line+'  /  '+(custom.stationStart?'On foot':mode==='ride'?'Passenger':'Operator'));
   setText('loadingText',custom.stationStart?closest.name:'To '+path.headsign);
   setText('loadingStation',custom.stationStart?'Platform for '+path.headsign:(stop?'At ':'Near ')+closest.name);
-  setText('loadingTip',custom.guidedExit==='escalator'?'You’ll step off and walk to the escalator. Ride up, then take the stairs or ride back down.':custom.stationStart?'You’ll step off through the open doors. Use the station menu to see where you can go.':'The first ride on this device may take a minute while the lights and reflections load.');
+  setText('loadingTip',custom.guidedExit==='ramps'?'Follow both ramps from the Alewife platform to the inbound trains. Start walking to take over.':custom.guidedExit==='escalator'?'You’ll step off and walk to the escalator. Ride up, then take the stairs or ride back down.':custom.stationStart?'You’ll step off through the open doors. Follow the signs or tap one to walk there.':'The first ride on this device may take a minute while the lights and reflections load.');
   setText('loadingDetail',custom.stationStart?'Preparing the platform':'Preparing '+vehicleTag(vehicle));
   show('loading');show('guide',false);show('toast',false);show('ride');show('hud');show('unhide',false);show('home',false);
   this.audio=createAudio();this.audio.volume(this.settings.volume);
@@ -135,7 +136,10 @@ export class Experience{
    world.setView(custom.view||(mode==='drive'?'cab':'passenger'));
    if(custom.cam)Object.assign(world,custom.cam);
    if(custom.desk&&!run.automatic&&world.view==='cab')world.driver.focus=true;
-   this.journey=new Journey(this);this.journey.startOnFoot=Boolean(custom.stationStart&&vehicle.manual);
+   // A scenic ride may be hours away from the map's current dispatch time.
+   // Keep its own timetable after stepping off, including across transfers.
+   const scenicTime=custom.poster&&vehicle.manual&&mode==='ride'?scenicServiceTime(this.settings.hour):null;
+   this.journey=new Journey(this,scenicTime);this.journey.startOnFoot=Boolean(custom.stationStart&&vehicle.manual);
    if(this.journey.startOnFoot)this.journey.guidedExit=custom.guidedExit;
    this.bindCab();
    canvas.addEventListener('webglcontextlost',e=>{
@@ -156,8 +160,10 @@ export class Experience{
     if(!stats.visible||stats.remaining===0||stats.tiles>=26)break;
     if(n%12===10){await new Promise(resolve=>setTimeout(resolve,0));if(serial!==this.generation)return}
    }
+   const foot=stop&&mode==='ride'&&!this.software;
+   const entry=foot?this.journey.transfers.prepareEntrance(this.journey.guidedExit):null;
    await world.prepareOpening(()=>serial===this.generation,(n,total)=>
-    setText('loadingDetail','Preparing lighting · '+n+' of '+total));
+    setText('loadingDetail','Preparing lighting · '+n+' of '+total),entry,foot);
    if(serial!==this.generation)return;
    world.render(env);
    setText('loadingDetail','Opening '+(world.view==='cab'?'the cab':world.view==='passenger'?'the carriage':'the scene'));
@@ -209,7 +215,7 @@ export class Experience{
   if(e.kind==='miss'){toast('Missed '+e.station+'. Continue to the next station.');return}
   const doors=e.route==='Mattapan'?'':e.side===-1?' · Doors on the left':e.side===1?' · Doors on the right':e.side===0?' · Both sides':'';
   const destination=e.station===e.headsign?' · Last stop':' · To '+e.headsign;
-  const text=platform?(e.kind==='platformApproach'?'Approaching: ':'Now boarding: ')+routeName(e.route)+' to '+e.headsign:e.kind==='approach'?'Approaching '+e.station+doors:e.kind==='depart'?'Next stop: '+e.station+doors:e.station+destination;
+  const text=platform?(e.kind==='platformApproach'?'Approaching: ':'Now boarding: ')+routeName(e.route)+' to '+e.headsign+(e.platformTrack?' · '+e.platformTrack+' platform':''):e.kind==='approach'?'Approaching '+e.station+doors:e.kind==='depart'?'Next stop: '+e.station+doors:e.station+destination;
   this.caption={text,until:(this.journey?.elapsed??this.run?.clock??0)+6};
   this.pending.push(e);
  }
@@ -228,12 +234,15 @@ export class Experience{
    station:r.path.stops[nearestStop(r.path,r.d)].name,section:sectionAt(r.path,r.d).type,
    view:this.journey?.outside?'platform':w.view,time:this.journey?.elapsed??r.clock,muted:this.paused||this.panelPause||document.hidden||!s.sound,side:r.side,trainId:r.vehicle.id,
    variant:w.audioInfo?.audioVariant??w.train.fleet,doorCommand:r.commandOpen?'open':r.door>0?'close':''};
+  let release=bowdoinDoorState(w.train,r.stop);
   if(this.journey?.outside){
-   const next=w.returning??w.incoming,i=next?.info,station=this.journey.atStation;
+   const next=w.returning??(w.incoming?.info.behindTrain?null:w.incoming),i=next?.info,station=this.journey.atStation;
+   if(i)release=bowdoinDoorState(next.train,i.stop);
    Object.assign(base,{station:station.name,section:sectionAt(r.path,station.d).type,curve:r.frame.curve(station.d)});
    if(i)Object.assign(base,{speed:i.speed,acceleration:i.phase==='approach'?-.65:i.phase==='departing'?.8:0,door:i.door,side:i.side,
       route:i.path.route,trainId:i.vehicle.id,variant:next.train.fleet,doorCommand:i.phase==='boarding'?'open':'close'});
   }
+  if(release)Object.assign(base,{door:release.door,doorCommand:release.opening?'open':release.door>0?'close':''});
   if(w.passage)Object.assign(base,{speed:0,acceleration:0,door:0,doorCommand:'',curve:0,trainId:'passage',
    station:this.journey.atStation.name,section:w.passage.option.access==='surface'||w.passage.hall.profile?.surface?'surface':'tunnel'});
   base.throttle=r.lever/4;base.gear=w.driver.gear;
@@ -250,8 +259,10 @@ export class Experience{
   const duration=r.automatic?10:23;
   if(this.journey?.startOnFoot){
    hint='You’ll step off when the doors open.';
+  }else if(this.journey?.a.frameState?.release?.enabled){
+   hint='At Bowdoin, press E or tap Open door by an illuminated door button. Only the short boarding platform is served.';
   }else if(this.journey?.running){
-   hint=this.journey.outside?(this.journey.transfers.options().length?'Use T for exits and transfers. Walk with WASD or the joystick. E boards a train.':'Walk with WASD or the joystick. When doors open, use E to board. Trains leave on their own.'):
+   hint=this.journey.outside?(this.journey.transfers.options().length?'Walk through a signed opening or tap it for directions. E boards a train.':'Walk with WASD or the joystick. When doors open, use E to board. Trains leave on their own.'):
     'Walk with WASD or the joystick. Y sits in a nearby empty seat. E walks to the exit.';
   }else if(r.automatic){
    hint=this.world.view==='passenger'?'Tap Walk or press G, then use WASD to explore. E takes you to an open door.':'Drag to look around. Pinch or scroll to zoom. Switch cameras above or take the controls.';
@@ -310,14 +321,16 @@ export class Experience{
   show('caption',activeCaption);if(activeCaption)setText('caption',cue.text);
   const prev=r.path.stops[r.next-1];
   setText('nextCaption',r.ended?'Terminus':r.docked||r.commandOpen?'At station':'Next station');
-  setText('distance',r.doorLabel||(r.docked?'Stopped':r.remaining<0?'Overshot':formatDistance(r.remaining)));
+  const local=bowdoinDoorState(this.world.train,r.stop),available=local?.enabled,selective=isBowdoinRelease(r.stop);
+  const label=available?(local.door>.023?'Selected doors':'Use door buttons'):local?.door>0?'Doors closing':'';
+  setText('distance',label||r.doorLabel||(r.docked?'Stopped':r.remaining<0?'Overshot':formatDistance(r.remaining)));
   setText('nextName',r.stop.name);
   const f=prev?clamp(1-r.remaining/Math.max(1,r.stop.d-prev.d),0,1):1;
   $('stopLine').firstElementChild.style.width=(f*100).toFixed(2)+'%';
   const section=sectionAt(r.path,r.d);
   setText('roadway',r.live?r.liveReportAge>=LIVE_BOARDING_MAX_AGE?'Waiting for data':'Live · interpolated':categories[section.type]||'Surface');
   setText('simTime',r.live?localClock(Date.now()/1000):
-   r.schedule&&this.journey?localClock(this.journey.scheduleNow):time4(this.hour??this.settings.hour));
+   (r.schedule||r.mode==='ride'&&r.vehicle.manual)&&this.journey?localClock(this.journey.scheduleNow):time4(this.hour??this.settings.hour));
   const mph=Math.max(0,Math.round(r.speed*MPH)),limit=Math.round(r.limit*MPH);
   setText('mph',mph);setText('cap',limit);$('cap').title='Modeled advisory speed, mph';
   $('dial').style.strokeDasharray=(Math.min(1,mph/55)*75)+' 100';
@@ -325,7 +338,7 @@ export class Experience{
   const reset=d.eb&&r.speed<=.055;
   $('eb').classList.toggle('latched',d.eb);$('eb').title=d.status('emergency')+' (Space)';
   $('eb').setAttribute('aria-label',$('eb').title);$('eb').setAttribute('aria-pressed',String(d.eb));
-  setText('warning',r.live&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE?'No recent report':reset?'Stopped · press EB to reset':d.eb?'Emergency brake':!d.traction?'Traction neutral · T':r.message);
+  setText('warning',r.live&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE?'No recent report':reset?'Stopped · press EB to reset':d.eb?'Emergency brake':!d.traction?'Traction neutral · T':available?(local.door>.023?'Selected doors enabled':'Passenger buttons enabled'):r.message);
   const g=$('mph').closest('.gauges');g.classList.toggle('over',mph>limit+1);g.classList.toggle('warn',r.remaining<r.brakingDistance+10&&r.speed>.1);
   const c=$('effort').children;
   if(this.oldLever!==r.lever){
@@ -338,7 +351,7 @@ export class Experience{
   setText('driveType',r.automatic?r.live?r.liveReportAge>=LIVE_BOARDING_MAX_AGE?'SIGNAL':'FOLLOW':'AUTO':'MANUAL');
   const target=r.docked?'Doors '+(r.side<0?'left':r.side>0?'right':'both sides'):'Brake dist. '+formatDistance(Math.max(0,r.brakingDistance));
   setText('stopTarget',target);setText('notch',notch(r.lever));
-  setHTML('doors',icon('door',17)+'<span>'+(r.commandOpen?'Close':'Open')+'</span>');
+  setHTML('doors',icon('door',17)+'<span>'+(r.commandOpen?'Close':selective?'Enable':'Open')+'</span>');
   $('doors').classList.toggle('open',r.commandOpen);
   this.journey?.updateHUD();this.refreshLoad();this.guide();
  }

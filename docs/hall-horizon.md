@@ -20,6 +20,17 @@ The [MBTA GTFS feed](https://www.mbta.com/developers/gtfs) used for the [station
 | `portr-132` | 509, down, 90 s | Descending run |
 | `portr-114` | Paid to unpaid | Stop on the paid side |
 
+Down at the tracks, Porter's southbound boarding deck is above the
+Alewife deck, the reverse of Harvard's arrangement. The modeled split is
+3.762 m from the 22-riser GTFS connection. The barrel lining, weathered
+panel joints, clay-gray floor squares, and curved industrial lamps take
+their character from [Hutima's upper platform photo](https://commons.wikimedia.org/wiki/File:MBTA_Porter_Station,_Upper_Platform_Train_2,_August_2021.jpg)
+and [4300streetcar's outbound view](https://commons.wikimedia.org/wiki/File:Porter_Station_outbound_platform_south_end_Mar_2025_1.jpg).
+A [view of the lower end of the long stairs](https://commons.wikimedia.org/wiki/File:Bottom_of_the_long_stairway_at_Porter_station_September_2026.jpg)
+shows the upper deck's tiled lobby. These photos are references, not player
+textures. The old glassed-in view-only stairs don't duplicate a playable
+platform opening. [How the rail elevations are modeled](grades.md#stacked-red-line-platforms)
+
 The 90 seconds are **on the long belt**, not a prediction of the whole walk. They are simulation time. The lanes are our reconstruction, not a report of current escalator availability, speed, maintenance, accessibility, swapping directions or elevator status. This option is a local substitution for one stair flight on each of the two paired visit routes, **not** another route in the 348-walk inventory. The additional 22 steps aren't replaced.
 
 We use 17.1 cm rise and 29.2 cm stair run here. The level entry and exit, curved transitions, number of treads, aluminum skirts and handrail clearances are estimates, not surveyed dimensions. Each of three loops shows 109 tread centers. A visitor steps onto the next free **phase**, not the seam between two treads. The eye and the 327 rendered treads use the same shaft clock, pitch and height curve. Being carried doesn't increase walking distance or trigger footsteps. Other riders use their own steps and finish at a landing rather than teleporting back to the bottom. They are scene characters, not evidence of entries or exits.

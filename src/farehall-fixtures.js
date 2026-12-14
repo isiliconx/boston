@@ -51,7 +51,7 @@ export function wayfinding(k,profile,o){
  }
  if(paid||profile.glx){
   hung(0,top+2.577,gate-.75,Math.min(room*.87,3.69),profile.roomHeight-2.52);
-  if(hall>5)hung(0,2.458,2.58,Math.min(2.56,half*1.62),profile.ceiling-2.43);
+  if(hall>5&&!profile.ramps)hung(0,2.458,2.58,Math.min(2.56,half*1.62),profile.ceiling-2.43);
  }
  // Waban has its own double-sided blade at the Beacon St stair mouth.
  if(!waban)for(const d of [-1,1]){
@@ -73,7 +73,7 @@ export function wayfinding(k,profile,o){
    box(side*(half+width*.5)*.5,top+2.42,hall,half-width*.5,.105,.047,m.green);
   }
  }
- if(!waban)plate(0,top+2.42,hall+.038,width,width*.147,back,Math.PI);
+ if(!waban&&!profile.ramps)plate(0,top+2.42,hall+.038,width,width*.147,back,Math.PI);
  // Two-sided departures sign mirrors only the rider's original platform,
  // including report expiry. The same matrix and projection rules are used
  // downstairs; a stale train cannot turn into a live ETA here.

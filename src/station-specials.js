@@ -1,7 +1,9 @@
 import * as T from 'three';
 import {surface,glow,textureSign} from './station-materials.js';
 import {photoLayer} from './materials.js';
-import {harvardStation} from './station-landmarks.js';
+import {bowdoinEdge} from './station-bowdoin.js';
+import {harvardStation} from './station-harvard.js';
+import {porterStation} from './station-porter.js';
 import {lamp} from './station-details.js';
 const ds={side:T.DoubleSide}, lerp=T.MathUtils.lerp;
 const axisX=new T.Quaternion().setFromEuler(new T.Euler(0,0,Math.PI*.5));
@@ -416,11 +418,13 @@ function historicCeiling(b,begin,end,roof,y,p,decks){
   }
 }
 export function stationSpecials(b,route,p,stop,begin,end,lo,hi,roof,y,decks,walls,quality) {
+  if(p.kind==='bowdoin')bowdoinEdge(b,lo,hi,begin,end,roof,y,decks[0],walls,quality);
   if(p.kind==='aquarium')aquarium(b,begin,end,lo,hi,roof,walls,y,decks,quality);
   if(p.kind==='kendall')kendall(b,begin,end,roof,y,decks,quality);
   if(p.harvard){
     harvardStation(b,begin,end,roof,y,decks[0],p,quality,walls);
-    floorInlay(b,begin,end,decks,y,p);
+  }else if(p.porterLevel){
+    porterStation(b,begin,end,roof,y,decks[0],p,quality,walls);
   }else if(p.kind==='atrium'&&!p.architecture)harvard(b,begin,end,roof,decks[0],y,p);
   if(['historic','state','south','north','park'].includes(p.kind))historicCeiling(b,begin,end,roof,y,p,decks);
   if(p.kind==='south'||p.kind==='north')floorInlay(b,begin,end,decks,y,p);
@@ -469,7 +473,7 @@ export function surfaceFeatures(b,route,stop,type,p,decks,begin,end,y,kit) {
       const d=d0+L*.32,s=b.frameAt(d).spacing??4.35;
       const e=deck.edge(d,s),bk=deck.back(d,s),x=(e+bk)*.5;
       const pathMat=surface('paver',p.kind==='trolley'?'#99917d':'#aba498',.065,ds);
-      if(p.terminal||p.miniHigh){
+      if(p.terminal){
         const side=deck.side,n=6,p0=d+L*.12,p1=d+L*.31;
         if(!deck.inside){
           b.strip(p0,p1,[(d,s)=>[deck.back(d,s),y-.011],(d,s)=>[deck.back(d,s)+side*.89,T.MathUtils.lerp(y,-.4,Math.min(1,(d-p0)/(p1-p0)))]],pathMat,{tileU:1.58,tileD:1.77});
@@ -482,13 +486,14 @@ export function surfaceFeatures(b,route,stop,type,p,decks,begin,end,y,kit) {
       }
       if(p.kind==='trolley'&&stop.name.toLowerCase()==='mattapan'){
         const y0=y+.90;
+        b.box(pathMat,bk+deck.side*.558,y-.14,d-2.382,1.13,.282,3.13);
         for(let i=0;i<5;i++){
           const d0=d-3.5+i*.56;
           for(let j=0;j<16;j++){
             const a=j*Math.PI/8,k=(j+1)*Math.PI/8,r=.29;
-            b.rod(steel,[bk-deck.side*.34,y0+r*Math.sin(a),d0+r*Math.cos(a)],[bk-deck.side*.34,y0+r*Math.sin(k),d0+r*Math.cos(k)],.043);
+            b.rod(steel,[bk+deck.side*.64,y0+r*Math.sin(a),d0+r*Math.cos(a)],[bk+deck.side*.64,y0+r*Math.sin(k),d0+r*Math.cos(k)],.043);
           }
-          b.rod(steel,[bk-deck.side*.34,y+.012,d0],[bk-deck.side*.34,y+.67,d0],.042);
+          b.rod(steel,[bk+deck.side*.64,y+.012,d0],[bk+deck.side*.64,y+.67,d0],.042);
         }
       }
     }

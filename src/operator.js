@@ -74,10 +74,14 @@ function limbSolver(rig,a,b,c){
  };
 }
 
-export function createOperator(train,quality='medium'){
- const car=train?.cars?.[0];
+export function createOperator(train,quality='medium',reverse=false){
+ const car=reverse?train?.cars?.at(-1):train?.cars?.[0];
  if(!car||quality==='low'||typeof document==='undefined')return {update:idle,dispose:idle};
- const cab=cabinLayout(car,train.cab.x),parent=car.sections[0]??car.group;
+ const cab=cabinLayout(car,train.cab.x),parent=reverse?new T.Group():car.sections[0]??car.group;
+ if(reverse){
+  parent.rotation.y=Math.PI;
+  (car.sections[1]??car.group).add(parent);
+ }
  const appearance=hashPeople(car.serial+'operator')%3===1?5:1;
  const actor=createPedestrian({style:appearance,lod:'near',shadow:false,bag:false,wear:false,initialPose:'sit'});
  const root=actor.root, owned=new Map();
@@ -159,6 +163,7 @@ export function createOperator(train,quality='medium'){
  }
  function dispose(){
   if(dead)return;dead=true;actor.dispose();
+  if(reverse)parent.removeFromParent();
   for(const m of owned.values())m.dispose();
   owned.clear();
  }

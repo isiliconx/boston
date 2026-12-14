@@ -11,7 +11,7 @@ const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const blend=(a,b,t)=>a+(b-a)*t;
 const noise=(i,s=0)=>{let t=Math.sin(i*12.9898+s*78.233)*43758.5453;return t-Math.floor(t);};
 
-export function createInterchangeHall({from={},option={},quality='medium',reduced=false}={}){
+export function createInterchangeHall({from={},option={},quality='medium',reduced=false,connection=null}={}){
   const path=makeHallProfile(from,option);
   const {a,b,park,linked,k0,k1,k2,k3,limit,headroom,hallWidth,floor,axes}=path;
   const scene=new T.Scene();
@@ -112,9 +112,9 @@ export function createInterchangeHall({from={},option={},quality='medium',reduce
         }
       }
     }
-    stairs(k0,k1,path.n1);stairs(k2,k3,path.n2);
-    const lowBay=1.92,highBay=limit-2.48;
-    const polys=new Set([lowBay,k0,k1,k2,k3,highBay]);
+    for(const flight of path.flights)stairs(flight.start,flight.end,flight.count);
+    const lowBay=connection?0:1.92,highBay=connection?limit:limit-2.48;
+    const polys=new Set([lowBay,highBay,...path.breaks.filter(s=>s>lowBay&&s<highBay)]);
     for(let s=lowBay;s<highBay;s+=.32)polys.add(s);
     const slices=[...polys].sort((a,b)=>a-b);
     function wallTheme(s){
@@ -330,7 +330,7 @@ export function createInterchangeHall({from={},option={},quality='medium',reduce
       orb(lightSignal.clone().add(V(0,.14,-zSign*.098)),.058,.058,.019,mat.signalRed);
       tube(endP(-9.05,-.51,5.78),lightSignal,.028,mat.blackSteel);
     }
-    makeDeck(true);makeDeck(false);
+    if(!connection){makeDeck(true);makeDeck(false)}
 
     // Wayfinding is scene geometry, not a screen overlay. Signs on both sides
     // of the route are close enough to read before the next corner.
@@ -409,6 +409,28 @@ export function createInterchangeHall({from={},option={},quality='medium',reduce
 
   }
 
+  // Cut right through each portal. Both views use the same aperture;
+  // the platform beyond is the running rail scene, never a static train.
+  if(connection)for(const [s,q,dir]of [[0,connection.start,1],[limit,connection.end,-1]]){
+    if(!q)continue;
+    const h=q.height,w=q.width*.5,width=hallWidth(s),span=width-w;
+    const cap=headroom(s);
+    if(!path.surface){
+      box(local(s,0,(cap+h)*.5),width*2+.06,cap-h+.04,.026,mat.paint);
+    }
+    for(const d of [-1,1]){
+      if(!path.surface){
+        box(local(s,(width+w)*.5*d,h*.5),span,h,.035,mat.offWhite);
+        box(local(s+.023*dir,(width+w)*.5*d,.139),span,.278,.04,mat.blackTile);
+        box(local(s+.024*dir,(width+w)*.5*d,1.728),span,.29,.042,park?mat.redDark:mat.paint);
+      }
+      box(local(s+.036*dir,(w+.049)*d,h*.5),.098,h,.118,mat.metal);
+      box(local(s+.103*dir,(w+.037)*d,h*.5),.032,h,.02,mat.dull);
+      tube(local(s+.103*dir,d*(w+.04),.72),local(s+.26*dir,d*(w+.12),.905),.021,mat.metal);
+    }
+    box(local(s+.03*dir,0,h+.041),w*2+.195,.082,.126,mat.dull);
+    box(local(s+.147*dir,0,h+.106),w*1.72,.051,.041,mat.pale);
+  }
   // Material buckets turn the architecture and small repeated details into
   // a compact static draw list. All scene allocations are per passage.
   for(const [m,q] of shell){
@@ -437,12 +459,13 @@ export function createInterchangeHall({from={},option={},quality='medium',reduce
     const forward=axes(gazeS);
     const dx=(forward.x-ax.x)/Math.max(.05,gazeS-s);
     const dy=(floor(gazeS)-floor(s))/Math.max(.05,gazeS-s);
-    look.set(center.x+dx,center.y+dy*.23-.037,center.z-1);
+    const turn=connection?clamp(Math.min(s,limit-s)/1.25):1;
+    look.set(center.x+dx*turn,center.y+(dy*.23+.015)*turn-.052,center.z-1);
     matrix.lookAt(center,look,UP);
     return {position,quaternion:new T.Quaternion().setFromRotationMatrix(matrix)};
   }
   let disposed=false;
-  return {scene,length:path.length,exposure:1,pose,people:crowd.people,update:crowd.update,dispose(){
+  return {scene,path,length:path.length,exposure:1,pose,people:crowd.people,update:crowd.update,dispose(){
     if(disposed)return;disposed=true;crowd.dispose();
     scene.traverse(o=>{if(o.isInstancedMesh)o.dispose();});
     for(const g of geos)g.dispose();

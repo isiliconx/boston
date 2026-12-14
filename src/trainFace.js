@@ -5,6 +5,7 @@ import {passengerEnd} from './train-bulkhead.js';
 import {externalStyle,exteriorMaterials,frontOffset,faceBolt,faceStitch,bufferShroud,endSafetyRails,crrcSafetyFork,crrcDropStep,crrcCoupler} from './trainExterior.js';
 import {crrcFaceLayout,crrcLamps} from './train-lamps.js';
 import {couplingY,couplingZ} from './train-coupling.js';
+import {pccNoseTrim,pccRoofHardware} from './pcc-trim.js';
 export {frontOffset} from './trainExterior.js';
 
 function skinOutline(p) {
@@ -88,6 +89,8 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
   const sign=front?-1:1, H=bodyHalf(p), hw=p.width*.5, mid=p.threshold;
   const isCRRC=p.id==='red'||p.id==='orange', isBlue=p.id==='blue';
   const isLegacy=p.id==='red18'||p.heavyOld, isPCC=p.heritage, isT7=p.id==='type7', isT8=p.id==='type8', isT9=p.id==='type9';
+  // Batch the fixed clear lenses separately from the lights whose cab role can change.
+  if(isT9&&!m.exteriorAuxLens)m.exteriorAuxLens=Object.assign(m.exteriorLens.clone(),{name:'CAF fixed auxiliary clear lenses'});
   const simplified=!operating&&!p.articulated&&!p.heritage;
   const crrc=isCRRC?crrcFaceLayout(p):null;
   const Z=(x,y,off=0)=>sign*(H-frontOffset(p,x,y)+off);
@@ -206,12 +209,8 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
       const L=lower[i],R=lower[(i+1)%lower.length];
       for(let j=0;j<10;j++)dense.push([mix(L[0],R[0],j*.1),mix(L[1],R[1],j*.1)]);
     }
-    b.shape(m.exteriorColor,dense,[],pr(.022));
-    for(let i=0;i<22;i++){
-      const a=mix(-hw*.923,hw*.923,i/22),c=mix(-hw*.923,hw*.923,(i+1)/22);
-      for(const [y0,r,mat] of [[y+.042,.028,m.rubber],[y+.008,.014,m.silver],[p.sill+.105,.031,m.rubber]])
-        b.rod(mat,[a,y0,Z(a,y0)+sign*.026],[c,y0,Z(c,y0)+sign*.030],r,5);
-    }
+    b.shape(m.pccOrange,dense,[],pr(.022));
+    pccNoseTrim(b,m,p,Z,sign,roofY,front,!lowDetail);
   }
   if(isT7) {
     const y=wins[0][1]-.055,x=hw*.985;
@@ -244,7 +243,7 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
     }
     const serialY=crrc?.serial.y??(isBlue?p.windowTop-.112:isT7?wins[0][1]-.28:isT8?1.025:isT9?1.117:isPCC?1.432:isLegacy?p.windowTop+.165:mid+.64);
     const serialX=isBlue||isLegacy?-sign*hw*(isLegacy?.691:.585):isT7?-sign*hw*.548:0;
-    const serW=crrc?.serial.w??(isBlue||isLegacy?.372:.305);
+    const serW=crrc?.serial.w??(isPCC?.356:isBlue||isLegacy?.372:.305);
     if(isCRRC){
       b.box(m.exteriorDark,serialX,serialY,Z(0,serialY)+sign*.046,serW+.017,crrc.serial.h+.013,.019);
       for(const s of [-1,1])faceBolt(b,m,Z,sign,s*(serW*.5-.013),serialY+.043,.005,.078);
@@ -268,14 +267,9 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
     if(!(front&&lights==='lead'))for(const {x,y,w,h,s} of wiperAnchors(p,wins))wiper(b,m,p,Z,x,y,w,h,s);
   }
   if(isPCC) {
-    const ly=front?1.190:1.438;
-    if(front){
-      const brow=[[-.246,ly+.045],[-.166,ly-.005],[-.112,ly-.082],[.107,ly-.082],[.169,ly-.005],[.242,ly+.040]];
-      b.shape(m.exteriorGrey,brow,[],pr(.032));
-      faceStitch(b,m.exteriorDark,pr(.054),[[brow[0][0],brow[0][1]],[brow[5][0],brow[5][1]]],.017);
-    }
-    faceLamp(b,m,p,Z,0,ly,front?.075:.064,front?(lights==='lead'?'headlight':'exteriorLens'):'taillight',16);
-    if(front)faceLamp(b,m,p,Z,0,p.H-.165,.049,lights==='lead'?'headlight':'exteriorLens');
+    const ly=front?1.198:1.438;
+    faceLamp(b,m,p,Z,0,ly,front?.092:.064,front?(lights==='lead'?'headlight':'exteriorLens'):'taillight',18);
+    pccRoofHardware(b,m,p,Z,front,!lowDetail);
   } else if(simplified){
     for(const s of [-1,1]){
       const x=s*hw*.60,y=mid+.17;
@@ -308,7 +302,7 @@ export function endFace({b,p,m,atlas,front=true,operating=false,lights='off',det
       } else if(isT9) {
         faceLamp(b,m,p,Z,x,y,.103,head);
         faceLamp(b,m,p,Z,x*.91,y+.256,.065,tail,14);
-        faceLamp(b,m,p,Z,x*1.30,y+.253,.049,'exteriorLens',14);
+        faceLamp(b,m,p,Z,x*1.30,y+.253,.049,'exteriorAuxLens',14);
         faceLamp(b,m,p,Z,x*.82,3.498,.047,tail,14);
         faceLamp(b,m,p,Z,x*1.12,3.475,.056,lights==='lead'?'headlight':'exteriorLens',14);
       }

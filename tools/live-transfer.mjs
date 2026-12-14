@@ -191,7 +191,7 @@ try{
  const approach=await reject('06-approach-not-boarding');
  assert.equal(approach.offered,idGreen);assert.equal(approach.phase,'approach');
  await stage(now=>[fixture(B,idGreen,now)]);
- const fresh=await go(5.2,false,'boardable');
+ const fresh=await go(27,false,'boardable');
  waitSafe(fresh);assert.ok(fresh.boardable&&fresh.permitted&&fresh.offered===idGreen,JSON.stringify(fresh));
  assert.equal(fresh.offeredStop,'70196');
  await log('07-observed-at-berth');

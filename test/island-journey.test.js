@@ -67,16 +67,34 @@ for(const [name,prefix] of [['Assembly','Orange-3'],['Malden Center','Orange-3']
   const q=network.paths.find(p=>p.id===island.path.id),s=q.stops.find(o=>o.name===name);
   const v={pathId:q.id,route:q.route,tripId:'in',id:'target',stopId:s.id,stationId:s.parentId,label:'1425',
     direction:q.direction,speed:0,d:s.d,reportedD:s.d,updated:now0-1,status:'STOPPED_AT'};
-  let t=now0,output;
+  const wait=island.wait;
+  let t=now0,output=wait.update({now:t,dt:0});
+  assert.equal(output.phase,'waiting');
+  const motion=[];
+  const tick=(report)=>{
+   const sample=wait.update({now:t,dt:.1,fleet:[report]});
+   t+=.1;
+   if(sample.visible)motion.push(sample);
+   return sample;
+  };
   for(let n=0;n<21;n++){
-   output=island.wait.update({now:t,dt:.1,fleet:[{...v,status:'IN_TRANSIT_TO',updated:t}]});t+=.1;
-   assert.ok(!output.canBoard);
+   const d=s.d-55+n*.22;
+   output=tick({...v,d,reportedD:d,speed:2.2,status:'IN_TRANSIT_TO',updated:t});
+   assert.ok(!output.canBoard&&output.door===0);
   }
-  for(let n=0;n<70;n++){
-   output=island.wait.update({now:t,dt:.1,fleet:[{...v,updated:t}]});t+=.1;
+  assert.ok(motion[0].d<island.stop.d-165,'the nose starts outside the watched platform');
+  const confirmation={...v,updated:t}; // One realistic fix, not endlessly re-dated.
+  for(let n=0;n<400&&!output.canBoard;n++)output=tick(confirmation);
+  assert(output.canBoard,'the visual train must reach this berth before the unchanged report expires');
+  assert.equal(output.phase,'boarding');
+  assert.ok(Math.abs(output.d-island.stop.d)<1e-6&&output.speed<.10);
+  assert.ok(t-confirmation.updated<45);
+  for(let i=1;i<motion.length;i++){
+   const distance=motion[i].d-motion[i-1].d;
+   assert(distance>=-1e-7&&distance<wait.limit*.10+.07,'visible run-in cannot jump across the island');
+   if(motion[i].door>0)assert(motion[i].speed<.10&&Math.abs(motion[i].d-island.stop.d)<1e-6);
   }
-  assert.ok(output.canBoard);
-  const offer=island.wait.board({now:t,scheduleNow:t});assert.ok(offer);
+  const offer=wait.board({now:t,scheduleNow:t});assert.ok(offer);
   const service=boardRun(offer,island.frame);
   assert.ok(service.live&&service.commandOpen);assert.equal(service.path.direction,1-dir);
   assert.equal(service.vehicle.id,'target');assert.equal(service.stop.name,name);assert.equal(service.side,own.side);
@@ -117,8 +135,13 @@ test('Park Street can take the first confirmed train on the other Red branch wit
   assert.notEqual(island.path.id,native.id,'display frame uses same-branch opposite when unspecified');
   const report={pathId:native.id,route:'Red',tripId:'test-opposite',id:'other-branch',stopId:stop.id,stationId:stop.parentId,
    direction:native.direction,speed:0,d:stop.d,reportedD:stop.d,updated:now0-2,status:'STOPPED_AT'};
-  const wait=island.wait.update({now:now0,dt:.1,fleet:[report]});
+  // This train was present when the island view first initialized. Use
+  // that zero-time initialization rather than passing off a late fix as an
+  // already-seen train; the existing stock should not rewind for an entrance.
+  const wait=island.wait.update({now:now0,dt:0,fleet:[report]});
   assert.ok(wait.canBoard);assert.equal(wait.path.id,native.id);
+  assert.equal(wait.d,island.stop.d);
+  assert.equal(wait.speed,0);
   const offer=island.wait.board({now:now0,scheduleNow:now0});
   const run=boardRun(offer,frame);
   assert.equal(run.path.id,native.id);assert.equal(run.side,0);assert.ok(run.boardingAlignment<.03);

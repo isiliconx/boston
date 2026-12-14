@@ -13,7 +13,7 @@ const archiveOnly=new Set([
  'Green-D-85-0.8000045','Green-D-85-1.8000046','Green-E-86-0','Green-E-86-1.8000042',
 ]);
 const ordinaryE=new Set(['Green-E-886-0','Green-E-886-1']);
-const deckGroups={
+export const deckGroups={
  '70075':'park-red-center','70076':'park-red-center',
  '70196':'park-green-west-bd','70198':'park-green-west-bd',
  '70197':'park-green-west-ce','70199':'park-green-west-ce',

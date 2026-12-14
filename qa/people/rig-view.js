@@ -90,20 +90,33 @@ window.walkFrame=(time,render=true)=>{
  return {time,z,bones,visible:m.actor.ready,pixels:r.info.render.triangles};
 };
 window.focusFade=()=>{
- const a=motion.actor, results=[];
+ const a=motion.actor, results=[],depthAtRest=new Map();
  const origin=a.root.getWorldPosition(new T.Vector3()),away=origin.clone().sub(a.bones.head.getWorldPosition(new T.Vector3()));
  away.y=0;if(away.length()<1e-4)away.set(0,0,1);else away.normalize();
  for(const dist of [1.40,.64,.47,.37,.20,1.30]){
   a.root.visible=true;
   const eye=origin.clone().addScaledVector(away,dist);eye.y+=1.63;
   a.fadeNear(eye);
-  let masked=0,depthChanges=0;
+  let masked=0,depthChanges=0,coated=0;
   a.rig.traverse(o=>{
    if(!o.isMesh||!o.visible)return;
-   const source=o.userData.npcFadeBase;
-   if(source){masked++;if(o.material.depthWrite!==source.depthWrite)depthChanges++;}
+   const materials=[o.material].flat();
+   if(!depthAtRest.has(o))depthAtRest.set(o,materials.map(m=>m.depthWrite));
+   materials.forEach((m,i)=>{
+    if(m.depthWrite!==depthAtRest.get(o)[i])depthChanges++;
+    // Coverage now stays compiled across a close pass. Check the shader's
+    // actual uniform and depth flag, not whether the material was swapped.
+    const shader={...T.ShaderLib.standard,defines:{...m.defines},uniforms:{}};
+    m.onBeforeCompile(shader,r);
+    const coverage=shader.uniforms.riderCoverage?.value;
+    if(coverage==null)return;
+    if(!shader.fragmentShader.includes('riderMask >= riderCoverage'))throw Error('Rider shader lost its fragment mask');
+    coated++;
+    if(coverage>0&&coverage<1)masked++;
+    else if(a.root.visible&&coverage!==1)throw Error('Invalid visible rider coverage: '+coverage);
+   });
   });
-  results.push({dist,visible:a.root.visible,masked,depthChanges});
+  results.push({dist,visible:a.root.visible,masked,coated,depthChanges});
  }
  return results;
 };

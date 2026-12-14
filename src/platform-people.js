@@ -6,10 +6,15 @@ import * as T from 'three';
 import {createPedestrian,pedestrianStyles,crowdRandom,hashPeople,riderLight,clothingSimilarity} from './people-rig.js';
 import {FLEET,normalizeRoute,sideDoors} from './trainSpec.js';
 import {berthDoors,createRiderExchange} from './boarding.js';
+import {isBowdoinRelease,releaseOpeningFits} from './bowdoin-doors.js';
 
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const radius=.32, edgeMargin=.61;
+// Plan around a larger radius than the one that triggers a yielding step.
+// Otherwise a passer-by can choose a route through the same 14 cm annulus,
+// reverse, step back and repeat indefinitely beside a stationary passenger.
+const giveWay=1.34,walkAround=1.46;
 const mixAngle=(a,b,k)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*k;
 const activeView=v=>!['map'].includes(v);
 const metric=(a,b)=>Math.hypot(a.d-b.d,a.x-b.x);
@@ -19,7 +24,19 @@ export function passengerSpans(nav,d,side,r=radius,margin=edgeMargin){
  const v=nav.sample(d,side);
  if(!v?.inBounds)return [];
  const lim=v.edge+v.side*margin;
- return nav.walkSpans(d,{side,radius:r}).map(([lo,hi])=>[v.side>0?Math.max(lo,lim):lo,v.side<0?Math.min(hi,lim):hi]).filter(([lo,hi])=>hi>=lo);
+ let spans=nav.walkSpans(d,{side,radius:r}).map(([lo,hi])=>[v.side>0?Math.max(lo,lim):lo,v.side<0?Math.min(hi,lim):hi])
+  .filter(([lo,hi])=>hi>=lo);
+ // The portal's shell is in walkSpans; the open approach is intentionally
+ // left walkable for players. Leave that landing unoccupied by platform
+ // queues and through traffic, so a person emerging on foot has space.
+ if(!v.opposite)for(const p of nav.portals??[]){
+  const m=p.mouth,clearance=r*.58;
+  if(!m||p.side!==v.side||d<m.minD-clearance||d>m.maxD+clearance)continue;
+  const a=m.minX-clearance,b=m.maxX+clearance;
+  spans=spans.flatMap(([lo,hi])=>hi<a||lo>b?[[lo,hi]]:
+   [...(lo<a?[[lo,a-.003]]:[]),...(hi>b?[[b+.003,hi]]:[])]);
+ }
+ return spans.filter(([lo,hi])=>hi-lo>=.006);
 }
 function pathFree(nav,side,a,b,others=[],margin=edgeMargin,r=radius){
  const L=metric(a,b),n=Math.ceil(L/.14);
@@ -114,7 +131,10 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
  if(!scene||!run?.frame)return {update(){},dispose(){},statistics(){return {people:0}}};
  const all=new Map(), frame=run.frame, q=quality==='high'?2:quality==='low'?0:1;
  const group=new T.Group();group.name='Platform movement';scene.add(group);
- group.userData.createPassenger=i=>makePassenger({style:(i*5+3)%pedestrianStyles.length,lod:'far',phase:i*.71,bag:i%5===2?'sling':false});
+ // Pose-only tests may use bare consists without authored cabin riders.
+ // Browser consists carry their existing passenger ownership into a dwell.
+ if(typeof document==='undefined')group.userData.createPassenger=i=>makePassenger({
+  style:(i*5+3)%pedestrianStyles.length,lod:'far',phase:i*.71,bag:i%5===2?'sling':false});
  let savedState=null, disposed=false, previousTrain=null, lastEye=null, currAnchor=null;
  const exchange=createRiderExchange({scene,group,run,train,commuters,
    platformPosition:passengerLocation,available:nearestAvailable,safePath:pathFree,
@@ -203,11 +223,12 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   const facade=[];
   const docked=actual&&Number.isFinite(trainD)&&Math.abs(trainD-state.station.d)<3.22;
   const centerD=docked?trainD:state.station.d;
+  const shortDeck=isBowdoinRelease(state.station),canQueue=(d,half)=>!shortDeck||releaseOpeningFits({d,half,side:s},nav);
   for(const [i,car]of stock.entries()){
    const center=centerD+fromLead-car.length*.5;fromLead-=car.length;
    for(const z of sideDoors(car.profile,s)){
     const d=center-z;
-    if(d<nav.start+1.2||d>nav.end-1.2||Math.abs(d-anchor)>36)continue;
+    if(d<nav.start+1.2||d>nav.end-1.2||Math.abs(d-anchor)>36||!canQueue(d,car.profile.doorW*.5))continue;
     facade.push({d,i,z});
    }
   }
@@ -215,7 +236,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   // matches. The published station marker alone can be metres from a
   // car's current open threshold.
   const drawn=docked?berthDoors({train:actual,trainD,run,station:state.station,nav,platformPosition:passengerLocation,anchor,maxDistance:36})
-   .map(g=>({d:g.d,i:g.index,z:g.z})):null;
+   .filter(g=>canQueue(g.d,g.width*.5)).map(g=>({d:g.d,i:g.index,z:g.z})):null;
   const queue=drawn?.length?drawn:facade;
   const isPrimary=f=>playerDoor?.consist===actual&&f.i===playerDoor?.car&&Math.abs(f.z-playerDoor.z)<.55;
   queue.sort((a,b)=>Number(isPrimary(a))-Number(isPrimary(b))||Math.abs(a.d-anchor)-Math.abs(b.d-anchor));
@@ -254,9 +275,11 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   for(const dd of [-.96,.96,-1.35,1.35,-1.72,1.72])for(const dx of [.43,.71,.12]){
    const b={d:a.d+dd,x:a.x+q.side*dx};
    if(metric(b,body)<Math.max(1.53,currently+.40))continue;
-   const others=people.filter(p=>p!==a&&p.side===a.side&&!p.locked);
+   const others=people.filter(p=>p!==a&&p.side===a.side&&!p.locked)
+    .concat((state.crossingReserve??[]).filter(p=>p.side===a.side&&p.person!==a));
    if(!pathFree(nav,a.side,a,b,others,.67,.32))continue;
-   const m=metric(a,b)+Math.max(0,.64-Math.abs(q.back-b.x))*.5;
+   const reverse=a.moving&&a.direction*dd<0;
+   const m=metric(a,b)+Math.max(0,.64-Math.abs(q.back-b.x))*.5+(reverse?.53:0);
    if(m<score){best=b;score=m;}
   }
   return best;
@@ -265,7 +288,8 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   if(a.locked)return;
   const {nav,now,people,rand}=state;
   const root=a.actor.root, range=eye?.isVector3?root.position.distanceTo(eye):0;
-  root.visible=a.actor.ready&&range<(q===2?77:q===1?57:47);
+  const far=q===2?77:q===1?57:47;
+  root.visible=a.actor.ready&&range<far+(root.visible?3:0);
   const was=a.velocity;
   let yaw=a.yaw;
   let step=a.stepAside;
@@ -274,7 +298,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   // Keep the current planted pose and gait speed rather than momentarily
   // switching every person from walking to idle at a zero elapsed time.
   if(dt>1e-7){
-   if(!reduced&&player?.side===a.side&&metric(a,player)<1.34&&now>(a.yieldedUntil??0)&&!step){
+   if(!reduced&&player?.side===a.side&&metric(a,player)<giveWay&&now>(a.yieldedUntil??0)&&!step){
     a.stepAside=step=findSpaceForPlayer(a,state,player);
     a.yieldedUntil=now+1.45;
     if(step)a.path=[];
@@ -285,7 +309,8 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
     const turn=Math.abs(Math.atan2(Math.sin(yaw-a.yaw),Math.cos(yaw-a.yaw)));
     if(turn<.94){
      const target={d:a.d+(step.d-a.d)*rate,x:a.x+(step.x-a.x)*rate};
-     const neighbors=people.filter(p=>p!==a&&p.side===a.side&&!p.locked&&metric(p,a)<2.5);
+     const neighbors=people.filter(p=>p!==a&&p.side===a.side&&!p.locked&&metric(p,a)<2.5)
+      .concat((state.crossingReserve??[]).filter(p=>p.side===a.side&&p.person!==a));
      if(pathFree(nav,a.side,a,target,neighbors,.65,.30)){a.d=target.d;a.x=target.x;a.velocity=.91;}
      else{a.stepAside=null;a.velocity=0;}
     }else a.velocity=0;
@@ -293,9 +318,14 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
    }else if(a.moving&&!reduced&&now>=a.pauseUntil){
     const neighbors=people.filter(u=>u!==a&&!u.locked&&u.side===a.side&&Math.abs(a.d-u.d)<9.5)
          .map(u=>({d:u.d,x:u.x,margin:a.actor.style?.id==='maya'&&u.actor.style?.id==='maya'?1.40:u.velocity>.15?.63:.74}));
+    for(const blocked of state.crossingReserve??[])if(blocked.side===a.side&&blocked.person!==a){
+     // Leave room for both bodies without trapping a walker who already
+     // happened to be in this radius when the opening animation started.
+     neighbors.push({...blocked,margin:Math.min(blocked.margin,metric(a,blocked))});
+    }
     // Keep the passenger solid even if a previous step brought them
     // inside the normal clearance. A neighbor may retreat, not cut through.
-    if(player?.side===a.side)neighbors.push({...player,margin:Math.min(1.20,metric(a,player))});
+    if(player?.side===a.side)neighbors.push({...player,margin:Math.min(walkAround,metric(a,player))});
     if(!a.path.length){
      const dist=7+rand()*9.5;
      a.path=planPlatformWalk(nav,a,a.direction,dist,neighbors);
@@ -312,13 +342,19 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
      const turn=Math.abs(Math.atan2(Math.sin(yaw-a.yaw),Math.cos(yaw-a.yaw)));
      if(turn<.80&&approachGap(target.d,target.x,a.side,state.approach)>.90&&pathFree(nav,a.side,a,target,neighbors)){
       a.d=target.d;a.x=target.x;a.velocity=w/Math.max(dt,.001);
-      if(gap-w<.013)a.path.shift();
+      if(gap-w<.013){
+       a.path.shift();
+       // A short remainder before the next waypoint is not a stop.
+       if(a.path.length&&a.velocity<.12)a.velocity=Math.max(.13,was*.86);
+      }
      }else if(turn<.80){a.path=[];a.pauseUntil=now+.40+rand()*.39;a.velocity=0;}
      else a.velocity=0;
     }else a.velocity=0;
    }else a.velocity=0;
   }
-  a.yaw=mixAngle(a.yaw,yaw,Math.min(1,dt*5.2));
+  const change=mixAngle(a.yaw,yaw,Math.min(1,dt*5.2))-a.yaw;
+  const turnLimit=dt*(a.velocity>.1?3.9:4.55);
+  a.yaw+=clamp(change,-turnLimit,turnLimit);
   place(a,state);
   const ground=(target,advance,sideOff)=>{
    if(!a.moving||!a.path.length)return target;
@@ -394,6 +430,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
    if(!state.initialized)init(state,currAnchor.d,active,trainD,playerDoor);
    exchange.update({state,consist:active,trainD:d,time,door,stateOfTrain:ts,trainCrowd,flowPlan:state.flowPlan,
     dt,reduced,eye,view,playerDoor,anchor:currAnchor.d});
+   state.crossingReserve=exchange.reservations(state);
    for(const a of state.people)move(a,state,dt,reduced,eye);
   }
   for(const [k,S]of all){
@@ -411,7 +448,12 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   for(const state of all.values())for(const a of state.people)a.actor.dispose();
   all.clear();group.removeFromParent();
  }
- return {update,dispose,takeOnboard:exchange.takeOnboard,releaseConsist:exchange.releaseConsist,statistics:()=>({
+ function rebind(next,nextTrain,nextCommuters){
+  if(disposed||!exchange.rebind(next,nextTrain,nextCommuters))return false;
+  run=next;train=nextTrain;commuters=nextCommuters;
+  return true;
+ }
+ return {root:group,update,dispose,rebind,takeOnboard:exchange.takeOnboard,releaseConsist:exchange.releaseConsist,statistics:()=>({
   people:savedState?.people.length??0,moving:savedState?.people.filter(p=>p.velocity>.12).length??0,
   stations:all.size,crowding:savedState?.crowding,flow:savedState?.flowPlan,...exchange.statistics(),
  }),get passengers(){return savedState?.people??[];}};

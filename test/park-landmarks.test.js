@@ -1,3 +1,4 @@
+import {openingPoint} from '../src/station-openings.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -51,41 +52,36 @@ test('Park Street hanging wayfinding follows the exact modeled stair mouths in b
  for(const id of ['Red-3-0','Red-1-1','Green-B-812-0','Green-C-832-0','Green-D-855-1','Green-E-C1-1']){
   const path=byId(id),stop=park(path),frame=createFrame(path);
   const options={route:path.route,type:'tunnel',frame,stop,headsign:path.headsign,direction:path.direction};
-  const nav=platformNavigation(options),stairs=nav.obstructions.filter(o=>o.kind==='stair enclosure');
-  assert.ok(stairs.length>0);
-  const red=path.route==='Red',expected=red?'GREEN LINE':'RED LINE',height=gaugeEnvelope(path.route).height;
+  const nav=platformNavigation(options),red=path.route==='Red';
   const station=createStation(options),{group}=station,parts=group.children.filter(c=>c.material?.userData?.parkWayfinding);
   group.updateMatrixWorld(true);
-  const mouth=parts.find(p=>p.material.userData.category==='stair-mouth');
-  const hints=parts.find(p=>p.material.userData.category==='stair-approach');
-  assert.equal(mouth.material.userData.line,expected);
-  assert.equal(mouth.material.userData.arrow,red?'straight':'down');
-  assert.equal(mouth.count,stairs.length*2);
-  assert.equal(hints.count,stairs.length*2);
-  assert.equal(hints.material.userData.line,expected);
-  const half=platformHalfLength(path.route,stop),stairD=stop.d-half+half*2*.67;
+  const boards=group.children.filter(c=>c.material?.userData?.stationOpening);
   const mark=(x,y,d)=>new T.Vector3(x,y,0).applyQuaternion(frame(d).quaternion).add(frame(d).position);
-  const mouthPoints=meshInstances(mouth),guidePoints=meshInstances(hints);
-  for(const o of stairs){
-   const x=(o.minX+o.maxX)*.5;
-   for(const change of [-.038,.038]){
-    const exact=mark(x,height+2.73,stairD-.43+change);
-    assert.ok(mouthPoints.some(q=>q.distanceTo(exact)<.002),id+' sign is above its navigation stair');
-   }
-   for(const side of [-1,1]){
-    const exact=mark(x,height+2.88,stairD+side*(8.4+.038));
-    assert.ok(guidePoints.some(q=>q.distanceTo(exact)<.002));
-   }
-   const front=mark(x,height+2.73,stairD-.468);
+  assert.ok(nav.portals.length>=2&&nav.portals.some(x=>x.label.line===(red?'Green':'Red')));
+  assert.equal(boards.length,nav.portals.length);
+  const check=nav.portals.some(q=>q.kind==='steps');
+  if(red)assert(check,'step-free-only access is not a substitute for the Red stairs');
+  for(const q of nav.portals){
+   const board=boards.find(p=>p.material.userData.stationOpening.key===q.key&&p.material.userData.stationOpening.side===q.side);
+   assert(board,id+' has a printed direction at '+q.key);
+   const data=board.material.userData.stationOpening;
+   assert.equal(data.sign,q.sign);assert(data.title&&data.dest);
+   assert.equal(data.line,q.label.line);
+   const point=openingPoint(q,-.107),height=q.y+q.height+.028+(q.width+.126)*.5*210/896;
+   const front=mark(point.x,height,point.d);
+   assert(meshInstances(board).some(p=>p.distanceTo(front)<.002),id+' sign aligns with traversable entrance');
+   assert(board.count>=2,'side-mounted repeater or perpendicular blade');
    let visible=false;
-   for(const shift of [-6,-4.2,-2.6,-1.8])for(const inset of [-.84,-.47,0,.47,.84]){
-    const d=stairD+shift,q=nav.sample(d,o.side),xx=x+inset;
-    if(visible||!nav.canStand(d,xx,{radius:.23,side:o.side}))continue;
-    const eye=mark(xx,q.floor+1.61,d),delta=front.clone().sub(eye);
-    const r=new T.Raycaster(eye,delta.clone().normalize(),.002,delta.length()+.025);
-    if(r.intersectObject(group,true)[0]?.object===mouth)visible=true;
+   for(const shift of [-1.35,-1.01,-.76,-.55,-.35])for(const inset of [0,-.22,.22]){
+    if(visible)break;
+    const pt=openingPoint(q,shift,inset);
+    if(!nav.canStand(pt.d,pt.x,{radius:.205,side:q.side}))continue;
+    const eye=mark(pt.x,q.y+1.61,pt.d),delta=front.clone().sub(eye);
+    const ray=new T.Raycaster(eye,delta.clone().normalize(),.002,delta.length()+.025);
+    const first=ray.intersectObject(group,true)[0];
+    if(first?.object===board)visible=true;
    }
-   assert.ok(visible,id+' has a clear passenger-height view of '+expected+' from the stair approach');
+   assert(visible,id+' clear eye-level view of '+q.key+' on deck '+q.side);
   }
   assert.ok(group.children.some(x=>x.material?.userData?.parkHeritage===(red?'red':'green')));
   assert.ok(group.children.some(x=>x.material?.userData?.platformDisplay?.opposite===false),'existing live/timetable display retained');

@@ -124,6 +124,9 @@
  color:#e9f1f8;background:#ffffff0b;font-size:11.5px;touch-action:manipulation;
 }
 #transferGuide .transferGuideTools button:hover{background:#ffffff24}
+/* Switch the text and backing together, even if a slow graphics driver
+   presents only the first frame of the press. */
+#transferGuide .transferGuideTools [data-do=transferAuto]{transition:none}
 #transferGuide .transferGuideTools button[aria-pressed=true]{color:#142b23;background:#a3e7cb}
 
 @media(max-width:470px){

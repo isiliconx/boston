@@ -1,7 +1,12 @@
+import {PlatformPA} from './platform-pa.js';
 import {stationStart} from './station-entry.js';
+import {doorways} from './walking.js';
+import {isBowdoinRelease,bowdoinDoorState,stepBowdoinDoors} from './bowdoin-doors.js';
 import {TransferController} from './transfer-controller.js';
 import {availableSeat,sitNear,rise,stepSeat} from './seating.js';
 import {prepareIsland,routeAcross,farSide,returnDoors,returnCrossing} from './island-journey.js';
+import {reversingBlocked} from './reverse-cab.js';
+import {terminalClearPlan,advanceTerminalClear,terminalModelConflict} from './terminal-clear.js';
 import {PlatformService,boardRun,LIVE_BOARDING_MAX_AGE} from './platform-service.js';
 import {createMetricFrame,clamp} from './geometry.js';
 import {scheduledFleet} from './transit.js';
@@ -18,20 +23,21 @@ const hint={
 const mins=t=>t==null?'—':t<=0?'Due':t<60?Math.ceil(t)+' sec':Math.ceil(t/60)+' min';
 const clearEdges=new Set(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','shift']);
 export class Journey{
- constructor(game){
+ constructor(game,scenicTime=null){
   this.g=game;this.w=game.world;this.a=this.w.walker;
   this.service=new PlatformService({network:game.network,timetable:game.timetable,alignment:this.w.data.alignment});
-  this.elapsed=0;this.scheduleNow=game.run.serviceTime??game.platformInputs().scheduleNow;
+  this.elapsed=0;this.scheduleNow=game.run.serviceTime??scenicTime??game.platformInputs().scheduleNow;
   this.buttons=new Set();this.joy={forward:0,right:0};
+  this.platformPA=new PlatformPA();
   this.transfers=new TransferController(this);
-  this.resetHUD();this.bind();this.refresh();
+  this.resetHUD();this.bind();this.releaseStep(0);this.refresh();
  }
  get live(){return this.wait?this.wait.mode==='live':this.g.run.live}
  get atStation(){return this.a.station}
  get outside(){return this.a.outside}
  get boardable(){return this.a.canCross}
  get current(){return this.island?.selected?this.island.info:this.info}
- get allowSkip(){return this.outside&&!this.transfers.active&&!this.live&&this.current?.eta>41&&!this.a.cross&&!this.a.target&&!this.g.paused}
+ get allowSkip(){return this.outside&&!this.transfers.active&&!this.live&&this.current?.eta>Math.max(41,(this.current?.shuntLead||0)+4)&&!this.a.cross&&!this.a.target&&!this.g.paused}
  get running(){return this.a.active}
  get original(){
   const r=this.g.run;
@@ -85,6 +91,21 @@ export class Journey{
   w.pan=w.side=w.tilt=w.windowDrop=g.windowSide=0;w.zoom=1;
   g.dirty=true;g.renderStatic();g.updateHUD();return true;
  }
+ releaseStep(dt){
+  const {w,g,a}=this,r=g.run,own=w.train;
+  if(bowdoinDoorState(own,r.stop))stepBowdoinDoors(own,{
+   stop:r.stop,side:r.side,d:r.d,door:r.door,
+   nav:isBowdoinRelease(r.stop)?w.stationNav(r.stop):null,
+   confirmed:r.docked&&r.commandOpen&&!r.ended&&(!r.live||r.confirmedLiveBerth),
+   remainingDwell:r.automatic&&!r.live?r.dwell:null
+  },dt,doorways);
+  const arriving=w.incoming,i=arriving?.info;
+  if(i&&bowdoinDoorState(arriving.train,i.stop))stepBowdoinDoors(arriving.train,{
+   stop:i.stop,side:i.side,d:i.d,door:i.door,nav:a.nav,
+   confirmed:i.visible&&i.phase==='boarding'&&i.speed<.08&&Math.abs(i.d-this.atStation.d)<1,
+   remainingDwell:i.remainingDwell
+  },dt,doorways);
+ }
  refresh(){
   const {a,w,g}=this,r=g.run;
   if(!a.active)return;
@@ -95,8 +116,8 @@ export class Journey{
    if(!a.cross&&!a.target?.alight){
     const far=farSide(island,a);
     if(far!==island.selected){
-     island.selected=far;g.caption=null;this.notice=null;
-     w.setReturning(far?island.info:null,island.frame);
+     island.selected=far;g.caption=null;
+     // Selection changes the side we can board, never the opposite train's existence.
     }
    }
    if(island.selected){
@@ -112,21 +133,24 @@ export class Journey{
    const i=w.incoming?.info;
    a.sync(i?.visible&&i.speed<.08&&Math.abs(i.d-this.atStation.d)<1?
     {...i,train:w.incoming.train,stop:this.atStation,nav:a.nav,source:'incoming',
+      release:bowdoinDoorState(w.incoming.train,i.stop),
       valid:i.canBoard&&!g.paused,opening:i.phase==='boarding'&&i.door<.89}:null);
    return;
   }
   const opening=r.commandOpen&&r.docked&&(!r.live||r.confirmedLiveBerth);
   a.sync({train:w.train,d:r.docked?r.d:r.stop.d,stop:r.stop,side:r.docked&&r.commandOpen?r.side:r.stop.side,
-   nav:w.stationNav(r.stop),source:'own',speed:r.speed,door:r.door,valid:opening&&!g.paused,opening:opening&&r.door<.89});
+   nav:w.stationNav(r.stop),source:'own',speed:r.speed,door:r.door,valid:opening&&!g.paused,opening:opening&&r.door<.89,
+   release:bowdoinDoorState(w.train,r.stop),remainingDwell:r.automatic&&!r.live?r.dwell:null});
  }
  interact(){
   if(this.g.paused){toast('Resume to move.');return}
   if(!this.a.active)this.stand();
   if(this.a.target?.platformWalk&&this.a.canCross)this.a.cancel();
   if(this.a.rest){this.chooseSeat(true);return}
-  this.refresh();const result=this.a.interact();
+  this.releaseStep(0);this.refresh();const result=this.a.interact();
   if(hint[result])toast(hint[result],2350);
   if(result==='position')toast('Walking to the next exit. Step off once the doors open.',2700);
+  if(result==='release')toast('Use the green door button. The train keeps its usual departure time.',2350);
   this.g.dirty=true;this.g.guideDismissed=true;
  }
  chooseSeat(exit=false){
@@ -200,7 +224,8 @@ export class Journey{
   this.wait=this.service.wait({run:r,stop:this.atStation,mode:live?'live':'schedule',
     departedId:r.vehicle.id,now:input.now,scheduleNow:this.scheduleNow});
   this.transfers.reset();this.prepareIsland(input);
-  this.gone=false;this.mutedOld=false;this.notice=null;this.exitedAt=this.elapsed;
+  this.terminalClear=null;
+  this.gone=false;this.mutedOld=false;this.exitedAt=this.elapsed;
   g.caption=null;g.pending.length=0;
   g.guideDismissed=false;g.lastChange=r.clock;this.serviceStep(0,input);this.refresh();
   // End facing the path ahead on the platform, not down at the track.
@@ -211,7 +236,9 @@ export class Journey{
   // force an alighting or retrigger the walk after returning to the train.
   const startingHere=this.startedAt===this.atStation.id;
   const guided=this.guidedExit;this.guidedExit=null;
-  if(startingHere&&guided==='escalator'&&!$('modal').open){
+  if(startingHere&&guided==='ramps'&&!$('modal').open){
+   this.transfers.startHarvardRamps();
+  }else if(startingHere&&guided==='escalator'&&!$('modal').open){
    this.transfers.startEscalator();
   }else if(startingHere&&!g.settings.reduced){
    this.turnAt={origin:w.pan,last:w.pan,tilt:w.tilt,elapsed:0,angle:a.side*.82};
@@ -252,35 +279,43 @@ export class Journey{
       this.live&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE){toast(hint.missed);return}
   }
   this.clear();a.accept(event);w.carIndex=a.car;this.transfers.reset();
-  this.island=null;this.wait=null;this.info=null;this.gone=false;this.mutedOld=false;
+  w.setReturning(null);this.island=null;this.wait=null;this.info=null;this.terminalClear=null;this.gone=false;this.mutedOld=false;
   g.guideDismissed=true;g.lastChange=g.run.clock;g.windowSide=w.windowDrop=0;w.zoom=1;
   this.refresh();g.renderStatic();
  }
- serviceStep(dt,input){
+ serviceStep(dt,input,seek=0){
   const {w,g,wait}=this,r=g.run;
   if(!wait)return;
-  const left=Math.abs(r.d-this.atStation.d),clear=left>w.train.total+10;
+  let terminal=this.terminalClear;
+  if(terminal?.run!==r)terminal=null;
+  if(!terminal&&!this.gone&&!this.live&&this.outside&&!this.a.cross&&!w.departedDisposed){
+   terminal=terminalClearPlan(r,this.atStation,w.train.total);
+   if(terminal)r.terminalClearVisual=true;
+  }
+  this.terminalClear=terminal;
+  if(terminal&&!this.a.cross)advanceTerminalClear(terminal,dt,this.transfers.active?null:w.camera,{seek,scheduleNow:this.scheduleNow});
+  const left=Math.abs(r.d-this.atStation.d),clear=terminal?r.d>=terminal.clearAt:left>w.train.total+10;
   const stale=this.live&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE;
   const lastKnown=stale&&!this.gone&&!clear&&wait.holdOriginal(input.fleet,input.now);
-  if(clear||r.ended&&this.elapsed-this.exitedAt>24||stale&&!lastKnown)this.gone=true;
+  if(clear||!terminal&&r.ended&&this.elapsed-this.exitedAt>24||stale&&!lastKnown)this.gone=true;
   const occupied=!this.gone&&(!clear||r.door>0);
   const old=this.current;
-  const observed=wait.update({...input,occupied,dt,scheduleNow:this.scheduleNow});
+  const observed=wait.update({...input,occupied,dt,scheduleNow:this.scheduleNow,reversalBlocked:reversingBlocked(wait,w)});
   const home=this.info=lastKnown?{...observed,phase:'untracked',vehicle:null,next:null,eta:null,
     etaSource:null,visible:false,canBoard:false,lastReport:{...r.vehicle,updated:r.observation.updated}}:observed;
-  if(this.gone&&(left>w.train.total*.5+255||home.visible&&left>w.train.total+8||r.ended||this.live&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE))w.discardDeparted();
+  if(!w.departedDisposed&&(terminal?terminal.retired:this.gone&&
+    (left>w.train.total*.5+255||r.ended||this.live&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE)))
+   w.discardDeparted();
   w.setIncoming(home);
   if(this.island){
    const back=this.island;
    back.info=back.wait.update({...input,occupied:false,dt,scheduleNow:this.scheduleNow});
-   if(back.selected)w.setReturning(back.info,back.frame);
+   w.setReturning(back.info,back.frame);
   }
   const output=this.current;
-  const kind=output.phase==='approach'?'platformApproach':output.phase==='boarding'?'platformArrive':null;
-  if(!this.transfers.active&&kind&&output.visible&&output.path&&this.notice!==kind+output.vehicle.id){
-   this.notice=kind+output.vehicle.id;
-   g.event({kind,station:this.atStation.name,route:output.path.route,headsign:output.next.headsign,
-    side:output.side,vehicle:output.vehicle});
+  if(!this.transfers.active){
+   const announcement=this.platformPA.next(output);
+   if(announcement)g.event(announcement);
   }
   if(old?.phase!==output.phase||old?.vehicle?.id!==output.vehicle?.id)g.renderStatic();
  }
@@ -322,7 +357,10 @@ export class Journey{
    }
    return;
   }
+  const before=a.outside?{x:a.x,d:a.d}:null;
   const {pan,outcome}=a.go(dt,{...input,pan:w.pan,brisk:this.buttons.has('shift')});w.pan=pan;
+  if(!outcome&&before&&this.transfers.walkIn(before,input))return;
+  if(before)this.transfers.seeOpening(dt);
   if(!outcome)return;
   if(outcome.kind==='alight')this.enter(outcome);
   if(outcome.kind==='board')this.board(outcome);
@@ -333,12 +371,14 @@ export class Journey{
   if(!(dt>0))return;
   const input=this.g.platformInputs();
   const n=Math.ceil(dt/.105),q=dt/n;
+  const ready=this.transfers.ready;
+  if(ready&&(!this.outside&&!this.g.run.docked||this.g.run.path.id!==ready.from.path.id))this.transfers.dropReady();
   for(let j=0;j<n;j++){
    const r=this.g.run;
    this.elapsed+=q;this.scheduleNow+=q;
    if(!this.outside||!this.gone||Math.abs(r.d-this.atStation.d)<340&&!r.ended)r.advance(q);
    if(this.wait)this.serviceStep(q,input);
-   this.motion(q);
+   this.releaseStep(q);this.motion(q);
   }
  }
  returnToService(elapsed){
@@ -352,17 +392,25 @@ export class Journey{
   if(this.outside){
    this.serviceStep(Math.min(dt,.35),this.g.platformInputs());
   }
-  this.refresh();this.g.dirty=true;
+  this.releaseStep(0);this.refresh();this.g.dirty=true;
  }
  skip(){
   if(!this.allowSkip)return;
-  const jump=Math.max(0,Math.floor(this.current.eta-24));
+  // Keep a whole storage-track move in view instead of revealing a train
+  // already partway down the lead after the timetable jump.
+  const target=Math.max(24,(this.current?.shuntLead||0)+1);
+  const jump=Math.max(0,Math.floor(this.current.eta-target));
   if(!jump)return;
   const g=this.g;
   // Only the timetable can be fast-forwarded. Never fabricate an approaching
   // train or freeze its dwell to wait for the player.
   this.advance(Math.min(jump,50));
-  if(jump>50){this.elapsed+=jump-50;this.scheduleNow+=jump-50;this.gone=true;this.w.discardDeparted();this.serviceStep(.1,g.platformInputs())}
+  if(jump>50){
+   const rest=jump-50,terminal=this.terminalClear?.run===g.run;
+   this.elapsed+=rest;this.scheduleNow+=rest;
+   if(!terminal){this.gone=true;this.w.discardDeparted()}
+   this.serviceStep(.1,g.platformInputs(),terminal?rest:0);
+  }
   this.clear();g.rate=1;g.renderStatic();g.dirty=true;
   toast('Timetable advanced to '+localClock(this.scheduleNow)+'.',2200);
  }
@@ -380,8 +428,16 @@ export class Journey{
    }
    fleet=this.scheduled;
   }
-  return {time:this.elapsed,platformInfo:this.info,source,fleet,scheduleNow:this.live?null:this.scheduleNow,
-    departedHidden:this.outside&&this.gone&&(g.run.ended||this.live&&g.run.liveReportAge>=LIVE_BOARDING_MAX_AGE||Math.abs(g.run.d-this.atStation.d)>325)};
+  const terminal=this.terminalClear?.run===g.run?this.terminalClear:null;
+  if(terminal&&!terminal.retired){
+   const conflict=v=>terminalModelConflict(terminal,v,this.service.paths.get(v?.pathId),this.scheduleNow);
+   fleet=fleet.filter(v=>!conflict(v));
+   const opposing=this.w.opposing;
+   for(const [id,item] of opposing?.active??[])if(conflict(item.v))opposing.remove(id);
+  }
+  return {time:this.elapsed,platformInfo:this.info,returningSelected:!!this.island?.selected,oppositeId:this.island?.info?.vehicle?.id,source,fleet,scheduleNow:this.live?null:this.scheduleNow,
+    departedHidden:this.outside&&(terminal?terminal.retired:this.gone&&(g.run.ended||
+      this.live&&g.run.liveReportAge>=LIVE_BOARDING_MAX_AGE||Math.abs(g.run.d-this.atStation.d)>325))};
  }
  staticHUD(){
   const {g,a}=this;
@@ -391,6 +447,7 @@ export class Journey{
   show('nextTrain',outside);show('pause',!(outside&&this.live));show('rate',!(outside&&this.live));
   show('onFoot',walk);show('movePad',walk&&!a.rest);show('walk',on&&!walk);show('sightsee',on&&!walk);
   show('quickOff',on&&!walk&&g.run.commandOpen);
+  setHTML('quickOff',icon('door',17)+'<span>'+(isBowdoinRelease(g.run.stop)?'Use door button':'Step off')+'</span>');
   show('endWalk',walk&&!outside);this.transfers.button();
   if(this.transfers.active)this.transfers.hud();
   if(outside){
@@ -411,17 +468,22 @@ export class Journey{
   setText('seatRide',a.rest?'Stand':'Sit');
   $('seatRide').title=a.rest?'Stand up (Y)':'Take an empty seat (Y)';
   $('seatRide').disabled=!!a.rest&&a.rest.phase!=='seated';
-  const go=a.cross||a.target;
-  const open=a.canCross||a.frameState?.opening;
+  const go=a.cross||a.target,local=a.frameState?.release;
+  const open=a.canCross||!local&&a.frameState?.opening;
+  const button=local?.enabled&&a.canRelease,access=open||button;
   const label=a.cross?(outside?'Boarding…':'Stepping off…'):a.target?'Stop walking':
+    button&&!open?(closest?.distance>1.15?'Walk to door button':'Open door'):
     outside?(open?'Board train':'Face track'):open?'Step off':'Walk to exit';
-  setHTML('useDoor',icon(outside&&!open?'locate':'door',17)+'<span>'+label+'</span>');
-  const btn=$('useDoor');btn.dataset.do=outside&&!open&&!go?'lookTrain':'through';
-  btn.disabled=!!a.cross;btn.classList.toggle('available',!!open&&!go);
+  setHTML('useDoor',icon(outside&&!access?'locate':'door',17)+'<span>'+label+'</span>');
+  const btn=$('useDoor');btn.dataset.do=outside&&!access&&!go?'lookTrain':'through';
+  btn.title=button&&!open?'Use the illuminated passenger button (E)':'Use the nearest open door (E)';
+  btn.disabled=!!a.cross;btn.classList.toggle('available',!!access&&!go);
   const car=(outside?a.frameState?.train:this.w.train)?.cars[closest?.door.car??a.car];
   const toward=closest?Math.round(closest.distance*3.28084)+' ft':'';
-  const detail=outside?(open?'Car '+(car?.serial||'')+' · '+toward:'WASD or joystick'):
-   'Car '+(this.w.train.cars[a.car]?.serial||'')+(closest?' · Exit '+(closest.door.side<0?'left':'right')+' '+toward:'');
+  const detail=local?.enabled?(closest?(car?.serial?'Car '+car.serial+' · ':'')+(open?'Door open':'Green door button')+(toward?' · '+toward:''):
+    outside?'Walk toward the short boarding platform':'This car is beyond the boarding platform'):
+    outside?(open?'Car '+(car?.serial||'')+' · '+toward:'WASD or joystick'):
+    'Car '+(this.w.train.cars[a.car]?.serial||'')+(closest?' · Exit '+(closest.door.side<0?'left':'right')+' '+toward:'');
   setText('walkingDetail',a.rest?'Car '+this.w.train.cars[a.car].serial+' · '+(a.rest.phase==='sit'?'Sitting down':a.rest.phase==='seated'?'Seated':'Standing up'):detail);
   if(!outside)return;
   const far=this.island?.selected;

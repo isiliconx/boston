@@ -1,4 +1,5 @@
 import {clamp} from './geometry.js';
+import {isBowdoinRelease,onBowdoinMarker} from './bowdoin-doors.js';
 
 // Interactive simulator controls, not an equipment manual. The controller
 // never writes to live state: taking a train creates a local simulation.
@@ -80,6 +81,7 @@ export class Driver{
   const reopen=!r.commandOpen&&!r.docked&&former&&Math.abs(r.d-former.d)<=r.tolerance&&r.next===this.previous+1;
   if(!r.docked&&!reopen)return this.reject('Stop at the station marker before opening doors.');
   const stop=reopen?former:r.stop;
+  if(isBowdoinRelease(stop)&&!onBowdoinMarker(stop,r.d))return this.reject('Align with the Bowdoin stop marker before enabling the door buttons.');
   const s=which==='left'?-1:which==='right'?1:stop.side;
   if(stop.side!==0&&s!==stop.side||r.pcc&&s!==1)return this.reject('No platform on that side.');
   if(r.commandOpen){

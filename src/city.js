@@ -9,11 +9,13 @@ import {stationRoadside,parkRoadside} from './city-parking.js';
 import {shapeGroveLand,groveWings,roadCrossing,groveLight} from './riverside-approach.js';
 import {groveWorldDrop,groveCenter} from './riverside-bridge.js';
 import {createGround} from './city-ground.js';
+import {createVerges,vergeSampleWork} from './city-verges.js';
 import {createWoodlands,groundWoodlands} from './city-woodland.js';
 import {createTrees} from './city-trees.js';
 import {addParkedRoadCars,createStreetTraffic,genericRoadTraffic,isStreetRailCurb} from './city-road-traffic.js';
 import {createRoadVehicleAssets} from './road-vehicle-visuals.js';
 import {railTrafficGuard} from './road-traffic-clearance.js';
+import {surfaceSections} from './terminal-leads.js';
 import {crosswalks,findIntersections,startStreetDatum} from './city-streets.js';
 import {farragutFence,streetFurniture,surfaceGrate,luminaire,surveyedLights} from './city-furniture.js';
 import {createPedestrians,streetWalk} from './city-pedestrians.js';
@@ -50,15 +52,15 @@ function free(g){
 }
 function clearance(path,frame,tileSize){
  const map=new Map();
- const sections=path?.sections??[];
+ const sections=surfaceSections(path,frame);
  for(let i=0;i<sections.length;i++){
   const s=sections[i];
   const ranges=s.type==='tunnel'?
    [[s.start,Math.min(s.start+105,s.end)],[Math.max(s.start,s.end-105),s.end]]:
    s.type==='surface'||s.type==='street' ? [[s.start,s.end]] : [];
-  for(const [start,end] of ranges)for(let d=start;d<=end+.001;d+=9){
+  for(const [start,end] of ranges)for(let d=start;d<=end+.001;d+=s.lead?4:9){
    const p=frame(d)?.position;if(!p)continue;
-   const r=s.type==='tunnel'?23:s.type==='street'?4.8:7.3;
+   const r=s.type==='tunnel'?23:s.lead?5.4:s.type==='street'?4.8:7.3;
    for(let ix=Math.floor((p.x-r)/tileSize);ix<=Math.floor((p.x+r)/tileSize);ix++)
     for(let iz=Math.floor((p.z-r)/tileSize);iz<=Math.floor((p.z+r)/tileSize);iz++){
      const k=ix+','+iz;if(!map.has(k))map.set(k,[]);
@@ -70,14 +72,15 @@ function clearance(path,frame,tileSize){
 }
 function railDatum(path,frame){
  const data=new Map(),size=192;
- for(const s of path?.sections??[]){
+ for(const s of surfaceSections(path,frame)){
   if(s.type==='bridge'||s.type==='viaduct')continue;
   const ranges=s.type==='tunnel'?
    [[s.start,Math.min(s.start+80,s.end)],[Math.max(s.start,s.end-80),s.end]]:
    [[s.start,s.end]];
   for(const [start,end] of ranges){
+   const step=s.lead?6:32;
    let f=frame(start),endD=end;
-   for(let d=Math.min(start+32,endD);d<=endD+.001;d+=32){
+   for(let d=Math.min(start+step,endD);d<=endD+.001;d+=step){
     const next=frame(d);
     if(f?.position&&next?.position){
      const a=f.position,b=next.position;
@@ -90,8 +93,8 @@ function railDatum(path,frame){
       }
     }
     f=next;
-    if(d>=endD||d+32>endD+.001){
-     if(d<endD-3){d=endD-32;continue}
+    if(d>=endD||d+step>endD+.001){
+     if(d<endD-3){d=endD-step;continue}
      break;
     }
    }
@@ -149,7 +152,7 @@ export function createCity({scene,data,terrain=data?.terrain,project,unproject,p
  const worldTerrain=(x,z)=>flatten(x,z,terrainAt(x,z))-(riverside?groveWorldDrop(x,z):0);
  const world=new T.Group();world.name='Boston · MassGIS surface';scene.add(world);
  const pedestrians=createPedestrians(world);
- const resources=materials(),{mat}=resources,ground=createGround(data.ground,reuseGround),forest=createTrees(),woodland=createWoodlands();
+ const resources=materials(),{mat}=resources,ground=createGround(data.ground,reuseGround),forest=createTrees(),woodland=createWoodlands(),verges=createVerges();
  const cars=createRoadVehicleAssets(),railGuard=railTrafficGuard(path,frame);
  const sharedStreet=createStreetTraffic(path,frame,world,{assets:cars,guard:railGuard,material:mat.road});
  const far=new T.Group();far.name='Boston skyline';
@@ -251,7 +254,8 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   const key=ix+','+iz,raw=data.tiles[key];
   const g=new T.Group(), detailed=level==='near';
   g.position.set(ix*size,0,iz*size);
-  const bat=createBatches(),green=C(0xd8d4b7),concrete=C(0xe0dfd2);
+  const bat=createBatches(),green=C(0xadb18c),concrete=C(0xc6bdab);
+  let understory=0;
   const rawGround=(x,z)=>worldTerrain(ix*size+x,iz*size+z),grid=level==='near'?30:level==='mid'?52:75;
   const xG=groveCenter[0]-ix*size,zG=groveCenter[1]-iz*size;
   const lot=roadside?.entrance;
@@ -327,11 +331,13 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   let trees=[];
   for(const pp of raw?.p??[]){
    const p=unpack(pp,S);
-   groundPolygon(bat.grass,p,(x,z)=>groundAt(x,z)+.055,green,grid,.125,patch);
+   // Below the mapped road ribbon (.055 m), even where a park polygon
+   // includes its own public drive or footpath.
+   groundPolygon(bat.grass,p,(x,z)=>groundAt(x,z)+.023,green,grid,.125,patch);
    if(!surveyed&&detailed)trees.push(...parkTrees(p,Math.floor(variants*20e6)));
    if(p[0])parkBoxes.push({p,b:boundsOf(p[0])});
   }
-  const backedByTrees=(x,z)=>parkBoxes.some(({p,b})=>x>=b[0]&&x<=b[2]&&z>=b[1]&&z<=b[3]&&pointIn(x,z,p[0]));
+  const backedByTrees=(x,z)=>parkBoxes.some(({p,b})=>x>=b[0]&&x<=b[2]&&z>=b[1]&&z<=b[3]&&pointIn(x,z,p[0])&&!p.slice(1).some(h=>pointIn(x,z,h)));
   const roomAt=(x,z,margin=2)=>{
    if(roadside?.occupied(x+ix*size,z+iz*size,margin))return false;
    if(cut&&groveWorldDrop(x+ix*size,z+iz*size)>.075)return false;
@@ -431,6 +437,17 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
     }
     return result;
    };
+   if(lod!=='low'&&Math.hypot((ix+.5)*size-ox,(iz+.5)*size-oz)<560){
+    const seeds=yield* vergeSampleWork({ix,iz,size,quality:lod,classify:(x,z)=>ground.groundClass(ix,iz,x,z),
+     roomAt,railNear,pavementNear:(x,z,m)=>{
+      const row=closestRoad(x,z,19);
+      return !!row&&row.dist<row.width*.54+m;
+     },
+     onLand:(x,z)=>land.some(p=>pointIn(x,z,p[0])&&!p.slice(1).some(h=>pointIn(x,z,h))),
+     parkAt:backedByTrees,heightAt:groundAt});
+    understory=verges.add(g,seeds);
+    yield;
+   }
    const junctions=findIntersections(rows);
    const interruptions=new Map();
    for(const {x,z,a,b,angle} of junctions){
@@ -600,7 +617,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    quality:lod,roadGround,parked:parkedCars?.footprints,excluded:p=>wet(p.x-ix*size,p.z-iz*size)&&p.y<1
   }):null;
   finish(g,bat,mat,detailed,detailed&&lod==='high');
-  return {g,level,traffic,walkers,actualLights,ix,iz};
+  return {g,level,traffic,walkers,actualLights,understory,ix,iz};
  }
  function target(x,z,quality){
   queue.length=0;wi=0;
@@ -625,7 +642,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
  // These few terrain-only stubs are replaced by the normal tile worker.
  function paintHandoff(){
   seedHandoff=false;
-  const tint=C(0xe0dfd2);
+  const tint=C(0xc6bdab);
   for(const entry of queue.filter(t=>t.a<size*1.36&&ground.hasReady(t.key)).slice(0,4)){
    const {key,ix,iz}=entry,raw=data.tiles[key],batch=new MeshBatch();
    const h=(x,z)=>worldTerrain(ix*size+x,iz*size+z);
@@ -686,20 +703,53 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    }
    if(waking)handoffDetailed=complete;
   }
-  ground.update(performance.now());
+  ground.update(performance.now(),ordinal,wet);
   for(const o of roots.values())if(o.traffic&&Math.hypot((o.ix+.5)*size-x,(o.iz+.5)*size-z)<675)o.traffic.update(time,position);
   pedestrians.update(position,time,roots.values(),night,wet,quality,edition);
  }
  return {update,takeGround(position){return ground.takeGround(position??{x:ox,z:oz})},prepass(renderer,camera){
   if(world.visible){camera.updateMatrixWorld(true);reflection.before(renderer,scene,camera)}
- },stats(){return {tiles:roots.size,wanted:queue.length,remaining:Math.max(0,queue.length-wi),heightMatchedSkyline:heights,authoredSkyline,riverTowerCount:riverTowers.count,riverfrontTriangles:riverfront.group.visible?riverfront.triangles:0,assemblyBlocks,tourBuildings,tourScenery:tourDetail.visible,handoffDetailed,visible:world.visible,streetWalkers:pedestrians.stats(),surveyLights:[...roots.values()].reduce((n,v)=>n+v.actualLights,0),...reflection.stats(),...ground.stats()}},
+ },stats(){return {tiles:roots.size,wanted:queue.length,remaining:Math.max(0,queue.length-wi),heightMatchedSkyline:heights,authoredSkyline,riverTowerCount:riverTowers.count,riverfrontTriangles:riverfront.group.visible?riverfront.triangles:0,assemblyBlocks,tourBuildings,tourScenery:tourDetail.visible,handoffDetailed,visible:world.visible,streetWalkers:pedestrians.stats(),surveyLights:[...roots.values()].reduce((n,v)=>n+v.actualLights,0),vergeTufts:[...roots.values()].reduce((n,v)=>n+(v.understory??0),0),...reflection.stats(),...ground.stats()}},
  dispose(){
   for(const o of roots.values()){o.releaseGround?.();o.traffic?.dispose();free(o.g)}
-  ground.dispose();forest.dispose();woodland.dispose();sharedStreet.dispose();parkedCars?.dispose();cars.dispose();pedestrians.dispose();
+  ground.dispose();forest.dispose();woodland.dispose();verges.dispose();sharedStreet.dispose();parkedCars?.dispose();cars.dispose();pedestrians.dispose();
   free(far);free(assemblyDetail);free(tourDetail);free(allWater);horizonMaterial.dispose();custom.dispose();museum.dispose();missionChurch.dispose();backdrop.geometry.dispose();backdrop.material.dispose();
   world.removeFromParent();world.clear();
   for(const v of Object.values(shared))v.dispose();
   if(scene.onBeforeRender===beginCityReflection)scene.onBeforeRender=previousBegin;
   reflection.dispose();riverTowers.dispose();riverfront.dispose();resources.dispose();roots.clear();queue.length=0;
  }};
+}
+
+// Do not construct the entire Boston skyline while the player is crossing
+// an underground threshold. No surface asset is visible past 130 m from
+// the portal, and the normal tile prefetch starts at 335 m. Build ahead of
+// that queue on the first approach to daylight. A second transfer can leave
+// a deep stop without ever allocating a city it cannot see.
+export function transferCity(config,d,build=createCity){
+ const deep=x=>Number.isFinite(x)&&config.path?.sections?.some(s=>
+  s.type==='tunnel'&&x-s.start>520&&s.end-x>520);
+ if(!deep(d))return build(config);
+ let scene=null,carried=config.reuseGround,done=false;
+ config={...config,reuseGround:null};
+ return {
+  update(state){
+   if(done)return;
+   if(!scene){
+    if(deep(state?.d))return;
+    scene=build({...config,reuseGround:carried});carried=null;
+   }
+   scene.update(state);
+  },
+  prepass(r,c){scene?.prepass?.(r,c)},
+  takeGround(position){
+   if(scene)return scene.takeGround?.(position);
+   const copy=carried;carried=null;return copy;
+  },
+  stats(){return scene?.stats()??{visible:false,tiles:0,wanted:0,remaining:0,deferred:true}},
+  dispose(){
+   if(done)return;
+   done=true;carried?.dispose?.();carried=null;scene?.dispose();scene=null;
+  }
+ };
 }

@@ -13,6 +13,7 @@ const code=`
  uniform vec3 railSurface;
  uniform vec4 railEnv;
  uniform vec3 railMotion;
+ uniform vec4 railStock;
  float railHash(vec2 p){
   vec3 a=fract(p.xyx*vec3(.1033,.1091,.137));
   a+=dot(a,a.yzx+23.31);return fract((a.x+a.y)*a.z);
@@ -44,7 +45,7 @@ const response=`
  float wallGap=max(0.,railVolume.x-rside);
  float spill=0.,specularStrip=0.,contour=0.;
  for(int ri=0;ri<2;ri++){
-  float sx=railVolume.x*(ri==0?-.705:.705);
+  float sx=railVolume.x*abs(railStock.x)*(ri==0?-1.:1.);
   vec2 v=vec2(sx-rp.x,height);
   float r2=dot(v,v)+.021;
   float cosL=dot(rn.xy,v)*inversesqrt(r2);
@@ -69,7 +70,13 @@ const response=`
  float nearWall=smoothstep(.0,.43,wallGap);
  float rim=1.-smoothstep(.0,.095,abs(height));
  float occlusion=endwall*(.73+.27*nearWall)*(.63+.37*floorFade);
- float doors=min(abs(abs(rp.z)-railDoor.x),min(abs(abs(rp.z)-railDoor.y),abs(abs(rp.z)-railDoor.z)));
+ // The two halves of some articulated cars have the doorway pattern mirrored.
+ // On the inner wall use the handed set, retaining the symmetric nearest
+ // position for ceiling reflections.
+ float bill=rp.z;
+ if(railStock.w>1.5&&rp.x<0.)bill=-bill;
+ float doors=railStock.w>1.5?min(abs(bill-railDoor.x),min(abs(bill-railDoor.y),abs(bill-railDoor.z))):
+    min(abs(abs(bill)-railDoor.x),min(abs(abs(bill)-railDoor.y),abs(abs(bill)-railDoor.z)));
  float bay=smoothstep(.64,.91,doors);
  float grain=.5+.5*sin(733.*rp.z+sin(rp.x*437.)+sin(541.*ry)*.72);
  // Long stretches of cool fluorescent platform light and periodically
@@ -112,6 +119,16 @@ const response=`
    float scatter=railNoise(rp.xz*vec2(4.02,2.74));
    float fine=railNoise(rp.xz*vec2(50.8,45.1));
    float dirt=.82+.174*foot-.47*shadeSeat;
+   float tread=railNoise(vec2(rp.x*11.7,rp.z*10.1));
+   float crossWear=1.-smoothstep(.11,.87,doors);
+   float ledge=shadeSeat*(1.-smoothstep(-.015,.115,ry));
+   // Waxy cross-aisle scuffs near entry and darker grime at the skirting.
+   float dirtStreak=railNoise(rp.xz*vec2(7.6,26.3));
+   float grime=.022*crossWear*railNoise(rp.xz*vec2(17.,5.));
+   dirt*=1.-.14*ledge-.11*dirtStreak*crossWear;
+   float darkFleck=railHash(floor(rp.xz*vec2(103.,109.)));
+   float lightFleck=1.-smoothstep(.098,.28,length(fract(rp.xz*vec2(103.,109.))-.5));
+   float small=detailFade(rp.x,123.)*detailFade(rp.z,123.);
    float broad=pow(max(.0,1.-abs(rr.x)*1.01-abs(rr.y-.16)*.48),4.);
    float seam=dash(rp.z+.30,1.52,.0013);
    float wax=clamp(.64+.33*scatter+.22*fine,0.,1.18);
@@ -119,7 +136,14 @@ const response=`
    finish+=strip*(.23+.27*foot)*wax*(1.-shadeSeat*.89);
    finish+=vec3(.019,.018,.016)*broad*(.28+foot)*wax;
    finish+=vec3(.038,.036,.031)*doorSpill*smoothstep(.07,1.28,rside);
-   finish=finish*(.806+.19*scatter+.141*fine);
+   finish=finish*(.792+.21*scatter+.141*fine+.066*tread-grime);
+   finish+=vec3(.028,.026,.023)*lightFleck*step(.79,darkFleck)*small*(1.-.67*shadeSeat);
+   if(railStock.w>.5&&railStock.w<1.5){
+    // Fine longitudinal ribs in the CAF rubber aisle. At a distance the
+    // derivative blends to the unpatterned effective roughness.
+    float ribs=cos(rp.x*762.);
+    finish*=1.+.115*ribs*detailFade(rp.x,99.);
+   }
    if(crrc){
     // A broad, coloured fluorescent reflection over a waxed charcoal path.
     // Keep the grained rubber at foot distance, not coarse tar at mid-car.
@@ -127,10 +151,11 @@ const response=`
     float lip=pow(max(0.,1.-abs(rside-.532)*1.42),2.);
     float field=(.45+.55*path)*(.54+.28*broad+.18*lip);
     vec3 flake=vec3(.060,.071,.080)*field*(.94+.083*scatter+.06*fine);
-    finish=finish*vec3(.73,.77,.796)+flake*(1.-shadeSeat);
-    finish+=vec3(.017,.021,.025)*(.82+.18*fine);
-    finish*=1.-.48*shadeSeat;
+    finish=finish*vec3(.61,.65,.684)+flake*.78*(1.-shadeSeat);
+    finish+=vec3(.009,.012,.014)*(.82+.18*fine);
+    finish*=.774-.46*shadeSeat;
    }
+   if(railStock.z>.5)finish=finish*.73+vec3(.0027,.004,.007);
   }else{
    float lambert=1.-max(0.,-rn.y)*.11;
    float upper=smoothstep(-.26,-.055,-height);
@@ -155,12 +180,19 @@ const response=`
       finish+=strip*.074;
      }else{
       float curl=1.-smoothstep(.0,.090,abs(ry-.445));
-      finish+=strip*.73+vec3(.053,.045,.043)*facing;
+      finish+=strip*.49+vec3(.053,.045,.043)*facing;
+      if(railStock.z>.5){
+       // Dark molded shells and a hard specular flick from the inboard
+       // turnover. Keep navy in the deepest Blue Line shadow.
+       float shallow=1.-smoothstep(.08,.23,abs(ry-.37));
+       float nip=pow(max(.0,1.-abs(rr.x)*.77-abs(rr.y-.26)*.48),8.5);
+       finish=finish*.84+strip*.39+vec3(.122,.175,.196)*nip*shallow;
+      }
       finish+=vec3(.025,.019,.013)*curl*wallLamp;
      }
      if(crrc){
       float crest=pow(1.-vl,2.)*.094+.017*max(0.,rn.y);
-      finish=finish*vec3(1.45,1.18,1.19)+diffuseColor.rgb*vec3(.195,.053,.105)+vec3(1.,.744,.704)*crest;
+      finish=finish*vec3(1.22,1.04,1.06)+diffuseColor.rgb*vec3(.172,.039,.050)+vec3(1.,.744,.704)*crest*.55;
      }
      break;
     case 4: // tubular or folded strip
@@ -179,6 +211,13 @@ const response=`
       finish=finish*vec3(.792,.61,.082)+enamel*(body+.22*spill)*.485;
       finish+=strip*.12+vec3(1.,.98,.83)*(.10*longitudinal+.23*gleam);
      }
+     if(railStock.x<0.){
+      // Brushed stainless has a dark core with narrow reflected bands.
+      // Shifting the eye moves these across the cross-section.
+      float reflection=exp(-abs(rr.y-.49)*14.)*.16+exp(-abs(rr.y+.13)*17.)*.068;
+      float bronze=pow(max(0.,1.-abs(rr.x+.31)*.96-abs(rr.y+.24)*.89),15.);
+      finish=finish*.56+strip*.23+vec3(.76,.83,.874)*reflection*.61+vec3(.109,.096,.070)*bronze;
+     }
      finish*=mix(.64,1.,floorFade);break;
     case 5:{
      // Warm bounced floor / seat color in satin enamel overhead panels.
@@ -187,9 +226,12 @@ const response=`
      float shape=.81+.13*wallLamp+.12*roll-.24*margin;
      float scuff=railNoise(rp.xz*vec2(6.4,3.12));
      vec3 indirect=vec3(.171,.130,.100)*(.76+.28*warmEdge)*(.898+.178*scuff);
-     finish=(finish*.45+indirect)*shape;
+     finish=(finish*.286+indirect*.84)*shape;
      finish+=vec3(.025,.009,.006)*pow(1.-vl,2.)*roll+vec3(.033,.029,.022)*wallLamp;
      finish+=vec3(.010,.018,.018)*trainShadow;
+     float shadowEdge=.66+.34*smoothstep(.0,.37,abs(rside-railVolume.x*.522));
+     finish*=shadowEdge*endwall;
+     if(railStock.z>.5)finish*=vec3(.78,.90,1.07);
      if(crrc){
       // Reflected rails thin towards the centre seam. Decrease saturation
       // where the large off-white diffusers meet the enamel.
@@ -200,8 +242,8 @@ const response=`
       float broken=.32+.68*exp(-14.*abs(fract(stripeZ/1.36+.43)-.5));
       float streak=exp(-20.*abs(stripeX-railVolume.x*.64));
       float reflected=broken*streak*step(.04,-rr.y);
-      finish=finish*vec3(.77,.82,.88)+vec3(.052,.061,.071)*(.93+.40*soffit);
-      finish+=vec3(.38,.197,.003)*reflected+vec3(.055,.033,.008)*soffit*pow(1.-vl,2.);
+      finish=finish*vec3(.70,.72,.77)+vec3(.026,.034,.042)*(.91+.38*soffit);
+      finish+=vec3(.38,.197,.003)*reflected+vec3(.048,.030,.009)*soffit*pow(1.-vl,2.);
      }
      break;
     }
@@ -212,14 +254,27 @@ const response=`
      float kick=smoothstep(.1,.38,ry)*.22+.78;
      // Vertical strip reflections on the brushed inner leaf.
      float bars=exp(-abs(rr.z-.062)*11.)*.021+.027*exp(-abs(rr.z+.42)*14.);
-     finish=(finish*.70+bounced*.76+vec3(.081,.075,.067))*vertical*kick;
+     float edgeStroke=smoothstep(.08,.34,doors);
+     float prints=railNoise(vec2(rp.z*11.7,ry*8.7))*.026;
+     finish=(finish*.64+bounced*.75+vec3(.058,.054,.049))*vertical*kick;
+     finish*=1.-.14*edgeStroke-floorFade*prints;
      finish+=strip*.20+bars+vec3(.020,.022,.024)*facing;
      break;
     }
     default:
      float wash=abs(rn.z)*smoothstep(.13,.83,ry)*smoothstep(.27,.96,rside);
      float surround=.128+.078*wash+.04*max(0.,rn.y);
-     finish=(finish*(.58+.22*occlusion)+bounced*.614+diffuseColor.rgb*tint*surround)*lambert*cavity;
+     float ledgeHeight=railStock.y;
+     float gap=abs(rp.y-ledgeHeight);
+     float wall=abs(rn.x);
+     float revealShadow=.29*wall*exp(-gap*6.8)*step(rp.y,ledgeHeight);
+     float capShadow=.23*wall*exp(-abs(doors-.81)*18.1)*smoothstep(.26,1.08,ry);
+     float bins=wall*(1.-smoothstep(.10,.37,ry))*.17;
+     finish=(finish*(.48+.22*occlusion)+bounced*.614+diffuseColor.rgb*tint*surround*.89)*lambert*cavity;
+     float recess=wall*exp(-abs(rp.y-(ceiling-.239))*8.8)*.068;
+     float subtle=railNoise(vec2(rp.z*9.1,ry*5.77));
+     float blank=(.93+.085*subtle), shadeEnd=.91+.09*endwall;
+     finish*=(1.-revealShadow-capShadow-bins-recess)*blank*shadeEnd;
      finish+=vec3(.005,.004,.003)*wash;
      finish+=tint*(cove*.221+rim*.012)+strip*.35+vec3(.015)*facing;
      finish*=1.-.089*exp(-abs(height-.145)*19.);
@@ -227,8 +282,8 @@ const response=`
       float wall=abs(rn.x)*smoothstep(.10,.42,ry);
       float panel=1.-smoothstep(.13,.213,abs(height));
       float nearShell=smoothstep(.02,.43,wallGap);
-      finish+=diffuseColor.rgb*(.064+.071*wall+.047*panel);
-      finish+=tint*(.068*nearShell+.042*rim);
+      finish+=diffuseColor.rgb*(.039+.042*wall+.028*panel);
+      finish+=tint*(.046*nearShell+.031*rim);
       // Long ceiling slots pick up the yellow of the nearest support.
       float support=dash(rp.z+railVolume.w-.43,1.36,.042);
       finish+=vec3(.153,.072,.002)*panel*wallLamp*(.48+.52*support);
@@ -265,7 +320,9 @@ const response=`
 `;
 
 export function finishStock(m,p){
- const d=[...new Set(p.doors.map(Math.abs))];
+ const hand=p.id==='type7'||p.id==='type8';
+ const d=[...new Set(hand?p.doors:p.doors.map(Math.abs))];
+ const railStock={value:new T.Vector4(p.rail===0xd6dad9?-.705:.705,p.windowBottom,p.id==='blue'?1:0,hand?2:p.id==='type9'?1:0)};
  const env={value:new T.Vector4()},motion={value:new T.Vector3(0,0,p.heavyOld||p.id==='red18'?1:p.id==='red'||p.id==='orange'?-1:0)};
  m.deck.userData.railEnv=env;m.deck.userData.railMotion=motion;
  if(!p.heritage){
@@ -292,16 +349,17 @@ export function finishStock(m,p){
  }
  const door={value:new T.Vector3(d[0],d[1]??d[0],d[2]??d[0])};
  const envelope={value:new T.Vector4(p.width*.5,p.shoulder-.185,p.floor,p.length*.5-.27)};
- const light={value:p.heritage?new T.Vector3(.89,.735,.52):p.id==='blue'?new T.Vector3(.767,.791,.848):
-   p.heavyOld||p.id==='type7'?new T.Vector3(.918,.835,.702):new T.Vector3(.865,.849,.788)};
+ const light={value:p.heritage?new T.Vector3(.89,.735,.52):p.id==='blue'?new T.Vector3(.62,.703,.866):
+   p.heavyOld||p.id==='type7'?new T.Vector3(.946,.822,.633):p.id==='type8'?new T.Vector3(.87,.83,.764):
+   p.id==='type9'?new T.Vector3(.807,.843,.79):p.id==='orange'?new T.Vector3(.841,.833,.796):new T.Vector3(.867,.831,.754)};
  for(const [key,params]of Object.entries({
   ceiling:[5,.33,.16],leaf:[6,.34,.21],endCap:[1,.4,.10],vent:[1,.345,.22],ivory:[1,.42,.10],polymer:[1,.55,.062],deck:[2,.54,p.id==='red18'?.46:.242],seat:[3,.315,.255],
   rail:[4,.20,.72],silver:[0,.28,.46],chrome:[0,.15,1.10],shell:[0,.37,p.metal?.41:.19],paint:[0,.45,.22],trim:[0,.42,.28]
  })){
   const material=m[key],surface={value:new T.Vector3(...params)};
-  material.customProgramCacheKey=()=>'rolling-stock-area-v16';
+  material.customProgramCacheKey=()=>'rolling-stock-area-v17';
   material.onBeforeCompile=s=>{
-   Object.assign(s.uniforms,{railEnv:env,railMotion:motion,railSurface:surface,railVolume:envelope,railLight:light,railDoor:door});
+   Object.assign(s.uniforms,{railEnv:env,railMotion:motion,railSurface:surface,railVolume:envelope,railLight:light,railDoor:door,railStock});
    s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>
     varying vec3 vTrainLocal;
     varying vec3 vTrainLook;

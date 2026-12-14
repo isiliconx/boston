@@ -332,7 +332,10 @@ function underTrackServices(b,m,path,f,start,end,ss,downtown){
 }
 function buildTrack(path,f,start,end,quality){
   const b=new Batch(f),m=palette(),light=lightRail(path),low=quality==='low';
-  const ss=sectionAt(path,(start+end)*.5),tunnel=ss.type==='tunnel',paved=ss.grade===3&&ss.type==='street';
+  // The return leg of a loop or a yard turn is not a double-track
+  // railway bending away in parallel. Only build the surveyed lead.
+  const single=f.terminalSingle&&end<=f.terminalJoin+.001||start>=f.terminalExitStart-.001;
+  const ss=sectionAt(path,(start+end)*.5),tunnel=ss.type==='tunnel',paved=ss.grade===3&&ss.type==='street'||path.turnback?.stopId==='70260'&&ss.single;
   const onDeck=ss.type==='bridge'||ss.type==='viaduct';
   const longfellow=ss.type==='bridge'&&path.route==='Red'&&ss.end-ss.start>325;
   const family=tunnel?tunnelFamily(f,path.route,(start+end)*.5):'';
@@ -340,11 +343,14 @@ function buildTrack(path,f,start,end,quality){
   const precast=!tunnel&&path.route==='Orange'||path.route.startsWith('Green')&&ss.type==='viaduct';
   const daylightStart=ss.start>1?ss.start:-Infinity,daylightEnd=ss.end<path.length-1?ss.end:Infinity;
   const wired=overhead(path,(start+end)*.5);
-  if(tunnel)b.ribbon(m.subdrain,start,end,(d,s)=>[[-s-2.58,-.51],[-s-1.16,-.485],[-s*.5,-.419],[1.16,-.485],[2.58,-.51]],2.55,1.13);
+  if(tunnel)b.ribbon(m.subdrain,start,end,(d,s)=>{
+    const shift=single?0:-s;
+    return [[shift-2.58,-.51],[shift-1.16,-.485],[shift*.5,-.419],[1.16,-.485],[2.58,-.51]];
+  },2.55,1.13);
   else if(paved){
     const base=surface('embedded street rail slab',0x787875,.90,.018,'concrete');
     const slabMaterial=streetSlabWear(base,trackWet);
-    b.ribbon(slabMaterial,start,end,(d,s)=>embeddedStreetSection(s,d),1,low?2.20:1.46,'street');
+    b.ribbon(slabMaterial,start,end,(d,s)=>embeddedStreetSection(s,d,single),1,low?2.20:1.46,'street');
   }
   if(longfellow){
     // Bridge construction and in-service photographs both show ballast
@@ -353,7 +359,7 @@ function buildTrack(path,f,start,end,quality){
       const x=-s*.5;return [[x-.64,-.434],[x-.33,-.429],[x,-.429+.006*Math.sin(d*.71)],[x+.34,-.430],[x+.64,-.434]];
     },1.86,1.58,(d,s)=>-s*.5);
   }
-  for(const other of [false,true]){
+  for(const other of single?[false]:[false,true]){
     const track=d=>other?-f.spacing(d):0;
     if(tunnel){
       b.ribbon(trackBedWear(slab?m.tunnelSlab:m.darkStone,slab),start,end,(d,s)=>{
@@ -373,7 +379,7 @@ function buildTrack(path,f,start,end,quality){
       // A single sheet previously left a flat monochrome expanse at islands.
       b.ribbon(aggregateMaterial(false),start,end,(d,s)=>{
         const x=other?-s:0,edge=-s*.5,c=.008*Math.sin(d*1.217+(other?3.46:0));
-        return [[other?x-2.52:edge,other?-.80:-.323],
+        return [[other||single?x-2.52:edge,other||single?-.80:-.323],
           [x-1.44,-.318+c],[x-1.20,-.252+c],[x-.73,-.241+c*.47],[x,-.248+c],
           [x+.73,-.241-c*.47],[x+1.20,-.252-c],[x+1.44,-.318-c],
           [other?edge:x+2.52,other?-.323:-.80]];
@@ -468,7 +474,7 @@ function buildTrack(path,f,start,end,quality){
         if(!low&&tunnel&&k%5===0)b.box(m.bronze,x-.016,-.079,d+.143,.179,.099,.071);
       });
     }
-    if(tunnel&&!low&&!other)underTrackServices(b,m,path,f,start,end,ss,downtown);
+    if(tunnel&&!low&&!other&&!single)underTrackServices(b,m,path,f,start,end,ss,downtown);
     if(wired){
       const h=path.route==='Mattapan'?4.69:4.73;
       const wave=d=>Math.sin(d*Math.PI/27)*.085;
@@ -480,11 +486,21 @@ function buildTrack(path,f,start,end,quality){
       }
     }
   }
-  const streetSpan=paved&&path.route==='Green-E';
+  const streetSpan=paved&&path.route==='Green-E'&&!ss.single;
   if(wired)stepped(start,end,tunnel?14:streetSpan?39.4:27,d=>{
     const s=f.spacing(d),h=path.route==='Mattapan'?4.69:4.73;
     if(tunnel){
       for(const x of [0,-s])b.box(m.iron,x,h+.25,d,.04,.49,.05);
+    }else if(single){
+      // A single pole and cantilever keep the support out of the
+      // articulated body's overhang on these much tighter curves.
+      const x=path.turnback?.stopId==='70261'?
+        (platformNear(path,d,6)?-2.34:2.45):f.curve(d)>0?3.95:-3.95;
+      b.box(m.iron,x,2.63,d,.142,6.48,.151);
+      b.box(m.iron,x/2,5.72,d,Math.abs(x)+.84,.082,.118);
+      b.beam(m.iron,[x,5.08,d],[x*.67,5.72,d],.064);
+      b.beam(m.iron,[x*.17,5.74,d],[0,h+.03,d],.04);
+      b.box(m.iron,0,5.23,d,.047,.95,.041);
     }else if(streetSpan){
       const stop=path.stops[nearestStop(path,d)];
       const curb=stop.name==='Riverway'&&Math.abs(d-stop.d)<34?(path.direction===1?6.75:9.27):6.72;
@@ -507,7 +523,7 @@ function buildTrack(path,f,start,end,quality){
       }
     }
   });
-  if(!tunnel&&!onDeck&&ss.type!=='street'){
+  if(!single&&!tunnel&&!onDeck&&ss.type!=='street'){
     const grove=yardSpan(path,f);
     if(grove)groveDeck(b,m,f,grove,start,end);
     for(const dir of [-1,1]){
@@ -526,7 +542,7 @@ function buildTrack(path,f,start,end,quality){
     }
   }
   stepped(start,end,187,(d,k)=>{
-    if(streetSpan||platformNear(path,d,10))return;
+    if(single||streetSpan||platformNear(path,d,10))return;
     const x=tunnel?1.87:2.15;
     b.box(m.iron,x,.74,d,.083,2.34,.1);
     b.box(m.iron,x,1.93,d,.31,.74,.19);
@@ -757,7 +773,48 @@ function bridgePavement(wideSide){
 }
 const longfellowBoatNose=new T.CylinderGeometry(.86,1,1,6);
 const longfellowSpanCache=new WeakMap();
+// Following the narrow elevated PCC return, rather than extruding a
+// doubly-wide overpass around the 18 m bend. Width and support details
+// are an interpretation of the completed Ashmont reconstruction.
+function trolleyViaduct(p,f,start,end){
+  const b=new Batch(f),m=palette(),mark=p.turnback.departure?0:p.stops.at(-1).d;
+  const shade=surface('Ashmont girder blue grey',0x475a63,.69,.24,'station_iron');
+  const fascia=surface('Ashmont concrete deck face',0xb4afa3,.89,.016,'concrete');
+  const spread=d=>clamp((22-Math.abs(d-mark))/6,0,1);
+  const width=(d,side)=>side<0?-2.53:2.73+spread(d)*3.95;
+  b.ribbon(fascia,start,end,d=>{
+    const a=width(d,-1),z=width(d,1);
+    return [[a,-.78],[a,-.49],[a+.10,-.42],[z-.12,-.42],[z,-.49],[z,-.78]];
+  },2.85,.82);
+  b.ribbon(m.bridge,start,end,d=>[[width(d,1),-.78],[width(d,-1),-.78]],4.1,.97);
+  for(const s of [-1,1]){
+    b.ribbon(shade,start,end,d=>{
+      const x=s*1.67;
+      return [[x-s*.148,-.79],[x,-.79],[x,-1.52],[x-s*.17,-1.52],[x-s*.17,-1.59],[x+s*.17,-1.59],[x+s*.17,-1.52],[x+s*.042,-1.52],[x+s*.042,-.79]];
+    },3.5,.89);
+    const tx=d=>width(d,s)-s*.103;
+    b.ribbon(m.concrete,start,end,d=>[[tx(d)-s*.195,-.406],[tx(d)-s*.195,-.185],[tx(d)+s*.085,-.185],[tx(d)+s*.085,-.51]],2.18,.8);
+    for(const h of [.51,1.048])b.ribbon(m.steel,start,end,d=>[[tx(d)-.032,h],[tx(d)-.032,h+.035],[tx(d)+.032,h+.035],[tx(d)+.032,h]],1.25,.8);
+    b.ribbon(m.mesh,start,end,d=>[[tx(d),-.1],[tx(d),1.026]],1.58,.82);
+    stepped(start,end,2.39,d=>b.box(shade,tx(d),.453,d,.057,1.296,.062),mark);
+    stepped(start,end,5.36,d=>{
+      b.box(shade,s*1.68,-1.155,d,.178,.747,.035);
+      b.box(m.plate,s*1.66,-1.05,d,.298,.04,.179);
+      b.beam(shade,[s*1.52,-1.52,d],[-s*1.52,-.81,d],.087);
+    },mark);
+  }
+  stepped(start,end,14.29,d=>{
+    b.box(fascia,0,-1.87,d,4.62,.66,1.18);
+    for(const s of [-1,1]){
+      b.box(m.plate,s*1.66,-1.63,d,.49,.15,.65);
+      b.box(fascia,s*1.25,-5.836,d,.73,7.52,.9);
+      b.box(m.guard,s*1.25,-2.31,d,.77,.351,.93);
+    }
+  },mark+3.2);
+  return b.build();
+}
 function buildDeck(p,f,start,end){
+  if(p.turnback?.stopId==='70261')return trolleyViaduct(p,f,start,end);
   const b=new Batch(f),m=palette(),ss=sectionAt(p,(start+end)*.5);
   const long=ss.type==='bridge'&&p.route==='Red'&&ss.end-ss.start>325,lech=ss.type==='bridge'&&p.route.startsWith('Green');
   const width=long?BRIDGE_HALF_WIDTH:lech?5.36:5.22;
@@ -936,10 +993,24 @@ export class RailScene{
       if(type==='tunnel')stationZones.push([stop.d-h,stop.d+h]);
       push('station',stop.d-h,stop.d+h,()=>createStation({route:path.route,stop,type,frame,quality,headsign:path.headsign,direction:path.direction}));
     }
-    for(let i=0;i<path.sections.length;i++){
-      const s=path.sections[i],a=i===0?-175:s.start,b=i===path.sections.length-1?path.length+175:s.end;
-      split('rail',a,b,80,(d0,d1)=>buildTrack(path,frame,d0,d1,quality));
-      if(s.type==='bridge'||s.type==='viaduct')split('deck',a,b,110,(d0,d1)=>buildDeck(path,frame,d0,d1));
+    // A train clearing a short-turn stop can extend beyond the end of
+    // the trip. Keep the real continuation, including the C portal behind
+    // St Mary's. It is not an extra passenger stop or an extension to GTFS.
+    const track=frame?.trackSections?{...path,sections:frame.trackSections}:path;
+    const seam=frame?.returnSeam;
+    const first=seam&&path.turnback?.departure?seam.spur:frame?.terminalTrackStart??frame?.trackDrawStart??-175;
+    const last=seam&&!path.turnback?.departure?seam.spur:frame?.trackDrawEnd??path.length+175;
+    for(let i=0;i<track.sections.length;i++){
+      const s=track.sections[i],a=i===0?first:Math.max(first,s.start);
+      const b=i===track.sections.length-1?last:Math.min(last,s.end);
+      if(b<=a)continue;
+      const rail=(lo,hi)=>split('rail',lo,hi,80,(d0,d1)=>buildTrack(track,frame,d0,d1,quality));
+      if(frame.terminalSingle&&a<frame.terminalJoin&&b>frame.terminalJoin){
+        rail(a,frame.terminalJoin);rail(frame.terminalJoin,b);
+      }else if(a<frame.terminalExitStart&&b>frame.terminalExitStart){
+        rail(a,frame.terminalExitStart);rail(frame.terminalExitStart,b);
+      }else rail(a,b);
+      if(s.type==='bridge'||s.type==='viaduct')split('deck',a,b,110,(d0,d1)=>buildDeck(track,frame,d0,d1));
       if(s.type!=='tunnel')continue;
       const tube=(from,to,canStart,canEnd)=>split('tunnel',from,to,74,(start,end,first,last)=>createTunnel({
         route:path.route,frame,start,end,portalStart:first&&canStart,portalEnd:last&&canEnd,quality

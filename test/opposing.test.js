@@ -117,12 +117,12 @@ test('late reports never drag a half-open consist down the platform or switch th
  const incoming=fixture({status:'IN_TRANSIT_TO',speed:1.6,d:transverseBerth-.25});
  h.update([incoming]);
  assert.equal(h.calls.at(-1).state.door,0);
- for(let i=1;i<18;i++)h.update([fixture()],{time:i/10,wallNow:wall+i/10});
+ for(let i=1;i<26;i++)h.update([fixture()],{time:i/10,wallNow:wall+i/10});
  const opened=h.calls.at(-1);
  assert.equal(opened.state.door,1);
  const departure=fixture({status:'IN_TRANSIT_TO',speed:4.5,d:transverseBerth+1});
  departure.stopId=opposite.stops.find(s=>s.side!==opened.state.side).id;
- for(let i=18;i<44;i++){
+ for(let i=26;i<52;i++){
   h.update([departure],{time:i/10,wallNow:wall+i/10});
   const last=h.calls.at(-1);
   if(last.state.door>0){
@@ -133,4 +133,61 @@ test('late reports never drag a half-open consist down the platform or switch th
  assert.equal(h.calls.at(-1).state.door,0);
  assert.ok(h.calls.at(-1).state.speed>0&&h.calls.at(-1).state.speed<=1.2);
  assert.ok(h.calls.at(-1).d<opened.d);
+});
+
+
+test('an opposite train first reported near a watched station runs in with closed doors and does not jump to the berth',()=>{
+ const h=harness(),v=fixture();
+ h.update([]);
+ for(let i=1;i<=400;i++)h.update([{...v,updated:wall+i/10}],{time:i/10,wallNow:wall+i/10});
+ assert.equal(h.built.length,1);
+ assert.ok(h.calls[0].d>sceneBerth+160&&h.calls[0].state.door===0);
+ assert.ok(h.calls.at(-1).state.door===1);
+ for(let j=1;j<h.calls.length;j++){
+  const a=h.calls[j-1],b=h.calls[j];
+  assert.ok(a.d-b.d>=-1e-8&&a.d-b.d<=1.49);
+  if(b.state.door>0) assert.equal(b.state.speed,0);
+ }
+ const berth=h.calls.at(-1).d;
+ h.update([],{time:40.1,wallNow:wall+40.1});
+ assert.equal(h.calls.at(-1).d,berth);assert(h.calls.at(-1).state.door<1);
+ assert.equal(h.disposed.length,0);
+ h.update([],{time:40.2,wallNow:wall+160.1});
+ assert.equal(h.disposed.length,1);
+});
+
+for(const [name,depth] of [['Harvard',4.788],['Porter',3.762]]){
+ test(name+' opposite train uses its own stacked track frame rather than the player’s deck',async()=>{
+  const {default:terrain}=await import('../data/city-terrain.json',{with:{type:'json'}});
+  const a=path('Red-3-0'), b=path('Red-3-1'), frame=createMetricFrame(a,terrain,alignment);
+  const d=frame.fromNative(station(a,name).d);
+  const run={path:frame.path,frame,d,clock:0,live:true,speed:0,vehicle:{id:'here'}};
+  const eye=frame.point(d,-2.26,2.8),stop=station(b,name),group=[],state=[];
+  const traffic=new Opposing(new Scene(),run,net,alignment,{terrain,
+    build:()=>({fleet:'red',dispose(){}}),
+    animate:(mesh,f,dir,at,s)=>{group.push({frame:f,dir,d:at});state.push(s);}
+  });
+  const v={...fixture(),pathId:b.id,route:b.route,direction:b.direction,stopId:stop.id,d:stop.d};
+  traffic.update([v],eye,0,'platform',camera,{eyeD:d,time:0,source:'live',wallNow:wall});
+  assert.equal(group.length,1);
+  const top=group[0];
+  assert.equal(top.frame.path.id,b.id);
+  assert.equal(top.dir,1);
+  assert.equal(top.d,top.frame.fromNative(stop.d));
+  assert(Math.abs(Math.abs(top.frame.point(top.d).y-frame.point(d).y)-depth)<.10,'the Red line must remain on two decks');
+  assert.equal(state[0].door,1);
+ });
+}
+
+test('a verified opposite replacement clears a stale footprint without creating an overlapping model',()=>{
+ const h=harness(),old=fixture();
+ h.update([old]);
+ h.update([],{time:2,wallNow:wall+46});
+ assert.equal(h.disposed.length,0);
+ const newTrain=fixture({id:'R-replacement',updated:wall+48});
+ h.update([old,newTrain],{time:4,wallNow:wall+48});
+ assert.deepEqual(h.disposed,[old.id]);
+ assert.deepEqual(h.built,[old.id,newTrain.id]);
+ const last=h.calls.at(-1);
+ assert(last.d>sceneBerth+150);assert.equal(last.state.door,0);
 });

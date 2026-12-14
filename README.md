@@ -1,10 +1,20 @@
 [![Headway · Boston rail simulator. A Red Line train crosses the Charles River on the Longfellow Bridge between Kendall/MIT and Charles/MGH.](media/cover.jpg)](https://isiliconx.github.io/boston/)
 
-**[Play Rush Hour 7.1](https://isiliconx.github.io/boston/)** &nbsp; / &nbsp; [Download for offline play](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) &nbsp; / &nbsp; [Original trailer · 19 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4) &nbsp; / &nbsp; [Controls](GUIDE.md#controls) &nbsp; / &nbsp; [Print the atlas](media/atlas.pdf) &nbsp; / &nbsp; [Gallery](docs/gallery.md)
+**[Play the published build](https://isiliconx.github.io/boston/)** &nbsp; / &nbsp; [Download for offline play](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) &nbsp; / &nbsp; [Original trailer · 19 s](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Preview.mp4) &nbsp; / &nbsp; [Controls](GUIDE.md#controls) &nbsp; / &nbsp; [Print the atlas](media/atlas.pdf) &nbsp; / &nbsp; [Gallery](docs/gallery.md)
 
 # Headway · Boston
 
-### Rush Hour 7.1 · in active development
+### Throughway 8.1 · in active development
+
+Try **Scenic rides → Walk through Harvard**. Get off on the Alewife level and walk down the ramp. Turn at the fare gates and take the other ramp **down again**, this time to the trains heading for Central and Kendall/MIT. You can take over at any point.
+
+| [![An Alewife train rolling into Harvard, seen from the upper platform](media/harvard-arrival.jpg)](docs/platform-motion.md) | [![Harvard Square · the two directions meet at the fare lobby](assets/previews/Harvard.webp)](docs/throughway.md) | [![Through the Green B and D doorway at Park Street with the Red train on the right](media/park-throughway.jpg)](docs/throughway.md) |
+| :--- | :--- | :--- |
+| **Harvard · upper platform**<br>Follow the headlights into the station. | **Harvard · fare lobby**<br>Take the other ramp back to town. | **Park Street · Red to Green**<br>Go straight through for B and D. |
+
+On the platform, **follow a sign**. Walk through its opening or tap it to have the game guide you. Look back from the stairs. Your old train might still be there, or it might already be pulling out. **T** is optional. [How the 605 signed openings work](docs/throughway.md) · [Harvard and Porter](docs/harvard-platforms.md) · [Why a train can pass you by](docs/platform-motion.md)
+
+**At the end of the line.** Walk up to a green door button at **Bowdoin**. Watch the PCC round **Ashmont’s** elevated loop. Walk up the separate boarding ramp at **Milton** and look down at the low deck. At **Union Square**, watch the headlights change ends before boarding. [How terminal movements work](docs/terminal-tracks.md) · [Live reports vs. simulation](docs/platform-service.md)
 
 Search the map for **Park Street** and choose **Explore on foot**. Step onto the Red Line’s center island. You can go upstairs to the gates, catch the Green Line, or turn around for Alewife. Take too long and the train will leave without you.
 
@@ -17,13 +27,17 @@ Both clips use in-game frames and sound. They skip ahead between shots. In the s
 | Where to go | What to try |
 | :--- | :--- |
 | **Porter** | Choose **Scenic rides → Ride Porter’s escalator**. Look up for a locomotive across the blue ceiling panels and down for a bronze glove. Ride back or walk the 117 stairs. [Inside Porter](docs/hall-horizon.md) · [Fare hall studies](docs/visit-halls.md#the-next-34-stations) |
-| **Park Street** | Press **T → Explore exits → Exit 1** from the Red center island. Walk the 26 steps toward Boston Common, listen for the train fading behind you and turn back at the gates. [348 walks in 80 stations](docs/visit-halls.md) |
+| **Park Street** | Follow the **Exit 1** signs from the Red center island. Walk the 26 steps toward Boston Common, listen for the train fading behind you and turn back at the gates. [348 walks in 80 stations](docs/visit-halls.md) |
 | **Kendall/MIT** | Compare a weekday evening peak train with a late train. Check the source beside the load bars. A live position need not mean a live crowd reading. [How demand changes the people on board](docs/crowding.md) |
-| **Riverside** | Watch a D train leave over Grove Street, then look back at the station lot. Out the window, wooded stretches in Newton now follow a [canopy map](docs/woodland.md). |
+| **Riverside** | Watch a D train leave over Grove Street, then look back at the station lot. Look for [wooded strips](docs/woodland.md), [leaf litter and hard surfaces](docs/city-ground.md) beside the right of way. |
 | **Mission Park** | See a car wait outside a boarding path. Switch to trackside for the wheelsets following the curve. [Road traffic](docs/road-traffic.md) · [Wheel contact](docs/train-running.md) |
 | **Coolidge Corner** | Look for the clock tower and theater marquee as the C passes the shops. [Building study](docs/coolidge-corner.md) |
 
 The trains are still changing, too: a [smoother stop](docs/manual-physics.md), [sliding doors](docs/train-doors.md) that disappear behind their jambs, more detail in the [track bed](docs/rail-surfaces.md), and a different balance of [recorded train sounds and reconstructed speech](docs/audio.md) between your seat and the lobby. The simulation does not have official PA voices or an exact digital copy of every station.
+
+In quieter cars, listen for a short exchange between people sitting near each other. These voices are synthesized, not recordings of passengers. Watch where people sit in a [Blue Line car](docs/train-interiors.md) and compare its aisle with a Red Line train. [More about the platform finishes](docs/platform-finishes.md).
+
+At **JFK/UMass**, both northbound trains say Alewife. Listen for which [platform the loudspeaker names](docs/audio.md#what-the-platform-says). At Harvard you can hear a train called before the headlights reach you. At Park Street's westbound Green Line platforms, listen for the boarding call instead.
 
 ## Change at Park Street
 
@@ -39,7 +53,7 @@ The clip follows a rider from the Red Line to a Boston College train. It uses th
 
 [![Looking out at the center platform through the open doors of a Red Line car](assets/previews/Park.webp)](docs/interchange-hall.md)
 
-**Try the change at Park Street.** Open *Scenic rides → Change at Park Street*. Press **E** to step off, then **T** to compare the walk with the next trains. Pick *Boston College*. Take over the walk with the movement keys or let the guide lead you to Green. Wait for an open door and press **E** again. For a shorter trip, step off onto the center island and press **I** instead.
+**Try the change at Park Street.** Open *Scenic rides → Change at Park Street*. Press **E** to step off, then follow the **Green B · D** sign. Look for a train to **Boston College**. Use **T** if you want to compare train times. Take over the walk with the movement keys or let the guide lead you to Green. Wait for an open door and press **E** again. For a shorter trip, step off onto the center island and press **I** instead.
 
 The same system links Green and Blue at Government Center, Red and Orange at Downtown Crossing, and Red with the Mattapan trolley at Ashmont. [How station connections work](docs/interchanges.md) · [Where you can cross an island](docs/island.md) · [How fresh reports affect boarding](docs/platform-service.md)
 
@@ -142,7 +156,7 @@ npm start
 <details>
 <summary><strong>Downloads and production notes</strong></summary>
 
-- [Public source tree](https://github.com/isiliconx/boston/archive/refs/heads/main.zip) · [Rush Hour 7.1 source ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Source.zip) · [Ready-to-host ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Static.zip)
+- [Public source tree](https://github.com/isiliconx/boston/archive/refs/heads/main.zip) · [Published source ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Source.zip) · [Ready-to-host ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Static.zip)
 - [Offline player ZIP](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) · [Full-resolution gallery](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Gallery.zip) · [Public SHA-256 checksums](https://github.com/isiliconx/boston/blob/main/release/SHA256SUMS.txt)
 - [Player and developer guide](GUIDE.md) · [Preview and artwork pipeline](docs/gallery.md#rebuild-the-media) · [Vehicle passengers](docs/people.md) · [Bridge traffic](docs/bridge-traffic.md)
 

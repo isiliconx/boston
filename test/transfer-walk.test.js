@@ -202,3 +202,35 @@ test('changing the Park B/D or C/E mark walks on the very same floor and changes
  }
  assert.equal(checked,12);
 });
+
+test('a stationary rider at Harvard does not send a passer-by into a give-way loop',()=>{
+ const path=network.paths.find(p=>p.id==='Red-1-1');
+ const frame=createMetricFrame(path,terrain,alignment);
+ const stop=frame.path.stops.find(s=>s.name==='Harvard');
+ const nav=platformNavigation({route:path.route,stop,type:'tunnel',frame});
+ const traveler={d:stop.d+50.44,x:-4.65,side:-1};
+ const eye=frame.point(traveler.d,traveler.x,nav.floorAt(traveler.d,traveler.x,-1)+1.61);
+ const run={path:frame.path,frame,d:stop.d,stop,serviceTime:now,speed:0};
+ const cast=createPlatformPeople({run,scene:new Scene(),train:null,quality:'low',
+   makePassenger:({style})=>({root:new Group(),ready:true,style:pedestrianStyles[style],animate(){},dispose(){}})});
+ const update=time=>cast.update({time,view:'platform',eye,station:stop,navigation:nav,consist:null});
+ update(1);
+ const p=cast.passengers.find(a=>a.moving);
+ assert(p&&nav.canStand(traveler.d,traveler.x,{side:-1,radius:.21}));
+ cast.passengers.splice(0,cast.passengers.length,p);
+ // The old straight-line path is clear of the passenger's body but crosses
+ // the distance at which the walker would decide to turn around.
+ Object.assign(p,{d:traveler.d+.96,x:-3.4,side:-1,direction:-1,pace:1.09,
+  yaw:frame.yaw(traveler.d),pauseUntil:0,path:[{d:traveler.d-.9,x:-3.4}]});
+ let yieldCount=0,before=p.yaw,closest=Infinity;
+ for(let i=1;i<=24*24;i++){
+  const yielding=p.stepAside;
+  update(1+i/24);
+  closest=Math.min(closest,Math.hypot(p.d-traveler.d,p.x-traveler.x));
+  if(p.stepAside&&!yielding)yieldCount++;
+  assert(Math.abs(p.yaw-before)<.191,'instant turn at '+i);before=p.yaw;
+ }
+ assert.equal(yieldCount,0);assert(closest>1.34);
+ assert(Math.abs(p.d-traveler.d)>2,'passer-by can move on');
+ cast.dispose();
+});

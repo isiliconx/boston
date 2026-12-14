@@ -1,3 +1,4 @@
+import {seatBank,baySeatCount,mobilityBay,seatPadding} from './train-seat-plan.js';
 import {crowdingForRun,exchangeTargets,visibleRiderTarget} from './crowding.js';
 import {carryChoice} from './people-bags.js';
 import * as T from 'three';
@@ -434,10 +435,10 @@ export function seatAnchors(car,lead) {
   const ranges=p.articulated?[[-half,-p.artLength*.5],[p.artLength*.5,half]]:[[-half,half]];
   const result=[],standing=[];
   for(const [j,[lo,hi]] of ranges.entries()){
-    const cabFront=j===0&&(lead||p.articulated||p.heritage),cabBack=p.articulated&&j===1;
+    const cabFront=j===0&&(lead||p.articulated||p.heritage),cabBack=p.articulated?j===1:car.role==='tail'&&!p.heritage;
     const zstart=lo+(cabFront?cabOffset(p)+.03:.091),zend=hi-(cabBack?cabOffset(p)+.03:.091);
     for(const s of [-1,1]){
-      const D=sideDoors(p,s).filter(a=>a>lo&&a<hi),gaps=[],padding=isCRRC(p)?.186:.10;
+      const D=sideDoors(p,s).filter(a=>a>lo&&a<hi),gaps=[],padding=seatPadding(p);
       let zlast=zstart;
       for(const z of D){
         if(z-p.doorW*.5>zlast)gaps.push([zlast,z-p.doorW*.5-padding]);
@@ -447,11 +448,10 @@ export function seatAnchors(car,lead) {
       for(const [a,c] of gaps){
         const len=c-a;if(len<.61)continue;
         const center=(a+c)*.5;
-        const modern=p.id==='red'||p.id==='orange'||p.id==='type9'||p.id==='type8';
-        const longitudinal=!p.heritage&&(modern||len<2.8||(p.id!=='blue'&&Math.abs(center)<2.2));
+        const longitudinal=seatBank(p,len,center);
         if(longitudinal){
-          const accessible=len>2.3&&(Math.abs(center)<1.01||p.articulated&&Math.abs(center)<4.9)&&s>0;
-          const N=Math.floor((len+.04)/(p.id==='blue'||p.id==='red18'?.482:.47));
+          const accessible=mobilityBay(p,len,center,s);
+          const N=baySeatCount(p,len);
           const chairs=accessible?[a+.24,c-.24]:Array.from({length:N},(_,i)=>mix(a,c,(i+.5)/N));
           for(const z of chairs)result.push({x:s*(width-.275),z,y:insideFloor(p,z),s,angle:-s*Math.PI/2,section:j,stance:'seated'});
           if(accessible)standing.push({x:s*(width-.448),z:center,y:insideFloor(p,center),s,angle:-s*Math.PI*.44,section:j,stance:'standing'});
@@ -689,7 +689,7 @@ export function createCommuters(options={}){
  let standingRemaining=targets.alight;
  for(const [index,car] of train.cars.entries()){
   const p=car.profile,eye=index===0?train.passenger.z:Math.min(3.1,.20*car.length);
-  const n=visibleRiderTarget(crowding,car,{index,quality,arriving});
+  const n=options.emptyStart?0:visibleRiderTarget(crowding,car,{index,quality,arriving});
   const inherited=existing.filter(r=>r.car===car);
   const s=run?.stop?.side<0?-1:1;
   const doors=sideDoors(p,s).slice().sort((a,b)=>Math.abs(a-(index===0?eye-4.1:0))-Math.abs(b-(index===0?eye-4.1:0)));

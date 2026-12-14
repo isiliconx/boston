@@ -40,7 +40,7 @@ assert b'__railTest' not in html.read_bytes() and b'__railTest' not in script.re
 files = {Path(n) for n in ['package.json', 'package-lock.json', 'README.md', 'GUIDE.md', '.gitignore', '.gitattributes', '.nvmrc']}
 patterns = [
     'src/*.js', 'src/index.html', 'src/*.css', 'data/*.json', 'docs/*.md',
-    'docs/third-party.txt', 'docs/meshoptimizer-MIT.txt', 'assets/*.hdr',
+    'docs/third-party.txt', 'docs/meshoptimizer-MIT.txt', 'docs/mbta-signs-MIT.txt', 'assets/*.hdr',
     'assets/audio/*.mp3', 'assets/audio/*.json', 'assets/materials/*.webp',
     'assets/previews/*.webp', 'assets/city/*.js', 'assets/city/ground.pack',
     'assets/people/*.pack', 'assets/people/*.json', 'tools/*.js', 'tools/*.mjs',

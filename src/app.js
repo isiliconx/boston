@@ -246,7 +246,7 @@ function choosePlatform(s){
  if(!s||game.active)return;
  const entries=stationEntries(s.variants.slice().sort((a,b)=>Number(matches(b.path))-Number(matches(a.path))));
  const walks=entries.some(e=>e.exits);
- const copy=walks?'Use T on the platform to explore exits. The walk stops inside the station.':'Explore the platform and board another train. No exit walks are mapped here.';
+ const copy=walks?'Follow signs or tap an opening to walk there. Stay inside the fare gates.':'Explore the platform and board another train. No exit walks are mapped here.';
  panel('stationPlatforms',s.name,'<p>Choose a platform. You’ll step off a simulated train as the doors open. '+copy+'</p>'+
   entries.map(({path:p,index,exits,paid})=>{
    const label=!exits?'Platform only':(paid?'Fare lobby':'Public walkway')+' · '+exits+(exits===1?' exit':' exits');

@@ -101,6 +101,7 @@ export function electronicSigns(train,path){
  if(!path||typeof document==='undefined')return null;
  const screens=[];
  let tex,material,canvas,reflection;
+ const profile=train.cars[0]?.profile.id;
  for(const car of train.cars){
   if(!car.signs?.length)continue;
   if(!tex){
@@ -129,16 +130,16 @@ export function electronicSigns(train,path){
  const g=canvas.getContext('2d',{alpha:false});
  return {
   update(r,clock){
-   const message=displayText(path,r,clock);
+   const message=r?.emptyStock?'NOT IN SERVICE':displayText(path,r,clock);
    const next=reflection?message.replace('APPROACHING   ','Approaching: ').replace('NEXT   ','Next: ').replace('TO   ','To: ').replace(/^DOORS   (.+)$/,(_,d)=>'Doors: '+d.toLowerCase()):message.toUpperCase();
    if(old===next)return;
    old=next;
    block(g,0,0,1024,120,reflection?'#0e0c0e':'#121413');
-   g.shadowColor=reflection?'#ff1c04':'#fe8d1f';g.shadowBlur=reflection?12:7;
+   g.shadowColor=reflection?'#ff1c04':profile==='type8'?'#83ba13':profile==='type9'?'#42a18b':'#fe8d1f';g.shadowBlur=reflection?12:7;
    if(reflection){
     text(g,next,512,63,97,'#ff2412',987,'center',500);
     g.shadowBlur=3;text(g,next,512,63,97,'#ff6949',987,'center',500);
-   }else text(g,next,512,62,67,'#ffd778',986,'center',600,'IBM Plex Mono,monospace');
+   }else text(g,next,512,62,67,profile==='type8'?'#d0ea7c':profile==='type9'?'#b8e6b7':'#ffd778',986,'center',600,'IBM Plex Mono,monospace');
    g.shadowBlur=0;
    for(let i=0;i<120;i+=6)block(g,0,i,1024,1.75,'#17120bc0');
    for(let i=0;i<1024;i+=6)block(g,i,0,1.7,120,'#17130c88');

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {surfaceSections} from './terminal-leads.js';
 
 const clamp=(t,a=0,b=1)=>Math.max(a,Math.min(b,t));
 const cellSize=30;
@@ -29,7 +30,7 @@ export function railTrafficGuard(path,frame,{step=3.0,margin=0}={}){
  // Includes the worst body half breadth and sensible curve swing. Offsets
  // refer to track center, not to the rails inside the standard-gauge pair.
  const reach=(line.startsWith('Green')||line==='Mattapan'?1.65:1.78)+ROAD_PROFILE_PADDING.rail+margin;
- for(const s of path?.sections??[]){
+ for(const s of surfaceSections(path,frame)){
   if(s.type==='tunnel')continue;
   const count=Math.max(1,Math.ceil((s.end-s.start)/step));
   let starts;
@@ -37,8 +38,8 @@ export function railTrafficGuard(path,frame,{step=3.0,margin=0}={}){
    const d=s.start+(s.end-s.start)*j/count,F=frame(d);
    if(!F?.position||!F.quaternion)continue;
    const ends=[F.position,new T.Vector3(-(F.spacing??0),0,0).applyQuaternion(F.quaternion).add(F.position)];
-   if(starts)for(let i=0;i<2;i++){
-    const a=starts[i],b=ends[i],r=reach;
+   if(starts)for(let i=0;i<(s.single?1:2);i++){
+    const a=starts[i],b=ends[i],r=reach+(s.single?2:0);
     if(a.distanceToSquared(b)<.008)continue;
     const segment={a,b,r};debug.push(segment);
     for(let x=Math.floor((Math.min(a.x,b.x)-r-4.3)/cellSize);x<=Math.floor((Math.max(a.x,b.x)+r+4.3)/cellSize);x++)

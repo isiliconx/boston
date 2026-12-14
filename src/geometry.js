@@ -1,5 +1,7 @@
 import {Vector3,Quaternion,Euler} from 'three';
 import {getTerrain} from './city-terrain.js';
+import {throughPattern,sharedMetricFrame} from './through-track.js';
+import {withTerminalLead} from './terminal-leads.js';
 import {distanceMeters} from './transit.js';
 import {platformHalfLength,stationHalfLength,gaugeEnvelope,profile as stationProfile} from './station-profiles.js';
 
@@ -27,6 +29,31 @@ const parkRedBerth=(path,stop)=>{
     stop.parentId==='place-pktrm'&&stop.id===stopId&&stop.side===0&&stop.layout==='dual';
 };
 
+// Harvard Square's ramps and stair connect stacked boarding levels. GTFS
+// documents 28 risers between the platforms, but not the survey height.
+// Use 171 mm reconstructed risers; the cap on ramp grades is not rail grade.
+export const HARVARD_DECK_SEPARATION=28*.171;
+export const HARVARD_STOP_ID=Object.freeze({lower:'70067',upper:'70068'});
+const harvardDatum=project(-71.118814,42.374663);
+const porterDatum=project(-71.119149,42.3884);
+export const PORTER_DECK_SEPARATION=22*.171;
+export const PORTER_STOP_ID=Object.freeze({lower:'70066',upper:'70065'});
+// A MassDOT planning comparison rounds Porter to 105 feet deep. Use that
+// as a rounded design level for the lower floor, not an as-built rail grade.
+const PORTER_LOW_PLATFORM_DEPTH=105*.3048;
+function harvardLevel(path,stop,type){
+  if(type!=='tunnel'||path.route!=='Red'||stop.parentId!=='place-harsq')return null;
+  if(stop.id===HARVARD_STOP_ID.lower&&path.direction===0)return 'lower';
+  if(stop.id===HARVARD_STOP_ID.upper&&path.direction===1)return 'upper';
+  return null;
+}
+function porterLevel(path,stop,type){
+  if(type!=='tunnel'||path.route!=='Red'||stop.parentId!=='place-portr')return null;
+  if(stop.id===PORTER_STOP_ID.upper&&path.direction===0)return 'upper';
+  if(stop.id===PORTER_STOP_ID.lower&&path.direction===1)return 'lower';
+  return null;
+}
+
 const paths=new WeakMap();
 export function mapGeometry(p){
   if(paths.has(p))return paths.get(p);
@@ -36,10 +63,23 @@ export function mapGeometry(p){
     if(i){const len=distanceMeters(p.points[i-1],p.points[i]);if(len<.001)continue;d+=len}
     points.push({...project(...p.points[i]),d});
   }
+  // Keep the unused half of an actual loop out of passenger snaps and
+  // trip lengths, yet let the car geometry and its end overhang follow it.
+  let rail=points;
+  const turn=p.turnback;
+  if(turn){
+    const outbound=turn.departure,spur=[];
+    let mark=outbound?0:d,prev=outbound?p.points[0]:p.points.at(-1);
+    for(const sample of outbound?[...turn.extension].reverse():turn.extension){
+      mark+=(outbound?-1:1)*distanceMeters(prev,sample);
+      spur.push({...project(...sample),d:mark});prev=sample;
+    }
+    rail=outbound?[...spur.reverse(),...points]:[...points,...spur];
+  }
   const at=d=>{
-    let lo=1,hi=points.length-1;
-    while(lo<hi){const k=(lo+hi)>>1;if(points[k].d<d)lo=k+1;else hi=k}
-    const a=points[lo-1],b=points[lo],t=(d-a.d)/(b.d-a.d);
+    let lo=1,hi=rail.length-1;
+    while(lo<hi){const k=(lo+hi)>>1;if(rail[k].d<d)lo=k+1;else hi=k}
+    const a=rail[lo-1],b=rail[lo],t=(d-a.d)/(b.d-a.d);
     return {x:mix(a.x,b.x,t),z:mix(a.z,b.z,t),yaw:Math.atan2(b.x-a.x,a.z-b.z)};
   };
   const geo={points,at,length:d};
@@ -118,6 +158,24 @@ export function createFrame(path,terrain,alignment){
     for(let i=n-2;i>=0;i--)y[i]=clamp(y[i],y[i+1]-limit,y[i+1]+limit);
     smoothProfile(y,filtered,12);
     y.set(filtered);
+    if(path.turnback){
+      // Use one elevation on the shared one-way platform. The State
+      // raster is the ground below the PCC structure, not the deck. A
+      // modeled clearance, not a claimed survey datum, closes that gap.
+      const pcc=path.turnback.stopId==='70261';
+      const atD=path.turnback.departure?0:length,center=at(atD);
+      const datum=getTerrain(terrain,center.x,center.z)+(pcc?5.92:.255);
+      for(let i=0;i<n;i++){
+        const d=i*step-margin-atD;
+        const gap=Math.max(0,(pcc?-61:-38)-d,d-(pcc?164:40));
+        const target=mix(datum,y[i],smooth(0,pcc?263:76,gap));
+        y[i]=clamp(target,datum-.039*gap,datum+.039*gap);
+      }
+      const k=clamp(Math.round((atD+margin)/step),0,n-1);
+      for(const dir of [-1,1])for(let i=k+dir;i>=0&&i<n;i+=dir)
+        y[i]=clamp(y[i],y[i-dir]-limit,y[i-dir]+limit);
+      smoothProfile(y,filtered,6);y.set(filtered);
+    }
   }
   // GTFS shapes include coarsely sampled street curves; a short Gaussian
   // filter removes heading jumps without replacing the alignment by splines.
@@ -146,6 +204,36 @@ export function createFrame(path,terrain,alignment){
     }
     x.set(rx);z.set(rz);
   }
+  let returnSeam=null;
+  if(lane&&path.turnback){
+    // Where an actual loop becomes parallel track, hand the return rail
+    // back to the same pair already drawn by the main stem. A second,
+    // independently extrapolated pair would put a third rail under a car.
+    const first=path.turnback.departure,sign=first?1:-1,base=first?0:length;
+    const pcc=path.turnback.stopId==='70261';
+    const arm=pcc?(first?99:198):(first?137:128),spur=base-sign*arm;
+    const sx=sample(x,spur),sz=sample(z,spur);
+    let best=Infinity,junction=0;
+    for(let q=54;q<265;q+=.1){
+      const d=base+sign*q;
+      const e=Math.hypot(sx-sample(x,d),sz-sample(z,d));
+      if(e<best){best=e;junction=q}
+    }
+    const stem=base+sign*junction;
+    returnSeam={spur,stem};
+    for(let i=0;i<n;i++){
+      const relative=(base+margin-i*step)*sign;
+      const blend=smooth(arm-44,arm-5,relative);
+      if(blend<=0)continue;
+      const d=stem+sign*(relative-arm),s=sample(spacing,d);
+      const yaw=Math.atan2(sample(x,d-3)-sample(x,d+3),sample(z,d-3)-sample(z,d+3));
+      x[i]=mix(x[i],sample(x,d)-s*Math.cos(yaw),blend);
+      z[i]=mix(z[i],sample(z,d)+s*Math.sin(yaw),blend);
+      y[i]=mix(y[i],sample(y,d),blend);
+    }
+    const k=clamp(Math.round((base+margin)/step),0,n-1);
+    for(let i=k-sign;i>=0&&i<n;i-=sign)y[i]=clamp(y[i],y[i+sign]-.041*step,y[i+sign]+.041*step);
+  }
   for(let i=0;i<n;i++){
     const a=Math.max(i-1,0),b=Math.min(i+1,n-1);
     yaw[i]=Math.atan2(x[a]-x[b],z[a]-z[b]);
@@ -171,6 +259,7 @@ export function createFrame(path,terrain,alignment){
   frame.pitch=d=>sample(pitch,d);
   frame.spacing=d=>sample(spacing,d);
   frame.lengthMeters=length;
+  frame.returnSeam=returnSeam;
   frame.path=path;
   return frame;
 }
@@ -186,31 +275,42 @@ export function createFrame(path,terrain,alignment){
 // modeled berths of underground and separated surface stations.
 function fitBerths(path,x,y,z,terrain,border,limit){
   const n=y.length,desired=y.slice(),delta=new Float64Array(n),weight=delta.slice(),core=delta.slice();
-  const lock=new Uint8Array(n),roof=delta.slice(),parkCore=delta.slice().fill(NaN);
+  const lock=new Uint8Array(n),roof=delta.slice(),sharedCore=delta.slice().fill(NaN);
   const ceiling=lightRail(path)?.044:.041,cap=new Float64Array(n).fill(ceiling);
+  const surveyed=type=>type==='bridge'||type==='street'||type==='viaduct';
   let sectionIndex=0;
   for(let i=0;i<n;i++){
     const d=i-border;
     while(sectionIndex<path.sections.length-1&&d>=path.sections[sectionIndex].end)sectionIndex++;
-    const type=path.sections[sectionIndex].type;
-    lock[i]=type==='bridge'||type==='street'||type==='viaduct'?1:0;
+    const section=path.sections[sectionIndex],type=section.type;
+    // A shared short turn samples this frame on a fractional metre grid.
+    // Lock both interpolation endpoints of a protected surface boundary.
+    lock[i]=surveyed(type)||
+      d-section.start<1&&surveyed(path.sections[sectionIndex-1]?.type)||
+      section.end-d<1&&surveyed(path.sections[sectionIndex+1]?.type)?1:0;
     if(type==='tunnel')roof[i]=5.95;
   }
   const read=d=>{const u=clamp(d+border,0,n-1),i=Math.min(n-2,Math.floor(u));return mix(y[i],y[i+1],u-i)};
   for(const stop of path.stops){
     const type=sectionAt(path,stop.d).type;
     if(type!=='tunnel'&&type!=='surface')continue;
-    const half=platformHalfLength(path.route,stop),reach=half+(parkRedBerth(path,stop)?940:lightRail(path)?215:340);
+    const harvard=harvardLevel(path,stop,type),porter=porterLevel(path,stop,type);
+    const stack=harvard||porter;
+    const half=platformHalfLength(path.route,stop),reach=half+(parkRedBerth(path,stop)?940:porter?753:harvard?455:lightRail(path)?215:340);
     const hall=type==='tunnel'?stationHalfLength(path.route,stop):0;
     const hallRoof=hall?Math.max(5.37,stationProfile(path.route,stop,type,path.direction,path.headsign).roof??5.65)+.42:0;
     const redPark=type==='tunnel'&&parkRedBerth(path,stop);
     const sharedPark=redPark||type==='tunnel'&&parkGreenBerth(path,stop);
-    const grade=sharedPark?(path.direction===0?-.005:.005):clamp((read(stop.d+half)-read(stop.d-half))/(2*half),-.005,.005);
+    const fixedDeck=sharedPark||stack;
+    const grade=stack?0:sharedPark?(path.direction===0?-.005:.005):clamp((read(stop.d+half)-read(stop.d-half))/(2*half),-.005,.005);
     // The adjoining upper and lower platforms differ by the reconstructed
     // 21 risers. Fit the platform elevations, not the heads of rail: Green
     // has a low platform and Red is level with an elevated car floor.
     const anchor=sharedPark?getTerrain(terrain,parkDatum.x,parkDatum.z)-13.0-
-      (redPark?21*.174:0)-gaugeEnvelope(path.route).height:read(stop.d);
+      (redPark?21*.174:0)-gaugeEnvelope(path.route).height:
+      harvard?getTerrain(terrain,harvardDatum.x,harvardDatum.z)-11.6-(harvard==='lower'?HARVARD_DECK_SEPARATION:0):
+      porter?getTerrain(terrain,porterDatum.x,porterDatum.z)-PORTER_LOW_PLATFORM_DEPTH-gaugeEnvelope(path.route).height+
+        (porter==='upper'?PORTER_DECK_SEPARATION:0):read(stop.d);
     for(let i=Math.max(0,Math.ceil(border+stop.d-reach));i<Math.min(n,border+stop.d+reach);i++){
       const d=i-border-stop.d,dist=Math.abs(d);
       if(lock[i]||dist>=reach)continue;
@@ -222,10 +322,10 @@ function fitBerths(path,x,y,z,terrain,border,limit){
       if(roof[i]&&dist<hall+16)roof[i]=Math.max(roof[i],mix(hallRoof,roof[i],smooth(hall,hall+16,dist)));
       // Pitch uses three samples to each side and a sub-meter interpolation.
       // Pin that full stencil at a shared deck, including the end door.
-      if(dist<=half+(sharedPark?5:3)){
+      if(dist<=half+(fixedDeck?5:3)){
         // Avoid washing out a station tangent with the neighboring ramp.
         delta[i]=(core[i]?delta[i]:0)+correction;core[i]++;
-        if(sharedPark)parkCore[i]=anchor+d*grade;
+        if(fixedDeck)sharedCore[i]=anchor+d*grade;
       }else if(!core[i]){delta[i]+=correction*fade;weight[i]+=fade}
     }
   }
@@ -242,7 +342,7 @@ function fitBerths(path,x,y,z,terrain,border,limit){
     // Pin the shared deck on both sides of the fit while respecting cover.
     // If a future terrain datum cannot fit that deck, the overlap proof will
     // refuse the transfer instead of boarding at an unequal floor height.
-    if(Number.isFinite(parkCore[i]))lower[i]=upper[i]=Math.min(parkCore[i],upper[i]);
+    if(Number.isFinite(sharedCore[i]))lower[i]=upper[i]=Math.min(sharedCore[i],upper[i]);
   }
   const edge=cap.slice();
   for(let i=1;i<n;i++)edge[i]=Math.min(cap[i-1],cap[i]);
@@ -337,6 +437,8 @@ function fitBerths(path,x,y,z,terrain,border,limit){
 }
 
 export function createMetricFrame(native,terrain,alignment,{fitStationGrades=true}={}){
+  const link=throughPattern(native,alignment);
+  if(link)return sharedMetricFrame(native,link,createMetricFrame(link.full,terrain,alignment,{fitStationGrades}));
   const base=createFrame(native,terrain,alignment),border=224;
   const n=Math.ceil(native.length)+border*2+2;
   const arc=new Float64Array(n);
@@ -377,6 +479,33 @@ export function createMetricFrame(native,terrain,alignment,{fitStationGrades=tru
     angle[i]=a+tau*Math.round((angle[i]-a)/tau);
   }
   if(terrain&&fitStationGrades)fitBerths(path,x,y,z,terrain,border,limit);
+  if(base.returnSeam&&terrain){
+    // The paired tracks sit on the same pavement. Enforce that vertical
+    // constraint *from the turnout back toward the loop* so a downhill
+    // arm cannot leave a floating rail when the grade limit is reached.
+    const {departure}=native.turnback,dir=departure?-1:1;
+    const origin=departure?0:length,spur=fromNative(base.returnSeam.spur);
+    const stem=fromNative(base.returnSeam.stem);
+    const end=departure?0:count-1;
+    for(let i=end;(i-border-origin)*dir>0;i-=dir){
+      const offset=(i-border-spur)*dir;
+      if(offset>=-9){
+        const at=stem-dir*offset;
+        y[i]=read(y,at+border);
+      }else{
+        const adjacent=y[i+dir];
+        y[i]=clamp(y[i],adjacent-limit,adjacent+limit);
+      }
+    }
+    const prior=y.slice();
+    for(let i=5;i<count-5;i++){
+      const d=i-border;
+      if((d-origin)*dir<23||(d-spur)*dir>-8)continue;
+      let sum=0;
+      for(let k=-4;k<=4;k++)sum+=prior[i+k]*(5-Math.abs(k));
+      y[i]=sum/25;
+    }
+  }
   for(let i=0;i<count;i++){
     const j=Math.max(0,i-3),k=Math.min(count-1,i+3);
     grade[i]=Math.atan2(y[k]-y[j],k-j);
@@ -394,17 +523,19 @@ export function createMetricFrame(native,terrain,alignment,{fitStationGrades=tru
   frame.curve=d=>(yaw(d+5)-yaw(d-5))/10;
   frame.lengthMeters=length;
   frame.fromNative=fromNative;frame.toNative=inverse;
+  if(base.returnSeam)frame.returnSeam={spur:fromNative(base.returnSeam.spur),stem:fromNative(base.returnSeam.stem)};
   frame.path=path;
-  return frame;
+  return alignment?.profiles?.[native.id]?withTerminalLead(frame):frame;
 }
 
 const mapped=new WeakMap();
 export function railTrace(p,alignment){
   if(!alignment?.profiles?.[p.id])return mapGeometry(p);
   if(mapped.has(p))return mapped.get(p);
-  const frame=createFrame(p,null,alignment);
+  const link=throughPattern(p,alignment);
+  const frame=createFrame(link?.full??p,null,alignment);
   const step=4,n=Math.ceil(p.length/step)+1,coords=new Float32Array(n*2);
-  for(let i=0;i<n;i++){const v=frame.point(i*step);coords[i*2]=v.x;coords[i*2+1]=v.z}
+  for(let i=0;i<n;i++){const d=i*step,v=frame.point(link?link.toMain(d):d);coords[i*2]=v.x;coords[i*2+1]=v.z}
   const at=d=>{
     const t=clamp(d/step,0,n-1-.000001),j=Math.floor(t),i=j*2;
     const x=coords[i],z=coords[i+1],nx=coords[i+2],nz=coords[i+3];
