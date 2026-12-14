@@ -6,7 +6,7 @@ These nine browser renders show the original edition. For Platform Life, see [Ch
 
 ## 01 / Across the Charles
 
-A six-car Red Line train on the Longfellow Bridge. The stone towers and fences frame the same view in the external and cab cameras. Try the first preset in **Scenic rides**.
+A six-car Red Line train on the Longfellow Bridge. The stone towers and fences frame the same view in the external and cab cameras. Try the first preset in **Rides & walks**.
 
 [![Red Line on the Longfellow Bridge](../media/01-Red-Longfellow.jpg)](../media/01-Red-Longfellow.jpg)
 

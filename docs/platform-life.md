@@ -1,6 +1,6 @@
 # Platform Life · work in progress
 
-**Try it:** Open **Scenic rides → Step off at Kendall/MIT**. Turn toward the windows and look past the reflections at the history panels. Select **Walk**. If you're beside an unoccupied seat, choose **Sit**. **Stand** brings you back to the aisle. Before the train leaves, use **Step off**. The next train can have a different destination.
+**Try it:** Open **Rides & walks → Step off at Kendall/MIT**. Turn toward the windows and look past the reflections at the history panels. Select **Walk**. If you're beside an unoccupied seat, choose **Sit**. **Stand** brings you back to the aisle. Before the train leaves, use **Step off**. The next train can have a different destination.
 
 At **Change at Park Street**, step onto the center island. Choose **Cross for Alewife** to take Red back or **Transfers** to walk upstairs to a Green train. Compare the next trains before choosing a platform. You can turn back on the stairs and the trains won't be reset.
 

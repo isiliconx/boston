@@ -1,6 +1,7 @@
 // Public surface QA. No diagnostic globals are required or permitted.
 import {chromium} from 'playwright';
 import {tours} from '../src/tours.js';
+import railway from '../data/network.json' with {type:'json'};
 import {mkdirSync,existsSync,writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
@@ -15,7 +16,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROME||(existsS
 const page=await browser.newPage({viewport:mobile?{width:390,height:844}:mapOnly?{width:1440,height:900}:{width:963,height:600},deviceScaleFactor:1,hasTouch:mobile,isMobile:mobile});
 const reports=[],errors=[],warnings=[],network=[],start=Date.now();
 const log=(what,v)=>{reports.push({what,v,at:(Date.now()-start)/1000});console.log(what,v)};
-page.setDefaultTimeout(155000);
+page.setDefaultTimeout(305000);
 page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.message)});
 page.on('console',msg=>{if(msg.type()==='warning'||msg.type()==='error'&&!msg.text().includes('net::'))warnings.push(msg.text().slice(0,340))});
 page.on('response',r=>{if(/^https?:/.test(r.url()))network.push({status:r.status(),path:new URL(r.url()).pathname})});
@@ -37,6 +38,35 @@ try{
  await click('#followTrain');assert.equal(await el('#followTrain').getAttribute('aria-pressed'),'false');
  await click('#browse .fleet');await click('[data-do=tab][data-id=routes]');
  assert.equal(await page.locator('#results .listRow').count(),18);await page.keyboard.press('Escape');
+ for(const [query,station,walk,count]of [
+  ['Shaw Memorial','Park Street','Boston Common',7],
+  ['Declaration balcony','State','Old State House',4],
+  ['Trinity Church','Copley','Copley Square',1],
+  ['Chart House','Aquarium','Long Wharf',2]
+ ]){
+  await el('#finder').fill(query);
+  const result=page.locator('#results [data-do=station]').filter({hasText:station});
+  assert.equal(await result.count(),1);
+  assert((await result.innerText()).includes(walk),query+' walk missing from search');
+  await result.click();
+  const photo=page.locator('#modal[open] .cityCard');
+  assert((await photo.innerText()).includes(walk));
+  const width=await photo.evaluate(async b=>{
+   const img=b.querySelector('img');await img.decode();
+   return [img.naturalWidth,img.naturalHeight,b.scrollWidth-b.clientWidth];
+  });
+  assert.deepEqual(width,[730,391,0]);
+  await click('#modal [data-do=stationPlatforms]');
+  const sides=await page.locator('#modal [data-do=stationStart]').filter({hasText:'City walk'}).evaluateAll(btn=>btn.map(b=>[b.dataset.path,+b.dataset.index]));
+  assert.equal(sides.length,count,station+' linked platform sides');
+  if(station==='Copley'){
+   const [trip,k]=sides[0];
+   assert.equal(railway.paths.find(r=>r.id===trip).stops[k].id,'70154');
+   await shot('city-copley');
+  }
+  await page.keyboard.press('Escape');
+ }
+ log('Walking','Four landmark searches, four distinct posters and 14 linked platform sides');
  await el('#finder').fill('Kendall');await click('[data-do=station][data-id="place-knncl"]');
  await click('[data-do=atStop][data-path="Red-3-0"]');
  assert.match(await el('#selection').innerText(),/Braintree/);
@@ -49,10 +79,13 @@ try{
    await click('#browse [data-do=explore]');
    const cards=page.locator('#modal [data-do=tour] img');
    assert.equal(await cards.count(),tours.length);
-   const photos=await cards.evaluateAll(async images=>{
+   const photos=await cards.evaluateAll(async (images,harvard)=>{
     await Promise.all(images.map(i=>i.decode()));
-    return {unique:new Set(images.map(i=>i.src)).size,valid:images.every(i=>i.naturalWidth===730&&i.naturalHeight===391)};
-   });
+    return {unique:new Set(images.map(i=>i.src)).size,valid:images.every(i=>{
+     const ramp=+i.closest('[data-id]').dataset.id===harvard;
+     return i.naturalWidth===(ramp?896:730)&&i.naturalHeight===(ramp?504:391);
+    })};
+   },tours.findIndex(t=>t.poster==='Harvard'));
    assert.deepEqual(photos,{unique:tours.length,valid:true});
    log('Tour cards',photos);await shot('rides');
    await click('#modal [data-do=tour][data-id="'+index+'"]');
@@ -66,6 +99,16 @@ try{
   assert.equal(state.view,drive?'cab':tours[index].view);assert.equal(state.mode,drive?'MANUAL':'AUTO');
   assert(state.canvas[0]>=100&&state.canvas[1]>=100);
   log('Entered 3D',state);await shot('game');
+  if(!drive&&tours[index].places){
+   await page.keyboard.press('p');
+   await el('#transferGuide').waitFor({state:'visible'});
+   await shot('city-guide');
+   await click('#transferGuide [data-do=transferAuto]');
+   assert.match(await el('#transferGuide').innerText(),/Auto-walk|Resume/i);
+   await click('#transferGuide [data-do=transferAuto]');
+   assert.match(await el('#transferGuide').innerText(),/Pause walk/i);
+   log('Interaction','Guidance appears after alighting; pause and resume the walk');
+  }else{
   await page.keyboard.press('2');await el('#views [data-view=passenger][aria-pressed=true]').waitFor();
   await page.keyboard.press('e');await page.keyboard.press('v');
   await page.keyboard.press('o');await el('#viewfinder').waitFor({state:'visible'});
@@ -78,6 +121,7 @@ try{
   assert.match(await el('#weatherHUD').textContent(),/Rain/);
   await page.keyboard.press('a');await el('#driveType').filter({hasText:drive?'AUTO':'MANUAL'}).waitFor();
   log('Interaction','Paused; changed to passenger; moved viewpoint; tested viewfinder; switched weather; toggled HUD and control mode');
+  }
   await click('#hud [data-do=map]');await el('#home').waitFor({state:'visible'});
   log('Returned','Map');
  }

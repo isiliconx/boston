@@ -1,3 +1,4 @@
+import {landingOf} from './landmark-paths.js';
 // Paid-side openings, shared by the station mesh, pedestrian collision and
 // the walk controller. d increases in the path's direction; x is train-right.
 // A stop is not a room: opposing tracks, a second island and the outer sides
@@ -34,6 +35,8 @@ const routeColor=o=>o.kind==='visit'?'exit':o.route.startsWith('Green')?'Green':
 function nameFor(members){
  const o=members[0];
  if(o.kind==='visit'){
+  const place=members.map(landingOf).find(Boolean);
+  if(place)return {line:'exit',title:place.label,sub:place.street+' · Street exit',marker:o.threshold.gateId};
   const match=o.title.match(/^Exit (\d+) · (.*)/);
   return {line:'exit',title:match?'Exit '+match[1]:'Exit',sub:match?match[2]:o.title,marker:o.threshold.gateId};
  }

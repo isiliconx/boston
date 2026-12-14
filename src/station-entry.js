@@ -1,3 +1,4 @@
+import {landingOf} from './landmark-paths.js';
 import {stationVisits} from './station-visits.js';
 
 // Branch services may share one platform at a station. Offer each physical
@@ -10,7 +11,8 @@ export function stationEntries(variants=[]){
   if(!stop||index===path.stops.length-1||entries.has(stop.id))continue;
   const options=stationVisits(path,stop);
   const doors=new Set(options.map(o=>o.entrance.id));
-  entries.set(stop.id,{path,index,stop,exits:doors.size,paid:options.some(o=>o.access==='fare')});
+  const street=options.map(landingOf).find(Boolean);
+  entries.set(stop.id,{path,index,stop,exits:doors.size,street,paid:options.some(o=>o.access==='fare')});
  }
  return Array.from(entries.values());
 }

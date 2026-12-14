@@ -10,7 +10,7 @@ import {chooseFleet} from './trainSpec.js';
 import {currentStation,scenario,trainLabel,vehicleTag,routeName,lineOf,lineTint,LINES,MPH,formatDistance} from './service.js';
 import {clamp} from './geometry.js';
 import {$,icon,esc,badge,tint,time4,localClock,loadAsset,toast,setText,setHTML,show,panel,dismiss,previews,options} from './common.js';
-import {sourcePanel,settingsPanel,helpPanel,creditPanel,alertPanel,explorePanel,stopPanel,tours,driverOptions} from './panels.js';
+import {sourcePanel,settingsPanel,helpPanel,creditPanel,alertPanel,explorePanel,stopPanel,tours,driverOptions,cityWalkAt,cityCard} from './panels.js';
 
 const vals=[...document.querySelectorAll('[data-icon]')];
 for(const el of vals)el.innerHTML=icon(el.dataset.icon);
@@ -110,7 +110,7 @@ function footer(){
  const count=filtered().length;
  const live=traffic.live;
  setHTMLBtn('.fleet',icon('train',16)+'<span>'+count+(live?' live':' simulated')+(count===1?' train':' trains')+'</span>');
- setHTMLBtn('.explore',icon('route',16)+'<span>Scenic rides</span>');
+ setHTMLBtn('.explore',icon('route',16)+'<span>Rides & walks</span>');
  const alerts=traffic.alerts?.filter(a=>a.phase==='current')||[];
  setHTMLBtn('.alerts',icon('alerts',16)+'<span>Alerts</span>'+(alerts.length?'<small>'+alerts.length+'</small>':''));
  document.querySelector('#browse .alerts').classList.toggle('hasAlerts',Boolean(alerts.length));
@@ -236,9 +236,11 @@ function stationPage(s){
  const ids=new Set([s.id,...s.variants.map(({path,index})=>path.stops[index].id)]);
  const notices=traffic.alerts?.filter(a=>a.phase==='current'&&a.stops.some(id=>ids.has(id)))||[];
  const known=s.id==='place-symcl'?'Practice stop. The saved timetable skips Symphony during construction.':s.id==='place-kntst'&&Date.now()>=Date.parse('2026-12-14T08:00:00Z')?'Historic practice stop. Kent Street was scheduled to close on December 14, 2026.':'';
+ const city=cityWalkAt(s.name);
  panel('station',s.name,
  (notices.length?'<p class="warningNote">Service notice: '+esc(notices[0].headline)+'</p>':known?'<p class="warningNote">'+esc(known)+'</p>':'')+
  (!game.active&&choices.length?'<button class="walkStation" data-do="stationPlatforms" data-id="'+esc(s.id)+'"><i>'+icon('walk',21)+'</i><span><b>Explore on foot</b><small>Step off a simulated train</small></span>'+icon('next',17)+'</button>':'')+
+ (!game.active&&city?cityCard(city)+'<p>'+esc(city.desc)+'. Start aboard a simulated train.</p>':'')+
  '<p>Choose a destination to begin a simulated train at this station.</p>'+
  choices.map(({path,index})=>'<button class="listRow" data-do="atStop" data-path="'+esc(path.id)+'" data-index="'+index+'">'+badge(path.route)+'<span>To '+esc(path.headsign)+'<small class="listMinor">'+esc(routeName(path.route))+' · '+(path.stops.length-index-1)+' stops ahead</small></span>'+icon('next',16)+'</button>').join('')+available);
 }
@@ -246,10 +248,11 @@ function choosePlatform(s){
  if(!s||game.active)return;
  const entries=stationEntries(s.variants.slice().sort((a,b)=>Number(matches(b.path))-Number(matches(a.path))));
  const walks=entries.some(e=>e.exits);
- const copy=walks?'Follow signs or tap an opening to walk there. Stay inside the fare gates.':'Explore the platform and board another train. No exit walks are mapped here.';
+ const city=cityWalkAt(s.name);
+ const copy=city?'Choose a platform marked “'+city.name+'” to continue outdoors. Follow the landmark signs through the gates.':walks?'Follow signs or tap an opening to walk there. Stay inside the fare gates.':'Explore the platform and board another train. No exit walks are mapped here.';
  panel('stationPlatforms',s.name,'<p>Choose a platform. You’ll step off a simulated train as the doors open. '+copy+'</p>'+
-  entries.map(({path:p,index,exits,paid})=>{
-   const label=!exits?'Platform only':(paid?'Fare lobby':'Public walkway')+' · '+exits+(exits===1?' exit':' exits');
+  entries.map(({path:p,index,exits,paid,street})=>{
+   const label=street?'City walk · '+street.label:!exits?'Platform only':(paid?'Fare lobby':'Public walkway')+' · '+exits+(exits===1?' exit':' exits');
    return '<button class="listRow" data-do="stationStart" data-path="'+esc(p.id)+'" data-index="'+index+'">'+badge(p.route)+
     '<span>To '+esc(p.headsign)+'<small class="listMinor">'+esc(label)+'</small></span>'+icon('walk',18)+'</button>';
   }).join('')+'<button class="quiet" data-do="station" data-id="'+esc(s.id)+'">Back to '+esc(s.name)+'</button>');
@@ -285,11 +288,13 @@ function routeRow(p){
  return '<button class="listRow" data-do="atStop" data-path="'+esc(p.id)+'" data-index="0">'+badge(p.route,'medium')+'<span>'+esc(p.stops[0].name)+' → '+esc(p.headsign)+'<small class="listMinor">'+esc(routeName(p.route))+' · '+p.stops.length+' stops · '+formatDistance(p.length)+'</small></span>'+icon('next',15)+'</button>';
 }
 function placeRow(s){
- return '<button class="listRow" data-do="station" data-id="'+esc(s.id)+'">'+icon('station',17)+'<span>'+esc(s.name)+'</span>'+badges(s.routes)+'</button>';
+ const walk=cityWalkAt(s.name);
+ const note=walk?'<small class="listMinor">City walk · '+esc(walk.name)+'</small>':'';
+ return '<button class="listRow" data-do="station" data-id="'+esc(s.id)+'">'+icon('station',17)+'<span>'+esc(s.name)+note+'</span>'+badges(s.routes)+'</button>';
 }
 function resultsFor(q){
  const routes=bypasses.filter(p=>q?norm(p.name+' '+p.route+' '+routeName(p.route)).includes(q):matches(p));
- const places=stations.filter(s=>q?norm(s.name).includes(q):atlas.filter==='All'||s.lines.has(atlas.filter)||s.routes.has(atlas.filter));
+ const places=stations.filter(s=>q?norm(s.name).includes(q)||tours.some(t=>t.places&&t.at===s.name&&norm(t.name+' '+t.places).includes(q)):atlas.filter==='All'||s.lines.has(atlas.filter)||s.routes.has(atlas.filter));
  const trains=traffic.current.filter(v=>{
   if(!q)return matches(v);
   const p=paths.get(v.pathId);

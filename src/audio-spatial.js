@@ -1,6 +1,8 @@
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,Number.isFinite(v)?v:a));
-const FLATTEN={concrete:'concrete',tile:'tile',rubber:'rubber',metal:'metal',gravel:'gravel',stair:'stair'};
+const FLATTEN={concrete:'concrete',tile:'tile',rubber:'rubber',metal:'metal',gravel:'gravel',stair:'stair',wood:'wood',brick:'brick'};
 const SURFACE_PATTERNS={
+  brick:{asset:'steps-stone',brightness:5300,level:.98,rate:1.05},
+  wood:{asset:'steps-stone',brightness:2900,level:.94,rate:.93},
   concrete:{asset:'steps-stone',brightness:3550,level:1,rate:1},
   tile:{asset:'steps-tile',brightness:6100,level:.90,rate:1.03},
   stair:{asset:'steps-stone',brightness:4250,level:.93,rate:1.01},

@@ -170,9 +170,10 @@ function makeWeather(scene){
 }
 
 export class Atmosphere{
-  constructor(scene,renderer,hdrBuffer,quality){
+  constructor(scene,renderer,hdrBuffer,quality,shared=null){
     this.scene=scene;this.renderer=renderer;
-    const sources=makeHdr(hdrBuffer,quality);this.env=sources.env;this.panorama=sources.sky;
+    this.borrowed=!!shared;
+    const sources=shared??makeHdr(hdrBuffer,quality);this.env=sources.env;this.panorama=sources.sky;
     const uniforms={
       panorama:{value:this.panorama},solar:{value:V()},haze:{value:C(0xd2deee)},
       night:{value:0},weather:{value:0},t:{value:0},twilight:{value:0},hazeAmount:{value:0},urbanDirection:{value:new T.Vector2(1,0)}
@@ -260,6 +261,7 @@ export class Atmosphere{
     return {night,wet};
   }
   dispose(){
-    this.scene.environment=null;delete this.scene.userData.citySky;this.env.dispose();this.panorama.dispose();this.sky.material.dispose();this.sky.geometry.dispose();this.weather.dispose();this.sun.shadow.dispose();
+    this.scene.environment=null;delete this.scene.userData.citySky;if(!this.borrowed){this.env.dispose();this.panorama.dispose()}
+    this.sky.material.dispose();this.sky.geometry.dispose();this.weather.dispose();this.sun.shadow.dispose();
   }
 }

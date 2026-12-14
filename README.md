@@ -4,9 +4,23 @@
 
 # Headway · Boston
 
-### Throughway 8.1 · in active development
+### Landings 9.1 · in active development
 
-Try **Scenic rides → Walk through Harvard**. Get off on the Alewife level and walk down the ramp. Turn at the fare gates and take the other ramp **down again**, this time to the trains heading for Central and Kendall/MIT. You can take over at any point.
+**Take the subway to the harbor.** Open **Rides & walks → Long Wharf**. Step off at Aquarium and follow the Waterfront signs up through the glass headhouse. Go past Chart House to the compass rose. Turn toward the water. When you’re ready, **To trains** walks you back to the Blue Line. Your original train will be long gone.
+
+| [![Massachusetts State House seen from Boston Common](assets/previews/BostonCommon.webp)](docs/landmark-common.md) | [![Old State House at the foot of the modern office towers](assets/previews/OldState.webp)](docs/landmark-state.md) |
+| :--- | :--- |
+| **Park Street → Boston Common**<br>Follow the red bricks uphill to the Shaw Memorial. Look across Beacon Street for the dome. | **State → Old State House**<br>Come out through the building itself. Round the corner for the balcony and the cobblestone ring. |
+| [![Trinity Church from the new Dartmouth Street plaza](assets/previews/CopleySquare.webp)](docs/landmark-copley.md) | [![The open harbor from the east end of Long Wharf](assets/previews/LongWharf.webp)](docs/landmark-wharf.md) |
+| **Copley → Copley Square**<br>Start at the library and cross Dartmouth Street. Listen for the fountain on the way to Trinity. | **Aquarium → Long Wharf**<br>Look across the slip to Central Wharf. Walk out to the edge of Boston Harbor. |
+
+These are continuous street walks with 17 viewpoints. **WASD** or the stick takes over. **E** pauses or resumes the guide. **T** brings you back. Search for **Trinity Church**, **Shaw Memorial** or **Chart House** to find the right station. In ordinary service, follow the exit signs. These are four modeled stretches of public space, not an open city or building interiors. [Playing the city walks, maps and references](docs/landmark-walks.md)
+
+**Bring a photo home.** At Dartmouth Street, press **O** and choose **24 mm** for the angle of the [August reference](https://commons.wikimedia.org/wiki/File:Copley_Square_Park_August_2026_1.jpg). Try **85 mm** for the arches. **Enter** saves a clean PNG with the location in the filename. While you frame it, the guide waits. The trains don’t.
+
+### Throughway · below street level
+
+Try **Rides & walks → Walk through Harvard**. Get off on the Alewife level and walk down the ramp. Turn at the fare gates and take the other ramp **down again**, this time to the trains heading for Central and Kendall/MIT. You can take over at any point.
 
 | [![An Alewife train rolling into Harvard, seen from the upper platform](media/harvard-arrival.jpg)](docs/platform-motion.md) | [![Harvard Square · the two directions meet at the fare lobby](assets/previews/Harvard.webp)](docs/throughway.md) | [![Through the Green B and D doorway at Park Street with the Red train on the right](media/park-throughway.jpg)](docs/throughway.md) |
 | :--- | :--- | :--- |
@@ -26,8 +40,8 @@ Both clips use in-game frames and sound. They skip ahead between shots. In the s
 
 | Where to go | What to try |
 | :--- | :--- |
-| **Porter** | Choose **Scenic rides → Ride Porter’s escalator**. Look up for a locomotive across the blue ceiling panels and down for a bronze glove. Ride back or walk the 117 stairs. [Inside Porter](docs/hall-horizon.md) · [Fare hall studies](docs/visit-halls.md#the-next-34-stations) |
-| **Park Street** | Follow the **Exit 1** signs from the Red center island. Walk the 26 steps toward Boston Common, listen for the train fading behind you and turn back at the gates. [348 walks in 80 stations](docs/visit-halls.md) |
+| **Porter** | Choose **Rides & walks → Ride Porter’s escalator**. Look up for a locomotive across the blue ceiling panels and down for a bronze glove. Ride back or walk the 117 stairs. [Inside Porter](docs/hall-horizon.md) · [Fare hall studies](docs/visit-halls.md#the-next-34-stations) |
+| **Park Street** | Follow the **Exit 1** signs from the Red center island. Walk the 26 steps toward Boston Common, listen for the train fading behind you and continue through the marked gate. [348 walks in 80 stations](docs/visit-halls.md) |
 | **Kendall/MIT** | Compare a weekday evening peak train with a late train. Check the source beside the load bars. A live position need not mean a live crowd reading. [How demand changes the people on board](docs/crowding.md) |
 | **Riverside** | Watch a D train leave over Grove Street, then look back at the station lot. Look for [wooded strips](docs/woodland.md), [leaf litter and hard surfaces](docs/city-ground.md) beside the right of way. |
 | **Mission Park** | See a car wait outside a boarding path. Switch to trackside for the wheelsets following the curve. [Road traffic](docs/road-traffic.md) · [Wheel contact](docs/train-running.md) |
@@ -53,7 +67,7 @@ The clip follows a rider from the Red Line to a Boston College train. It uses th
 
 [![Looking out at the center platform through the open doors of a Red Line car](assets/previews/Park.webp)](docs/interchange-hall.md)
 
-**Try the change at Park Street.** Open *Scenic rides → Change at Park Street*. Press **E** to step off, then follow the **Green B · D** sign. Look for a train to **Boston College**. Use **T** if you want to compare train times. Take over the walk with the movement keys or let the guide lead you to Green. Wait for an open door and press **E** again. For a shorter trip, step off onto the center island and press **I** instead.
+**Try the change at Park Street.** Open *Rides & walks → Change at Park Street*. Press **E** to step off, then follow the **Green B · D** sign. Look for a train to **Boston College**. Use **T** if you want to compare train times. Take over the walk with the movement keys or let the guide lead you to Green. Wait for an open door and press **E** again. For a shorter trip, step off onto the center island and press **I** instead.
 
 The same system links Green and Blue at Government Center, Red and Orange at Downtown Crossing, and Red with the Mattapan trolley at Ashmont. [How station connections work](docs/interchanges.md) · [Where you can cross an island](docs/island.md) · [How fresh reports affect boarding](docs/platform-service.md)
 
@@ -63,7 +77,7 @@ The same system links Green and Blue at Government Center, Red and Orange at Dow
 
 | [![A Red Line train to Alewife at Charles/MGH in daylight](media/platform-charles.jpg)](media/platform-charles.jpg) | [![The Esplanade exit at Charles/MGH through a train window after dark](media/platform-esplanade.jpg)](media/platform-esplanade.jpg) |
 | :--- | :--- |
-| **On the platform.** A 1900-series train pulls up at Charles/MGH. | **Through the glass.** Try *Esplanade after dark* in Scenic rides. |
+| **On the platform.** A 1900-series train pulls up at Charles/MGH. | **Through the glass.** Try *Esplanade after dark* in Rides & walks. |
 
 Both views are rendered in the game. The cover, original trailer and [nine-frame gallery](docs/gallery.md) show the earlier edition.
 
@@ -80,13 +94,13 @@ Both views are rendered in the game. The cover, original trailer and [nine-frame
 
 [Play in a browser](https://isiliconx.github.io/boston/) with WebGL 2 and hardware acceleration. For offline play, unzip the [player](https://github.com/isiliconx/boston/raw/refs/heads/main/release/Headway-Play.zip) and open **Headway-Boston.html**. No API key. MBTA reports, service alerts and optional Boston weather need an internet connection.
 
-**To miss a train on purpose**, choose **Scenic rides → Step off at Kendall/MIT**. Use **G** to walk, **WASD** or the thumbstick to move, and **E** to step onto the platform. Watch the train leave. In a simulated wait you can skip to the next approach. In **Live only**, a new arrival depends on a fresh MBTA report. The train doesn’t wait for you. [How boarding works](docs/platform-service.md)
+**To miss a train on purpose**, choose **Rides & walks → Step off at Kendall/MIT**. Use **G** to walk, **WASD** or the thumbstick to move, and **E** to step onto the platform. Watch the train leave. In a simulated wait you can skip to the next approach. In **Live only**, a new arrival depends on a fresh MBTA report. The train doesn’t wait for you. [How boarding works](docs/platform-service.md)
 
 **For a photograph**, press **O** on board or at a platform. Tap to focus on a pole beside you or the train outside, adjust exposure and press **Enter** to save a full-detail PNG without the HUD. On a phone, hide the HUD to find the camera. Focus needs Balanced or High graphics and a compatible GPU.
 
-**For the view through the glass**, open **Scenic rides → Esplanade after dark**. The view starts at Charles/MGH. Watch the reflection change as the station wall gives way to open railings and the river.
+**For the view through the glass**, open **Rides & walks → Esplanade after dark**. The view starts at Charles/MGH. Watch the reflection change as the station wall gives way to open railings and the river.
 
-**For a river crossing**, choose **Scenic rides → Across the Charles**. Drag to orbit the train, then press **1** for the cab. Change the weather to rain and watch the bridge towers pass the windshield.
+**For a river crossing**, choose **Rides & walks → Across the Charles**. Drag to orbit the train, then press **1** for the cab. Change the weather to rain and watch the bridge towers pass the windshield.
 
 **To drive one stop**, select **Kendall/MIT → Braintree → Drive**. Let the doors finish opening. Tap **D** to close them. When the interlock clears, tap **W** for power. Coast with **X**, brake with **S** and stop at the Charles/MGH platform marker. Press **D** again for the doors.
 
@@ -100,7 +114,7 @@ Both views are rendered in the game. The cover, original trailer and [nine-frame
 
 ## Listen for Boylston
 
-In **Scenic rides → The Boylston curve**, turn on sound and ride in the first car. Headway mixes a recording of a C Branch train at Boylston with wheel noise and tunnel reflections. The speed of the car and the tightness of the curve change the mix.
+In **Rides & walks → The Boylston curve**, turn on sound and ride in the first car. Headway mixes a recording of a C Branch train at Boylston with wheel noise and tunnel reflections. The speed of the car and the tightness of the curve change the mix.
 
 [![A Type 7 passenger view beside a spectrogram of four seconds of the game’s audio. Bright bands run near 1.6 and 3.1 kHz.](media/boylston.jpg)](https://github.com/isiliconx/boston/raw/refs/heads/main/media/boylston.mp3)
 

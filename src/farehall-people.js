@@ -10,6 +10,11 @@ const speed=[1.17,1.31,1.02];
 
 function stops(p,i){
  const {room:w,gate:g,rear:b,paid}=p;
+ if(p.gateway){
+  const sign=i===1?-1:1,span=(b-g-3.36)*.88;
+  const x=sign*(i===2?1.235:Math.min(2.43,w-1.52));
+  return [[x,g+2.467,-.576*sign,6.03,'phone'],[x*.935,g+2.467+span,Math.PI-.08,9.24]];
+ }
  if(!paid){
   const x=i===0?1.28:1.67;
   // Public paths don't have a bank of machines. Keep walkers under the

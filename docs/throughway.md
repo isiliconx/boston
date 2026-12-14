@@ -6,7 +6,7 @@ Use **WASD** or the walking pad and drag to look. A short tap on an entrance or 
 
 ## Harvard Square
 
-Choose **Scenic rides → Walk through Harvard**. The guide steps off an Alewife-bound car and takes both ramps, including the turn on the level floor before the fare gates. Walk to take over. You can also approach from either direction on your own.
+Choose **Rides & walks → Walk through Harvard**. The guide steps off an Alewife-bound car and takes both ramps, including the turn on the level floor before the fare gates. Walk to take over. You can also approach from either direction on your own.
 
 - From the main fare lobby, **up** leads to Alewife. **Down** leads toward Central, Kendall/MIT and downtown. A continuous divider separates the two ramps; you have to go around the end of it.
 - The two main ramps are reconstructed from the lengths in MBTA Pathways. At Church Street the two paths to the same landing differ by 28 risers (50 and 22). The resulting modeled difference is 4.788 m, using 171 mm per riser. The floor eases into both ramp ends. The side passage and the Church Street exit are distinct from this pair.

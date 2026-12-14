@@ -50,11 +50,12 @@ export function settingsPanel(settings,game){
 export function helpPanel(intro=false){
  panel('help',intro?'Headway · Boston':'How to play',
  '<p>Choose a moving marker to board, or search a station and select <b>Explore on foot</b> to step off a simulated train.</p>'+
- '<div class="row">'+link('Scenic rides','explore')+link('Sources','credits')+'</div>'+
+ '<div class="row">'+link('Rides & walks','explore')+link('Sources','credits')+'</div>'+
  '<h3>On foot</h3><p>In Passenger, select <b>Walk</b> or press G. Drag to look around. Walk with the thumbstick, WASD or arrow keys. Hold Shift for a brisk walk. Select Sit or press Y next to a vacant seat. Press Y again to stand. G returns to the passenger camera. The doors between cars stay locked.</p>'+
  '<p>At a stop, use <b>Step off</b> or E to walk to a door and onto the platform. You can also walk straight through an open doorway. Trains leave without you. Walk up to the next stopped train and use <b>Board</b> or E. R faces the track. Press <b>I</b> on a connecting island at Park Street, Assembly or Malden Center to cross for the return train.</p>'+
  '<p>Walk through a signed opening, or tap its sign to follow it. <b>T</b> lists other routes and compares train times. At Park Street, step out on the center side of a Red train for a direct crossing or take the stairs to Green. Use the joystick or WASD to walk yourself, E for Auto-walk and T to turn back. Check the destination before boarding. Live times are estimates. On a simulated trip, <b>Skip to approach</b> shortens a long wait.</p>'+
- '<p>Search the map for a station, select <b>Explore on foot</b> and pick a direction to start on the platform. This is a simulated visit. At a mapped station follow an exit sign. At Harvard you can turn between the two ramps in the same fare lobby. The walk stops before the fare gates or public exit. Use WASD or the thumbstick to look around the lobby, T to turn back, or select <b>To platform</b>. You may come back to a different train.</p>'+
+ '<p>Search the map for a station, select <b>Explore on foot</b> and pick a direction to start on the platform. This is a simulated visit. At a mapped station follow an exit sign. At Harvard you can turn between the two ramps in the same fare lobby. Most walks end at the fare gates or public exit. Use WASD or the thumbstick to explore, or T to turn back.</p>'+
+ '<h3>City walks</h3><p>At Park Street, State, Copley and Aquarium, look for a landmark on an exit sign. Walk straight through the marked gate and out to the street. E follows a route and T leads back to the trains. No fare is charged. Trains keep running while you explore. Tap the camera or press <b>O</b> for a street photo. Pick 24–85 mm and <b>Save PNG</b>. The guide waits while you frame the shot.</p>'+
  '<p>Tap the crowd meter to see how busy a train is. Fresh readings come from the MBTA when available. We estimate other loads from ridership patterns. The people you see represent that demand, not an exact head count.</p>'+
  '<p>In Live, trains keep moving while you wait. Boarding requires a fresh stop report. The MBTA does not transmit individual door positions, so the game estimates the open window. In a simulated ride, <b>Skip to approach</b> shortens the wait.</p>'+
  '<h3>In the cab</h3><p>Select <b>Controls</b> or press Z to inspect the desk. Tap a switch, press a pedal on the Mattapan trolley, or drag the controller on other trains. Tap the display to change pages.</p>'+
@@ -90,8 +91,17 @@ export function alertPanel(traffic){
  const row=a=>'<div class="padded"><div class="row"><div class="badges">'+a.routes.map(k=>badge(k,'tiny')).join('')+'</div><span class="label">'+esc(a.phase)+'</span></div><p>'+esc(a.headline)+'</p></div>';
  panel('alerts','MBTA service notices','<p>'+state+' Notices refer to real service, not the weekday simulation. '+miniLink('All official alerts','https://www.mbta.com/alerts')+'.</p><div class="introBand">Free runs keep the full network available, including stops with temporary service changes.</div>'+data.map(row).join(''));
 }
+export const cityWalkAt=name=>tours.find(t=>t.places&&t.at===name);
+export function cityCard(tour){
+ const ix=tours.indexOf(tour),line=lineOf(tour.id.split('-')[0]);
+ return '<button class="cityCard" data-do="tour" data-id="'+ix+'"><img alt="" src="'+(previews[tour.poster]||previews[line])+'">'+
+  '<span class="cityCardInk"><span class="cityStation">'+icon('walk',15)+esc(tour.at)+'</span><b>'+esc(tour.name)+'</b></span></button>';
+}
 export function explorePanel(paths){
- panel('explore','Scenic rides','<p>Pick a starting point. Each trip sets its own time, weather and camera. These trips use simulated service, not live trains.</p>'+tours.map((tour,i)=>{
+ panel('explore','Scenic rides & walks','<h3>City walks</h3><p>Step off a simulated train and follow the signs into August sunlight. Move to take over. Choose <b>To trains</b> to walk back.</p>'+
+  '<div class="cityCards">'+tours.filter(t=>t.places).map(cityCard).join('')+'</div>'+
+  '<h3>Scenic rides</h3><p>These rides and walks use simulated service. Each sets its own time, weather and camera.</p>'+tours.map((tour,i)=>{
+  if(tour.places)return '';
   const p=paths.get(tour.id),line=lineOf(p.route);
   return '<button class="listRow demoRow" data-do="tour" data-id="'+i+'"><img alt="" src="'+(previews[tour.poster]||previews[line])+'"><span><b>'+esc(tour.name)+'</b><small class="listMinor">'+esc(tour.desc)+'</small></span>'+icon('next',15)+'</button>';
  }).join(''));

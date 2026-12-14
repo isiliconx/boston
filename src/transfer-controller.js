@@ -1,3 +1,5 @@
+import {landingOf} from './landmark-paths.js';
+import {startStreet,toggleStreet,reverseStreet,streetGuide,streetMotion} from './landmark-motion.js';
 import {rampTour,rampGuide} from './harvard-walk.js';
 import {alternateRamp,approachOpening,arrivalOpening,enteringOpening,openingChoice,portalFor} from './access-walk.js';
 import {openingAxis,openingPoint,openingCoordinates,doorwayLimit} from './station-openings.js';
@@ -69,7 +71,8 @@ export class TransferController{
   const list=this.optionsAt(person,path,stop,true);
   const matching=nav.portals.filter(q=>q.side===side)
    .sort((a,b)=>Math.abs(a.d-d)-Math.abs(b.d-d));
-  const q=guided==='ramps'?matching.find(q=>q.special==='ramp'):
+  const q=guided?.startsWith('landmark:')?matching.find(q=>landingOf(openingChoice(q,list))?.id===guided.slice(9)):
+   guided==='ramps'?matching.find(q=>q.special==='ramp'):
    guided==='escalator'?matching.find(q=>hasPorterFlight(openingChoice(q,list)??{})):
    matching.find(q=>Math.abs(q.d-d)<12.9);
   if(!q)return;
@@ -116,6 +119,12 @@ export class TransferController{
  watch(option){
   this.goal=option;this.cache=null;this.nextCheck=-Infinity;
  }
+ startLandmark(id){
+  const options=this.options(),idx=options.findIndex(o=>landingOf(o)?.id===id);
+  if(idx<0||this.active||this.j.a.cross)return;
+  this.list=options;this.start(idx);
+  if(this.walk?.hall?.streetProfile)this.walk.itinerary=true;
+ }
  startHarvardRamps(){
   const options=this.options(),idx=options.findIndex(o=>o.kind==='visit'&&o.threshold.gateId==='harsq-071');
   if(idx<0||this.active||this.j.a.cross)return;
@@ -149,7 +158,7 @@ export class TransferController{
   const connection=q?{start:q,end:target?arrivalOpening(target,from,q):null}:null;
   if(connection&&target&&!connection.end)return null;
   const buildHall=visit?createStationVisit:createInterchangeHall;
-  const hall=deck?null:buildHall({from,option,connection,quality:w.quality,reduced:w.reduced,data:w.data,skySource:w.atmo?.sky,
+  const hall=deck?null:buildHall({from,option,connection,quality:w.quality,reduced:w.reduced,data:w.data,skySource:w.atmo?.sky,skyEnv:w.atmo?.env,renderer:w.renderer,
    readPlatform:()=>j.current});
   const rampLane=hall?.profile?.ramps?.source;
   const state={option,arrival,from,connection,target,hall,deck,visit,step:0,x:rampLane?.x??0,rampLane,stage:'approach',
@@ -281,8 +290,10 @@ export class TransferController{
    this.j.g.dirty=true;
    return;
   }
+  if(s.street){toggleStreet(s);this.j.g.dirty=true;return}
   if(s.auto){s.auto=false;return}
   if(s.visit&&s.atGate){
+   if(s.hall.streetProfile){startStreet(s,true);this.j.g.dirty=true;return}
    if(s.hall.profile.shaft)s.escalator=!s.escalator;
    this.reverse();return;
   }
@@ -309,13 +320,21 @@ export class TransferController{
    g.dirty=true;
    return;
   }
-  s.rampTour=false;s.atGate=false;s.back=!s.back;s.turning=s.auto=true;g.dirty=true;
+  if(s.street){reverseStreet(s);g.dirty=true;return}
+  s.itinerary=false;s.rampTour=false;s.atGate=false;s.back=!s.back;s.turning=s.auto=true;g.dirty=true;
+ }
+ guideCommand(reverse){
+  if(reverse)this.reverse();else this.toggle();
+  // A heavy first street frame can take longer than a second on software
+  // rendering. Reflect a tap or key immediately, not after that draw; a
+  // second press should never be a guess about whether the first worked.
+  if(this.walk)this.hud();
+  this.j.g.dirty=true;
  }
  action(name,button){
   if(name==='transfers')this.choose();
   else if(name==='transferSelect')this.start(Number(button?.dataset.transfer),button?.dataset.via==='escalator');
-  else if(name==='transferCancel')this.reverse();
-  else if(name==='transferAuto')this.toggle();
+  else if(name==='transferCancel'||name==='transferAuto')this.guideCommand(name==='transferCancel');
   else return this.active&&['walk','seat','through','skipWait','crossIsland','lookTrain'].includes(name);
   return true;
  }
@@ -327,8 +346,7 @@ export class TransferController{
   }
   if(!this.active||!pauseKeys.includes(k)&&k!=='escape')return false;
   e.preventDefault();if(e.repeat)return true;
-  if(k==='escape'||k==='t')this.reverse();
-  else if(k==='e'||k===' ')this.toggle();
+  if(k==='escape'||k==='t'||k==='e'||k===' ')this.guideCommand(k==='escape'||k==='t');
   return true;
  }
  motion(dt,input){
@@ -367,6 +385,9 @@ export class TransferController{
    }
    return;
   }
+  // Hold the city guide, not the train clock or street animation, while
+  // the player composes a photograph. Explicit walking still takes over.
+  if(s.street&&w.lens&&s.auto&&!manual){a.speed=0;return}
   if(s.turning&&!manual){
    const delta=wrap((s.back?Math.PI:0)-w.pan);
    if(Math.abs(delta)<.027)s.turning=false;
@@ -376,13 +397,20 @@ export class TransferController{
    }
   }
   const before=s.step;
-  const r=(s.rampTour?rampTour:s.visit?exploreMotion:passageMotion)(s,{dt,...input,pan:w.pan,brisk});
+  if(manual)s.itinerary=false;
+  if(s.atGate&&s.hall?.streetProfile&&manual&&Math.abs(s.x)<.201&&input.forward*Math.cos(w.pan)+input.right*Math.sin(w.pan)>.05)startStreet(s);
+  const r=(s.street?streetMotion:s.rampTour?rampTour:s.visit?exploreMotion:passageMotion)(s,{dt,...input,pan:w.pan,tilt:w.tilt,brisk});
+  if(r.tilt!=null)w.tilt=r.tilt;
+  if(r.notice?.note)toast(r.notice.note,5060);
   if(r.pan!=null)w.pan=r.pan;
   if(manual&&s.rampLane&&!s.atGate){
    if(Math.abs(s.step-before)>.0001)s.back=s.step<before;
    s.turnProgress=undefined;
   }
-  if(r.first)toast(s.rampLane?'Both ramps are open. Follow the signs for your train.':s.hall.profile.paid?'Fare gates · Turn back to stay inside.':'Station exit · Turn back for the platform.',3100);
+  if(r.first&&s.hall?.streetProfile){
+   if(s.itinerary)startStreet(s,true);
+   else toast('Walk through the marked gate for '+s.hall.streetProfile.def.label+', or turn back to the trains.',3410);
+  }else if(r.first)toast(s.rampLane?'Both ramps are open. Follow the signs for your train.':s.hall.profile.paid?'Fare gates · Turn back to stay inside.':'Station exit · Turn back for the platform.',3100);
   a.distance+=r.displacement;a.since+=dt;
   a.speed+=(r.displacement/dt-a.speed)*(1-Math.exp(-dt*13));
   if(r.outcome)this.finish(r.outcome==='arrive');
@@ -490,20 +518,21 @@ export class TransferController{
   const bearing=wrap(Math.atan2(aim.x-a.x,aim.d-a.d)+w.pan);
   const ramp=rampGuide(s,distance);
   if(ramp?.length){length=ramp.length;distance=ramp.distance}
-  this.ui.passage({option:s.option,rampToward:ramp?.toward,rampGuided:ramp?.guided,rampInstruction:ramp?.instruction,stage:s.stage,returning:s.back||s.rejoining,rejoining:s.rejoining,auto:s.auto,bearing,length,distance,progress:distance/length,
+  const street=streetGuide(s,w.pan);
+  this.ui.passage({option:s.option,street,rampToward:ramp?.toward,rampGuided:ramp?.guided,rampInstruction:ramp?.instruction,stage:s.stage,returning:s.back||s.rejoining,rejoining:s.rejoining,auto:s.auto,bearing,length,distance,progress:distance/length,
    flight:s.flight,escalator:s.escalator,shaft:s.hall?.profile?.shaft,atGate:s.atGate,atLobby:s.visit&&s.stage==='passage'&&s.step>=s.hall.length-s.hall.profile.depth});
   // A paired-ramp tour already has a destination, even on its first ramp.
   // A free walk stays with the source berth until the rider changes sides.
   const other=ramp&&s.target&&(ramp.guided||s.rampLane&&s.rampLane!==s.hall.profile.ramps.source);
   const info=(s.back||s.visit)&&!other?this.j.current:s.target.wait.output;
   const live=this.j.live;
-  setText('nextCaption',other?(s.hall.profile.ramps.opposite.upper?'Upper platform':'Lower platform'):s.visit?'On your platform':s.back?'Returning to':info?.canBoard?'Boarding now':'Next on platform');
+  setText('nextCaption',street?'At '+this.j.atStation.name:other?(s.hall.profile.ramps.opposite.upper?'Upper platform':'Lower platform'):s.visit?'On your platform':s.back?'Returning to':info?.canBoard?'Boarding now':'Next on platform');
   setText('nextName',info?.next?.headsign||(other?ramp.toward:s.back||s.visit?s.from.path.headsign:s.option.destination));
   setText('distance',info?.canBoard?eta(info.remainingDwell)||'At stop':eta(info?.eta)||'—');
   setText('roadway',routeName(info?.path?.route||(s.back?s.from.route:s.option.route)));
   setText('serviceStatus',live?'Live reports · estimated arrival':'Published timetable · simulated');
   setText('simTime',localClock(live?Date.now()/1000:this.j.scheduleNow));
-  $('stopLine').firstElementChild.style.width=(100*distance/length).toFixed(2)+'%';
+  $('stopLine').firstElementChild.style.width=(100*(street?.progress??distance/length)).toFixed(2)+'%';
   for(const id of ['onFoot','nextTrain','skipWait','lineEnd','guide'])show(id,false);
  }
  reset(){

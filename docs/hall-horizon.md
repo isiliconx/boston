@@ -2,7 +2,7 @@
 
 ## The long way up
 
-Select **Scenic rides → Ride Porter’s escalator**. You start on a simulated Red Line train, walk through the open doors and follow the platform route to the moving steps. Drag to look into the other lanes. The blue and cream folds overhead carry a locomotive. Look down at the metal strip *between* the moving rubber rails to find a few small bronze gloves. Listen for the drive getting louder near the top. At the gate, choose **Ride down** or **Take stairs**. The original train does not wait.
+Select **Rides & walks → Ride Porter’s escalator**. You start on a simulated Red Line train, walk through the open doors and follow the platform route to the moving steps. Drag to look into the other lanes. The blue and cream folds overhead carry a locomotive. Look down at the metal strip *between* the moving rubber rails to find a few small bronze gloves. Listen for the drive getting louder near the top. At the gate, choose **Ride down** or **Take stairs**. The original train does not wait.
 
 You can also enter **Porter** from the map or a passing train, step off, and choose **T → Explore exits**. Choose **Fare lobby** for the stairs or **Escalator to fare lobby** for the ride. If you go up on foot you can still ride down. The deeper Alewife-bound platform has an additional 22 steps before the long climb.
 

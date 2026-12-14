@@ -1,5 +1,7 @@
 # Reversible station visits
 
+The [city walks](landmark-walks.md) extend four specific gate-to-door connections. These optional street extensions are separate from the base station visit described below.
+
 An exploratory station visit goes from the current directional rail platform to a real exit threshold and back. At a gated station, stop on the **paid side** of the published gate. The exterior endpoint is a real agency-mapped portal; it is not permission to pass the gate or to change stops. At a public station with a mapped staircase, ramp, mezzanine, bridge or lobby, stop at the interior edge of the published public entrance. Simple light-rail curb stops do not acquire imaginary station interiors.
 
 The snapshot has **333** child-platform / entrance combinations for **174** directional rail stops in **80** station complexes. Park Street's two-sided Red calls and eastbound Green call each have independent center and outer itineraries, for **348** distinct reversible approaches in total. It is deliberately incomplete: an absent option means no compatible reversible walkway was proven from that particular platform, not that the real station has no exits or accessible paths.
