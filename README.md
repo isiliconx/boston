@@ -4,7 +4,15 @@
 
 # Headway · Boston
 
-### Daylight 10.1 · in active development
+### Open Platforms 11.2.1 · in active development
+
+**Step off the Orange Line at North Station.** Choose **Explore on foot → Forest Hills**. Look between the columns for the Green Line toward Copley. Walk across. Turn around before you reach the far edge and you might catch your Orange Line train pulling away.
+
+At Kenmore, change from a C or D train to the B on the same island. At Park Street, follow the sloping rail up from Red to Green. Different destinations can share a staircase. Tap a name on the sign or walk in under it. No transfer menu required. [Walks, reference photos and what is reconstructed](docs/open-platforms.md).
+
+On the D branch, get off at **Waban**. Take the marked path, not a shortcut across the platform edge. Follow the signs for Riverside or Union Square. At **Brookline Hills** look up at the school above the approach.
+
+### Daylight 10.1 · the city outside
 
 **Look up Dartmouth Street from the library crossing.** The tower of Old South Church rises on the left of its rose window. Turn around and look for Trinity reflected in the neighboring glass. At Aquarium, walk to the granite arches on Long Wharf, then change the time without moving the camera. The light on the water follows.
 

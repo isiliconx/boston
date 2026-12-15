@@ -386,6 +386,22 @@ function fillGround(b,L,profile,ortho){
  b.quad(...plane.map(([x,z])=>[x,low,z]),[0,1,0],UV,dark);
  for(let j=0;j<plane.length;j++){
   const a=plane[j],d=plane[(j+1)%plane.length],dx=d[0]-a[0],dz=d[1]-a[1],len=Math.hypot(dx,dz);
+  if(profile.openSection&&j%2===1){
+   // Blend tall old rectangular cut banks into the surrounding grade via
+   // terrace and natural sloped mesh, rather than a five-metre upright
+   // sheet. Keep the path itself and retaining structure unchanged.
+   const side=j===1?1:-1,x=a[0],extent=profile.id==='waban'?10.6:7.2;
+   const bank=C(profile.id==='waban'?0x556044:0x68644d);
+   for(let i=0,n=Math.max(1,Math.ceil(len/2.6));i<n;i++){
+    const za=a[1]+dz*i/n,zb=a[1]+dz*(i+1)/n;
+    const lowAt=v=>profile.floor(Math.max(0,-v))-.13;
+    const a0=[x,lowAt(za),za],b0=[x,lowAt(zb),zb];
+    const a1=[x+side*extent,sample(x+side*extent,za),za],b1=[x+side*extent,sample(x+side*extent,zb),zb];
+    const points=side>0?[a0,a1,b1,b0]:[a1,a0,b0,b1];
+    b.quad(...points,[0,1,0],UV,bank.clone().multiplyScalar(.86+.196*hash(i,j+74)));
+   }
+   continue;
+  }
   const cuts=Math.max(1,Math.ceil(len/3.8)),normal=[-dz/len,0,dx/len];
   for(let i=0;i<cuts;i++){
    const p=[a[0]+dx*i/cuts,a[1]+dz*i/cuts],q=[a[0]+dx*(i+1)/cuts,a[1]+dz*(i+1)/cuts];

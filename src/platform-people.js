@@ -275,6 +275,14 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   for(const dd of [-.96,.96,-1.35,1.35,-1.72,1.72])for(const dx of [.43,.71,.12]){
    const b={d:a.d+dd,x:a.x+q.side*dx};
    if(metric(b,body)<Math.max(1.53,currently+.40))continue;
+   // A step aside is not permission to step into the next leg of a
+   // pedestrian's approach. Check the entire move before turning.
+   if(state.approach){
+    const room=Math.min(.91,approachGap(a.d,a.x,a.side,state.approach));
+    let away=true;
+    for(let i=1;i<=8&&away;i++)away=approachGap(a.d+dd*i/8,a.x+q.side*dx*i/8,a.side,state.approach)>=room;
+    if(!away)continue;
+   }
    const others=people.filter(p=>p!==a&&p.side===a.side&&!p.locked)
     .concat((state.crossingReserve??[]).filter(p=>p.side===a.side&&p.person!==a));
    if(!pathFree(nav,a.side,a,b,others,.67,.32))continue;
@@ -311,7 +319,8 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
      const target={d:a.d+(step.d-a.d)*rate,x:a.x+(step.x-a.x)*rate};
      const neighbors=people.filter(p=>p!==a&&p.side===a.side&&!p.locked&&metric(p,a)<2.5)
       .concat((state.crossingReserve??[]).filter(p=>p.side===a.side&&p.person!==a));
-     if(pathFree(nav,a.side,a,target,neighbors,.65,.30)){a.d=target.d;a.x=target.x;a.velocity=.91;}
+     if(approachGap(target.d,target.x,a.side,state.approach)>=Math.min(.9,approachGap(a.d,a.x,a.side,state.approach))
+       &&pathFree(nav,a.side,a,target,neighbors,.65,.30)){a.d=target.d;a.x=target.x;a.velocity=.91;}
      else{a.stepAside=null;a.velocity=0;}
     }else a.velocity=0;
     if(dist<.064){a.stepAside=null;a.pauseUntil=now+.44;}

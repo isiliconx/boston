@@ -1,6 +1,7 @@
 import {liftBay,miniHighRange,rampFloor} from './trolley-access.js';
 import {pccColumns} from './station-loops.js';
 import {platformOpenings} from './station-openings.js';
+import {intersectsRampFurniture,movableLandingFurniture,rampFurnitureZones} from './station-voids.js';
 import {shelterForDeck,sparePlatform} from './station-street-layout.js';
 import {charlesWidth,charlesLayout} from './charles-layout.js';
 import {gaugeEnvelope,lightRail,platformHalfLength,profile} from './station-profiles.js';
@@ -167,6 +168,9 @@ export function platformNavigation({route,stop,type,frame,direction=frame?.path?
     }
   }
   const portals=platformOpenings({route,stop,frame,platforms,start,end,obstacles,y,type,p});
+  const rampFurniture=rampFurnitureZones(portals);
+  for(let i=obstacles.length-1;i>=0;i--)
+    if(movableLandingFurniture.has(obstacles[i].kind)&&intersectsRampFurniture(rampFurniture,obstacles[i]))obstacles.splice(i,1);
   const deckFor=side=>side==='opposite'?platforms.find(deck=>deck.opposite):platforms.find(deck=>!deck.opposite&&deck.side===(side||preferredSide));
   // Keep the scheduled berth and queue envelope separate from the walkable
   // ramp. No automatic passenger or normal door ends up on the lift landing.
@@ -225,5 +229,5 @@ export function platformNavigation({route,stop,type,frame,direction=frame?.path?
     }
     return best;
   }
-  return {start,end,walkEnd,mini,...release,portals,length:2*half,street:!!p.street,preferredSide,sides,obstructions:obstacles,sample,floorAt,canStand,clamp,walkSpans};
+  return {start,end,walkEnd,mini,...release,portals,rampFurniture,length:2*half,street:!!p.street,preferredSide,sides,obstructions:obstacles,sample,floorAt,canStand,clamp,walkSpans};
 }

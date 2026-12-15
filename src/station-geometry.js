@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {cutStationGeometry} from './station-voids.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RectAreaLightUniformsLib} from 'three/addons/lights/RectAreaLightUniformsLib.js';
 
@@ -8,7 +9,7 @@ const boxGeo=new T.BoxGeometry(), cylGeo=new T.CylinderGeometry(.5,.5,1,10),
 // Keep the original linear (including over-white) light levels in the
 // instance buffer. A tinted status LED can share a draw with a diffuser.
 const fixtures=new T.MeshBasicMaterial();
-const axisY=new T.Vector3(0,1,0), defaultQuat=new T.Quaternion();
+const axisX=new T.Vector3(1,0,0), axisY=new T.Vector3(0,1,0), defaultQuat=new T.Quaternion();
 const rotY = y => new T.Quaternion().setFromAxisAngle(axisY,y);
 let ltc=false;
 
@@ -23,7 +24,15 @@ export function maker(frame, base) {
   const at=(x,y,d)=>new T.Vector3(x,y,0).applyQuaternion(frameAt(d).quaternion).add(frameAt(d).position).sub(base);
   const profile=(d,p)=>typeof p==='function'?p(d,frameAt(d).spacing??4.35):p;
   const acc=new Map(), inst = new Map(), owns = [], signs=new Set();
-  const dummy=new T.Object3D();
+  const dummy=new T.Object3D(), inverse=new T.Quaternion(), vertex=new T.Vector3();
+  let cuts=[];
+  const cutHardware=new Map();
+  const setVoids=items=>{cuts=items};
+  function stripCut(mat,g,coords){
+    const result=coords?cutStationGeometry(g,coords,cuts):g;
+    if(result!==g)g.dispose();
+    if(result)addGeometry(mat,result);
+  }
   function addGeometry(mat,g){
     if(!acc.has(mat))acc.set(mat,[]);
     acc.get(mat).push(g);
@@ -31,7 +40,7 @@ export function maker(frame, base) {
   function makeStrip(d0,d1,row,material,opts={}){
     if(d1-d0<.025)return;
     const cols=row.length,seg=Math.max(1,Math.ceil((d1-d0)/(opts.step??1.8)));
-    const pos=[],uv=[],color=[],idx=[];
+    const pos=[],uv=[],color=[],idx=[],coords=cuts.length?[]:null;
     for(let j=0;j<=seg;j++) {
       const d=d0+(d1-d0)*j/seg;
       const pts=row.map(p=>profile(d,p));
@@ -40,6 +49,7 @@ export function maker(frame, base) {
         const [x,y,tu]=pts[i];
         if(i)u+=Math.hypot(x-pts[i-1][0],y-pts[i-1][1]);
         const p=at(x,y,d);pos.push(...p);
+        if(coords)coords.push(x,y,d);
         const texU=(tu??u)/(opts.tileU??2.06),texD=(d+(opts.texOffset??0))/(opts.tileD??2.06);
         uv.push(...(opts.swapUV?[texD,texU]:[texU,texD]));
         if(material.vertexColors){
@@ -56,7 +66,7 @@ export function maker(frame, base) {
     g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     if(material.vertexColors)g.setAttribute('color',new T.Float32BufferAttribute(color,3));
-    g.setIndex(idx);g.computeVertexNormals();addGeometry(material,g);
+    g.setIndex(idx);g.computeVertexNormals();stripCut(material,g,coords);
   }
   function plate(d,pos2,uv2,mat) {
     const g=new T.BufferGeometry(),pos=pos2.flatMap(([x,y])=>at(x,y,d).toArray());
@@ -64,9 +74,39 @@ export function maker(frame, base) {
     g.setAttribute('uv',new T.Float32BufferAttribute(uv2??pos2.flatMap(([x,y])=>[x*.48,y*.48]),2));
     if(mat.vertexColors)g.setAttribute('color',new T.Float32BufferAttribute(pos2.flatMap(()=>[1,1,1]),3));
     if(pos2.length===4)g.setIndex([0,1,2,0,2,3]);
-    g.computeVertexNormals();addGeometry(mat,g);
+    g.computeVertexNormals();stripCut(mat,g,cuts.length?pos2.flatMap(([x,y])=>[x,y,d]):null);
   }
-  function addInstance(g,mat) {
+  function addInstance(g,mat,d,reach) {
+    if(cuts.length&&cuts.some(c=>d+reach>c.low[2]&&d-reach<c.high[2])){
+      const f=frameAt(d);
+      inverse.copy(f.quaternion).invert();
+      const origin=f.position.clone().sub(base);
+      const arr=g.attributes.position,coords=[];
+      for(let i=0;i<arr.count;i++){
+        vertex.fromBufferAttribute(arr,i).applyMatrix4(dummy.matrix).sub(origin).applyQuaternion(inverse);
+        coords.push(vertex.x,vertex.y,d-vertex.z);
+      }
+      const bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+      for(let i=0;i<coords.length;i++){
+        const k=i%3,v=coords[i];
+        bounds[k]=Math.min(bounds[k],v);bounds[3+k]=Math.max(bounds[3+k],v);
+      }
+      const near=cuts.filter(c=>c.low.every((v,k)=>bounds[k+3]>v&&bounds[k]<c.high[k]));
+      if(near.length){
+        const baked=g.clone().applyMatrix4(dummy.matrix);
+        const result=cutStationGeometry(baked,coords,near);
+        baked.dispose();
+        if(result!==baked){
+          if(result){
+            // Hardware and shell can have separate shadow semantics even
+            // when they share the same palette material.
+            if(!cutHardware.has(mat))cutHardware.set(mat,[]);
+            cutHardware.get(mat).push(result);
+          }
+          return;
+        }
+      }
+    }
     const tint=mat.userData.fixture?mat.color:null;
     const m=tint?fixtures:mat;
     if(!inst.has(m))inst.set(m,new Map());
@@ -79,9 +119,11 @@ export function maker(frame, base) {
     dummy.quaternion.copy(frameAt(d).quaternion).multiply(yaw ? rotY(yaw) : defaultQuat);
     if(rotation)dummy.quaternion.multiply(rotation);
     dummy.scale.set(sx,sy,sz);dummy.updateMatrix();
-    addInstance(g,m);
+    addInstance(g,m,d,Math.hypot(sx,sy,sz)*.51+.035);
   }
-  function box(m,x,y,d,w,h,l,yaw=0){instance(boxGeo,m,x,y,d,w,h,l,yaw)}
+  function box(m,x,y,d,w,h,l,yaw=0,pitch=0){
+    instance(boxGeo,m,x,y,d,w,h,l,yaw,pitch?new T.Quaternion().setFromAxisAngle(axisX,pitch):null);
+  }
   function cyl(m,x,y,d,w,h,len=w,rotation=null){instance(cylGeo,m,x,y,d,w,h,len,0,rotation)}
   function orb(m,x,y,d,w,h,len=w,rotation=null){instance(ballGeo,m,x,y,d,w,h,len,0,rotation)}
   function capsule(m,x,y,d,w,h,len=w,rotation=null){instance(capGeo,m,x,y,d,w,h,len,0,rotation)}
@@ -91,7 +133,7 @@ export function maker(frame, base) {
     dummy.position.copy(p).lerp(q,.5);
     dummy.quaternion.setFromUnitVectors(axisY,dir.divideScalar(len));
     dummy.scale.set(w,len,w);dummy.updateMatrix();
-    addInstance(shape,m);
+    addInstance(shape,m,(a[2]+b[2])*.5,Math.abs(a[2]-b[2])*.5+w*.51+.035);
   }
   function sign(mat,x,y,d,width,height,yaw, both=false) {
     signs.add(mat);
@@ -117,25 +159,69 @@ export function maker(frame, base) {
     // tradeoff. Keep the exact vertices, UVs, materials and shadow flags.
     for(const [mat,byShape] of inst){
       if(mat.isMeshBasicMaterial||mat.transparent||mat.vertexColors)continue;
-      const baked=acc.get(mat)??[];
-      if(Number(baked.length>0)+byShape.size<2)continue;
+      const baked=acc.get(mat)??[],clipped=cutHardware.get(mat)??[];
+      const collect=clipped.length>0&&(!baked.length||Boolean(mat.userData?.stationRoofCaster)===Boolean(mat.userData?.stationHardwareCaster));
+      const originals=collect?[...baked,...clipped]:baked;
+      if(Number(originals.length>0)+byShape.size<2)continue;
       if(baked.length&&Boolean(mat.userData?.stationRoofCaster)!==Boolean(mat.userData?.stationHardwareCaster))continue;
-      let vertices=baked.reduce((sum,g)=>sum+g.attributes.position.count,0);
+      let vertices=originals.reduce((sum,g)=>sum+g.attributes.position.count,0);
       for(const [g,items] of byShape)vertices+=g.attributes.position.count*items.length;
-      if(vertices>5000)continue;
+      if(vertices>16400)continue;
       const extras=[];
       for(const [g,items] of byShape)for(const {matrix} of items)extras.push(g.clone().applyMatrix4(matrix));
-      const fused=mergeGeometries([...baked,...extras]);
+      const fused=mergeGeometries([...originals,...extras]);
       for(const geom of extras)geom.dispose();
       if(!fused)continue;
-      for(const geom of baked)geom.dispose();
+      for(const geom of originals)geom.dispose();
+      if(collect)cutHardware.delete(mat);
       inst.delete(mat);
       acc.set(mat,[fused]);
       if(!baked.length)fused.userData.stationCaster=Boolean(mat.userData?.stationHardwareCaster);
     }
   }
+  // Bake only static paper-and-enamel inserts with identical finishes.
+  // Printed forward direction panels remain separate for tactile/ray
+  // selection. Never bake mutable departures, emissive clocks, or
+  // image-mapped heritage panels. Keep the actual pixel dimensions; the
+  // padded edges keep mip filtering out of the next sign.
+  function packSignSheets(){
+    if(typeof document==='undefined')return;
+    const sheets=new Map();
+    for(const mat of signs){
+      const patch=mat.userData?.stationSheet;
+      const list=inst.get(mat)?.get(planeGeo);
+      if(!patch||!list?.length||inst.get(mat).size!==1||cutHardware.has(mat)||acc.has(mat))continue;
+      const {width:w,height:h}=mat.map.image;
+      const key=[patch,w,mat.emissiveIntensity,mat.roughness,mat.metalness].join('/');
+      if(!sheets.has(key))sheets.set(key,[]);
+      const pool=sheets.get(key);
+      let q=pool.at(-1);
+      if(!q||q.height+h+16>2048){q={rows:[],height:0};pool.push(q)}
+      q.rows.push({mat,w,h,y:q.height+8,list});q.height+=h+16;
+    }
+    for(const pool of sheets.values())for(const {height,rows} of pool){
+      if(rows.length<2)continue;
+      const bitmap=document.createElement('canvas'),ctx=bitmap.getContext('2d'),geo=[];
+      bitmap.width=rows[0].w;bitmap.height=height;
+      for(const {mat,w,h,y,list} of rows){
+        const image=mat.map.image;
+        ctx.drawImage(image,0,y);
+        ctx.drawImage(image,0,0,w,1,0,y-8,w,8);
+        ctx.drawImage(image,0,h-1,w,1,0,y+h,w,8);
+        for(const {matrix}of list){
+          const baked=planeGeo.clone().applyMatrix4(matrix),uv=baked.attributes.uv;
+          for(let i=0;i<uv.count;i++)uv.setY(i,1-(y+h*(1-uv.getY(i)))/height);
+          geo.push(baked);
+        }
+        inst.delete(mat);signs.delete(mat);mat.map.dispose();mat.dispose();
+      }
+      const sheet=rows[0].mat.clone(),map=new T.CanvasTexture(bitmap);
+      map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;sheet.map=sheet.emissiveMap=map;
+      signs.add(sheet);acc.set(sheet,geo);
+    }
+  }
   function finalize() {
-    if(densePlatform)packSmallBatches();
+    if(densePlatform){packSignSheets();packSmallBatches()}
     for(const [mat,geos] of acc) {
       const out=geos.length===1?geos[0]:mergeGeometries(geos);
       if(!out)throw new Error('Station geometry format mismatch');
@@ -143,6 +229,15 @@ export function maker(frame, base) {
       const m=new T.Mesh(out,mat);m.receiveShadow=!mat.transparent;
       m.castShadow=!mat.transparent&&Boolean(out.userData?.stationCaster??mat.userData?.stationRoofCaster);
       group.add(m);owns.push(out);
+    }
+    for(const [mat,geos] of cutHardware){
+      const out=geos.length===1?geos[0]:mergeGeometries(geos);
+      if(!out)throw new Error('Clipped station hardware geometry mismatch');
+      if(geos.length>1)for(const g of geos)g.dispose();
+      const mesh=new T.Mesh(out,mat);
+      mesh.receiveShadow=!mat.transparent&&!mat.isMeshBasicMaterial;
+      mesh.castShadow=!mat.transparent&&Boolean(mat.userData?.stationHardwareCaster);
+      group.add(mesh);owns.push(out);
     }
     for(const [mat,bg] of inst)for(const [g,arr] of bg){
       const m=new T.InstancedMesh(g,mat,arr.length);
@@ -166,7 +261,7 @@ export function maker(frame, base) {
     };
     return {group,dispose};
   }
-  return {group,at,frameAt,profile,strip:makeStrip,plate,box,cyl,orb,capsule,rod,sign,light,area,compactFixtures,finalize};
+  return {group,at,frameAt,profile,strip:makeStrip,plate,box,cyl,orb,capsule,rod,sign,light,area,compactFixtures,setVoids,finalize};
 }
 export function archPoints(center, radius, crown) {
   const spring=crown-radius*.80, bottom=-.56;

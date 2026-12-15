@@ -3,10 +3,13 @@ import {groveDeck,yardSpan} from './riverside-bridge.js';
 import {bridgeTower} from './bridge-tower.js';
 import {photoLayer} from './materials.js';
 import * as T from 'three';
+import {broadwaySpan} from './public-footpath.js';
 import {stationScan} from './station-materials.js';
 import {sectionAt,lightRail,nearestStop,clamp,tau} from './geometry.js';
 import {createTunnel,createStation,stationHalfLength,platformHalfLength} from './station.js';
 import {tunnelFamily} from './station-tunnel.js';
+import {platformShafts} from './station-shafts.js';
+import {cutStationGeometry} from './station-voids.js';
 import {bridgeCurbWear,railheadWear,streetSlabWear,thirdRailGuardWear} from './rail-surface-material.js';
 import {embeddedMaterialMix,embeddedStreetSection,individualRailJoints,RAIL_LOCAL_U,RAIL_TOP_REPEAT} from './rail-surface-profile.js';
 import {contactInsulator,drainCover,portalBlend,railHardwareFamilies,runningRailGaugeCenter,sleeperAppearance,sleeperForms} from './rail-detail.js';
@@ -21,7 +24,7 @@ const seedGen=seed=>()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (se
 const cache=new Map();
 function surface(name,col,rough=.78,metal=.03,recipe='',emissive=0){
   if(cache.has(name))return cache.get(name);
-  const m=new T.MeshStandardMaterial({color:col,roughness:rough,metalness:metal,side:T.DoubleSide,emissive:col,emissiveIntensity:emissive});
+  const m=new T.MeshStandardMaterial({name,color:col,roughness:rough,metalness:metal,side:T.DoubleSide,emissive:col,emissiveIntensity:emissive});
   const pbr=recipe.startsWith('station_')?stationScan(recipe.slice(8)):null;
   const scan=photoLayer(recipe);
   if(pbr){
@@ -145,7 +148,13 @@ function palette(){
   };
 }
 class Batch{
-  constructor(frame){this.f=frame;this.boxes=new Map();this.strips=new Map();this.group=new T.Group()}
+  constructor(frame,shafts=[]){
+    this.f=frame;this.shafts=shafts;this.boxes=new Map();
+    this.strips=new Map();this.structures=new Map();this.group=new T.Group();
+  }
+  slab(m,start,end,cross,repeat=3,step=2,railU=null){
+    this.ribbon(m,start,end,cross,repeat,step,railU,true);
+  }
   matrix(mat,pos,quat,scale,geo=baseBox,color=null){
     if(!this.boxes.has(mat))this.boxes.set(mat,new Map());
     const set=this.boxes.get(mat);
@@ -162,9 +171,11 @@ class Batch{
     const q=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1),axis.normalize());
     this.matrix(m,midpoint.copy(v).lerp(u,.5),q,new T.Vector3(w,h,len));
   }
-  ribbon(m,start,end,cross,repeat=3,step=2,railU=null){
-    let bag=this.strips.get(m);
-    if(!bag)this.strips.set(m,bag={points:[],tri:[],uv:[],mix:railU==='street'?[]:null});
+  ribbon(m,start,end,cross,repeat=3,step=2,railU=null,structural=false){
+    const cut=structural&&this.shafts.length;
+    const storage=cut?this.structures:this.strips;
+    let bag=storage.get(m);
+    if(!bag)storage.set(m,bag={points:[],tri:[],uv:[],mix:railU==='street'?[]:null,coords:cut?[]:null});
     const {points,tri,uv}=bag;
     let n=Math.max(1,Math.ceil((end-start)/step)),previous=0;
     for(let i=0;i<=n;i++){
@@ -177,6 +188,7 @@ class Batch{
         let [x,y]=section[j];
         if(j)u+=Math.hypot(x-section[j-1][0],y-section[j-1][1]);
         points.push(a.position.x+cos*x,a.position.y+y,a.position.z-sin*x);
+        if(bag.coords)bag.coords.push(x,y,d);
         if(bag.mix)bag.mix.push(embeddedMaterialMix(spacing,x,d));
         uv.push((railU==='street'?x+spacing*.5:localRail===undefined?u:x-localRail+RAIL_LOCAL_U)/repeat,d/repeat);
         if(i&&j){const k=previous+j,b=index+j;tri.push(k-1,k,b,b,b-1,k-1)}
@@ -194,13 +206,16 @@ class Batch{
       mesh.castShadow=geo===baseBox&&mat!==cache.get('crosstie')&&mat!==cache.get('concrete tie')&&mat!==cache.get('crosstie tunnel')&&mat!==cache.get('damp railbed');mesh.receiveShadow=true;
       mesh.computeBoundingSphere();this.group.add(mesh);
     }
-    for(const [mat,bag]of this.strips){
+    for(const [mat,bag]of [...this.strips,...this.structures]){
       const g=new T.BufferGeometry();
       g.setAttribute('position',new T.Float32BufferAttribute(bag.points,3));
       g.setAttribute('uv',new T.Float32BufferAttribute(bag.uv,2));
       if(bag.mix)g.setAttribute('streetBlend',new T.Float32BufferAttribute(bag.mix,1));
       g.setIndex(bag.tri);g.computeVertexNormals();
-      const mesh=new T.Mesh(g,mat);mesh.receiveShadow=true;mesh.castShadow=mat!==cache.get('mesh');
+      const clipped=bag.coords?cutStationGeometry(g,bag.coords,this.shafts):g;
+      if(clipped!==g)g.dispose();
+      if(!clipped)continue;
+      const mesh=new T.Mesh(clipped,mat);mesh.receiveShadow=true;mesh.castShadow=mat!==cache.get('mesh');
       this.group.add(mesh);
     }
     return {group:this.group,dispose:()=>{for(const mesh of this.group.children){if(mesh.isInstancedMesh)mesh.dispose();else mesh.geometry.dispose()}}};
@@ -330,8 +345,8 @@ function underTrackServices(b,m,path,f,start,end,ss,downtown){
     stepped(a+.1,z-.1,3.21,d=>b.box(m.iron,x(d)-.265,-.355,d,.138,.047,.068),phase);
   }
 }
-function buildTrack(path,f,start,end,quality){
-  const b=new Batch(f),m=palette(),light=lightRail(path),low=quality==='low';
+function buildTrack(path,f,start,end,quality,shafts){
+  const b=new Batch(f,shafts),m=palette(),light=lightRail(path),low=quality==='low';
   // The return leg of a loop or a yard turn is not a double-track
   // railway bending away in parallel. Only build the surveyed lead.
   const single=f.terminalSingle&&end<=f.terminalJoin+.001||start>=f.terminalExitStart-.001;
@@ -343,26 +358,26 @@ function buildTrack(path,f,start,end,quality){
   const precast=!tunnel&&path.route==='Orange'||path.route.startsWith('Green')&&ss.type==='viaduct';
   const daylightStart=ss.start>1?ss.start:-Infinity,daylightEnd=ss.end<path.length-1?ss.end:Infinity;
   const wired=overhead(path,(start+end)*.5);
-  if(tunnel)b.ribbon(m.subdrain,start,end,(d,s)=>{
+  if(tunnel)b.slab(m.subdrain,start,end,(d,s)=>{
     const shift=single?0:-s;
     return [[shift-2.58,-.51],[shift-1.16,-.485],[shift*.5,-.419],[1.16,-.485],[2.58,-.51]];
   },2.55,1.13);
   else if(paved){
     const base=surface('embedded street rail slab',0x787875,.90,.018,'concrete');
     const slabMaterial=streetSlabWear(base,trackWet);
-    b.ribbon(slabMaterial,start,end,(d,s)=>embeddedStreetSection(s,d,single),1,low?2.20:1.46,'street');
+    b.slab(slabMaterial,start,end,(d,s)=>embeddedStreetSection(s,d,single),1,low?2.20:1.46,'street');
   }
   if(longfellow){
     // Bridge construction and in-service photographs both show ballast
     // between the direction pairs, not a bright paved centre strip.
-    b.ribbon(aggregateMaterial(true),start,end,(d,s)=>{
+    b.slab(aggregateMaterial(true),start,end,(d,s)=>{
       const x=-s*.5;return [[x-.64,-.434],[x-.33,-.429],[x,-.429+.006*Math.sin(d*.71)],[x+.34,-.430],[x+.64,-.434]];
     },1.86,1.58,(d,s)=>-s*.5);
   }
   for(const other of single?[false]:[false,true]){
     const track=d=>other?-f.spacing(d):0;
     if(tunnel){
-      b.ribbon(trackBedWear(slab?m.tunnelSlab:m.darkStone,slab),start,end,(d,s)=>{
+      b.slab(trackBedWear(slab?m.tunnelSlab:m.darkStone,slab),start,end,(d,s)=>{
         const x=other?-s:0,n=d*.36;
         const cl=.021*Math.cos(n*.91+1.8)+.014*Math.sin(n*.14);
         const ag=slab?0:1;
@@ -377,7 +392,7 @@ function buildTrack(path,f,start,end,quality){
     if(!tunnel&&!paved&&!longfellow){
       // Out in the open, each track has its own shoulder and oil stain.
       // A single sheet previously left a flat monochrome expanse at islands.
-      b.ribbon(aggregateMaterial(false),start,end,(d,s)=>{
+      b.slab(aggregateMaterial(false),start,end,(d,s)=>{
         const x=other?-s:0,edge=-s*.5,c=.008*Math.sin(d*1.217+(other?3.46:0));
         return [[other||single?x-2.52:edge,other||single?-.80:-.323],
           [x-1.44,-.318+c],[x-1.20,-.252+c],[x-.73,-.241+c*.47],[x,-.248+c],
@@ -395,7 +410,7 @@ function buildTrack(path,f,start,end,quality){
     }
     if(longfellow){
       const bed=aggregateMaterial(true);
-      b.ribbon(bed,start,end,(d,s)=>{
+      b.slab(bed,start,end,(d,s)=>{
         const x=other?-s:0,n=d*.83+(other?2.1:0);
         const grain=.009*Math.sin(n*.88)+.009*Math.cos(n*.41);
         // Stone rises into the timber, not above it; the narrow margins
@@ -513,7 +528,8 @@ function buildTrack(path,f,start,end,quality){
       for(let j=1;j<pts.length;j++)b.beam(m.contact,pts[j-1],pts[j],.016);
       for(const x of [-s,0])b.beam(m.contact,[x,6.0,d],[x,h+.064,d],.026);
     }else{
-      const x=platformNear(path,d,3)?-s/2:1.97;
+      const publicWalk=broadwaySpan(f,d);
+      const x=publicWalk?2.08:platformNear(path,d,3)?-s/2:1.97;
       b.box(m.iron,x,2.7,d,.148,6.45,.158);
       b.box(m.iron,-s/2,5.72,d,s+4.16,.082,.118);
       for(const side of [-1,1]){
@@ -776,17 +792,17 @@ const longfellowSpanCache=new WeakMap();
 // Following the narrow elevated PCC return, rather than extruding a
 // doubly-wide overpass around the 18 m bend. Width and support details
 // are an interpretation of the completed Ashmont reconstruction.
-function trolleyViaduct(p,f,start,end){
-  const b=new Batch(f),m=palette(),mark=p.turnback.departure?0:p.stops.at(-1).d;
+function trolleyViaduct(p,f,start,end,shafts){
+  const b=new Batch(f,shafts),m=palette(),mark=p.turnback.departure?0:p.stops.at(-1).d;
   const shade=surface('Ashmont girder blue grey',0x475a63,.69,.24,'station_iron');
   const fascia=surface('Ashmont concrete deck face',0xb4afa3,.89,.016,'concrete');
   const spread=d=>clamp((22-Math.abs(d-mark))/6,0,1);
   const width=(d,side)=>side<0?-2.53:2.73+spread(d)*3.95;
-  b.ribbon(fascia,start,end,d=>{
+  b.slab(fascia,start,end,d=>{
     const a=width(d,-1),z=width(d,1);
     return [[a,-.78],[a,-.49],[a+.10,-.42],[z-.12,-.42],[z,-.49],[z,-.78]];
   },2.85,.82);
-  b.ribbon(m.bridge,start,end,d=>[[width(d,1),-.78],[width(d,-1),-.78]],4.1,.97);
+  b.slab(m.bridge,start,end,d=>[[width(d,1),-.78],[width(d,-1),-.78]],4.1,.97);
   for(const s of [-1,1]){
     b.ribbon(shade,start,end,d=>{
       const x=s*1.67;
@@ -813,9 +829,9 @@ function trolleyViaduct(p,f,start,end){
   },mark+3.2);
   return b.build();
 }
-function buildDeck(p,f,start,end){
-  if(p.turnback?.stopId==='70261')return trolleyViaduct(p,f,start,end);
-  const b=new Batch(f),m=palette(),ss=sectionAt(p,(start+end)*.5);
+function buildDeck(p,f,start,end,shafts){
+  if(p.turnback?.stopId==='70261')return trolleyViaduct(p,f,start,end,shafts);
+  const b=new Batch(f,shafts),m=palette(),ss=sectionAt(p,(start+end)*.5);
   const long=ss.type==='bridge'&&p.route==='Red'&&ss.end-ss.start>325,lech=ss.type==='bridge'&&p.route.startsWith('Green');
   const width=long?BRIDGE_HALF_WIDTH:lech?5.36:5.22;
   const ctr=d=>-f.spacing(d)*.5;
@@ -828,10 +844,10 @@ function buildDeck(p,f,start,end){
   const piers=long?longfellowSpanCache.get(f):[];
   const deckAsphalt=long?bridgePavement(p.direction===0?-1:1):m.concrete;
   if(long)(deckAsphalt.userData.lampPhase??={value:0}).value=phase+15.1;
-  b.ribbon(deckAsphalt,start,end,(d,s)=>{
+  b.slab(deckAsphalt,start,end,(d,s)=>{
     const o=ext(d,s);return [[-s*.5-o,-1.02],[-s*.5-o,BRIDGE_DECK_Y],[-s*.5+o,BRIDGE_DECK_Y],[-s*.5+o,-1.02]];
   },long?4.4:5);
-  b.ribbon(m.bridge,start,end,(d,s)=>[[-s*.5-ext(d,s),-1.01],[-s*.5+ext(d,s),-1.01]],6);
+  b.slab(m.bridge,start,end,(d,s)=>[[-s*.5-ext(d,s),-1.01],[-s*.5+ext(d,s),-1.01]],6);
   for(const dir of [-1,1]){
     b.ribbon(m.bridge,start,end,(d,s)=>{
       const o=-s*.5+dir*(ext(d,s)-.23);return [[o,-.86],[o,-1.62],[o-dir*.39,-1.62]]},4);
@@ -978,7 +994,18 @@ export class RailScene{
   constructor(scene,path,frame,quality='high'){
     this.scene=scene;this.frame=frame;this.path=path;this.quality=quality;
     this.chunks=[];this.active=new Set();
-    const stationZones=[];
+    const stationZones=[],shaftCache=new Map();
+    // Compute lazily only for station zones actually being drawn. The
+    // navigable placement is exactly the same as createStation's: never
+    // reserve an assumed tunnel gap beneath a timetable stop marker.
+    const shaftsFrom=(start,end)=>path.stops.flatMap(stop=>{
+      if(Math.abs(stop.d-(start+end)*.5)>(end-start)*.5+platformHalfLength(path.route,stop)+.6)return [];
+      if(!shaftCache.has(stop)){
+        const type=sectionAt(path,stop.d).type;
+        shaftCache.set(stop,platformShafts(path,frame,stop,type));
+      }
+      return shaftCache.get(stop).filter(v=>v.high[2]>start&&v.low[2]<end);
+    });
     const push=(kind,a,b,make)=>this.chunks.push({kind,a,b,make});
     const split=(kind,a,b,size,make)=>{
       if(b-a<.05)return;
@@ -1004,13 +1031,13 @@ export class RailScene{
       const s=track.sections[i],a=i===0?first:Math.max(first,s.start);
       const b=i===track.sections.length-1?last:Math.min(last,s.end);
       if(b<=a)continue;
-      const rail=(lo,hi)=>split('rail',lo,hi,80,(d0,d1)=>buildTrack(track,frame,d0,d1,quality));
+      const rail=(lo,hi)=>split('rail',lo,hi,80,(d0,d1)=>buildTrack(track,frame,d0,d1,quality,shaftsFrom(d0,d1)));
       if(frame.terminalSingle&&a<frame.terminalJoin&&b>frame.terminalJoin){
         rail(a,frame.terminalJoin);rail(frame.terminalJoin,b);
       }else if(a<frame.terminalExitStart&&b>frame.terminalExitStart){
         rail(a,frame.terminalExitStart);rail(frame.terminalExitStart,b);
       }else rail(a,b);
-      if(s.type==='bridge'||s.type==='viaduct')split('deck',a,b,110,(d0,d1)=>buildDeck(track,frame,d0,d1));
+      if(s.type==='bridge'||s.type==='viaduct')split('deck',a,b,110,(d0,d1)=>buildDeck(track,frame,d0,d1,shaftsFrom(d0,d1)));
       if(s.type!=='tunnel')continue;
       const tube=(from,to,canStart,canEnd)=>split('tunnel',from,to,74,(start,end,first,last)=>createTunnel({
         route:path.route,frame,start,end,portalStart:first&&canStart,portalEnd:last&&canEnd,quality
@@ -1025,7 +1052,7 @@ export class RailScene{
     }
   }
   build(c){
-    c.entity=c.make();this.scene.add(c.entity.group);this.active.add(c);
+    c.entity=c.make();c.entity.group.userData.railSceneChunk=c.kind;this.scene.add(c.entity.group);this.active.add(c);
     return c.entity.group;
   }
   // While the passenger is still on the stairs, build at most one nearby

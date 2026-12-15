@@ -357,7 +357,7 @@ export function createOptics(renderer,quality){
  const pass=(material,target)=>{triangle.material=material;renderer.setRenderTarget(target);renderer.render(triangle,camera)};
  return {
   linearTarget:output,
-  draw(scene,eye,tunnel,night,floor=null,lens=null,motion=null,stock=null){
+  draw(scene,eye,tunnel,night,floor=null,lens=null,motion=null,stock=null,compose=null){
    renderer.getDrawingBufferSize(w);
    if(output.width!==w.x||output.height!==w.y){
     output.setSize(w.x,w.y);
@@ -371,7 +371,7 @@ export function createOptics(renderer,quality){
    un.spot.value.set(lens?.x??.5,lens?.y??.5,lens?.depth??0);
    un.frustum.value.set(1/eye.projectionMatrix.elements[0],1/eye.projectionMatrix.elements[5]);
    un.planes.value.set(eye.near,eye.far);un.interior.value=tunnel;un.lowLight.value=night;
-   renderer.setRenderTarget(output);renderer.render(scene,eye);
+   renderer.setRenderTarget(output);if(compose)compose();else renderer.render(scene,eye);
    bloom.uniforms.tunnelGlow.value=tunnel;
    markers.update(scene,eye,stock);
    railShutter(eye,lens?null:motion,night,tunnel,un.railTravel.value,un.railSide.value);

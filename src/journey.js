@@ -486,7 +486,9 @@ export class Journey{
     outside?'Walk toward the short boarding platform':'This car is beyond the boarding platform'):
     outside?(open?'Car '+(car?.serial||'')+' · '+toward:'WASD or joystick'):
     'Car '+(this.w.train.cars[a.car]?.serial||'')+(closest?' · Exit '+(closest.door.side<0?'left':'right')+' '+toward:'');
-  setText('walkingDetail',a.rest?'Car '+this.w.train.cars[a.car].serial+' · '+(a.rest.phase==='sit'?'Sitting down':a.rest.phase==='seated'?'Seated':'Standing up'):detail);
+  const stair=outside&&!a.target&&!a.cross&&!this.transfers.active&&this.transfers.near;
+  const way=stair&&(stair.label.line==='exit'?stair.label.sub:stair.label.title+' · '+stair.label.sub);
+  setText('walkingDetail',way|| (a.rest?'Car '+this.w.train.cars[a.car].serial+' · '+(a.rest.phase==='sit'?'Sitting down':a.rest.phase==='seated'?'Seated':'Standing up'):detail));
   if(!outside)return;
   const far=this.island?.selected;
   const same=!far&&this.original,newTrain=info?.vehicle;

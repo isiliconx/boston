@@ -44,7 +44,7 @@ patterns = [
     'assets/audio/*.mp3', 'assets/audio/*.json', 'assets/materials/*.webp',
     'assets/previews/*.webp', 'assets/city/*.js', 'assets/city/ground.pack',
     'assets/people/*.pack', 'assets/people/*.json', 'tools/*.js', 'tools/*.mjs',
-    'tools/*.py', 'tools/audio/*.py', 'tools/audio/*.mjs', 'tools/readme/*.mjs',
+    'tools/*.py', 'tools/medford-osm-ways.json', 'tools/audio/*.py', 'tools/audio/*.mjs', 'tools/readme/*.mjs',
     'tools/readme/*.py', 'test/*.js', 'qa/station/index.html', 'qa/station/main.js',
     'qa/station/nav.test.mjs', 'qa/city/index.html', 'qa/city/realism/*.js',
     'qa/city/realism/*.mjs', 'qa/city/realism/*.py', 'qa/city/realism/*-scenes.json',

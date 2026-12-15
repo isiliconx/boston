@@ -170,7 +170,7 @@ export function createReflection(data,ground,resource,sourceScene,path,frame,sho
   }
  }
  Object.assign(resource,{reflection,reflectionMatrix,reflectionEnabled:enabled,sunUniform,sunStrength,sunTint});
- return {update,before,stats:()=>({reflectionRenders:draws,reflectionTriangles:lastTriangles,reflectionCalls:lastCalls}),dispose(){
+ return {update,before,attach(scene){sourceScene=scene},stats:()=>({reflectionRenders:draws,reflectionTriangles:lastTriangles,reflectionCalls:lastCalls}),dispose(){
   framebuffer?.dispose();shores.dispose();for(const mesh of caster.children)mesh.geometry.dispose();
   caster.clear();fill.dispose();
  }};

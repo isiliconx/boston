@@ -29,14 +29,16 @@ export function stationReveal(k,p,c,connection){
  };
  const r=p.ramps;
  if(!r){
-  mouth(connection.start,0,0,0,-p.half,p.half,p.ceiling+.03);
+  const s=p.cutStart??0,y=p.floor(s);
+  mouth(connection.start,0,y,s,-p.half,p.half,y+p.ceiling+.03);
   return;
  }
  const cap=r.lanes[0].y+3.19;
  for(const lane of r.lanes){
   const left=lane.upper?r.left:r.divider,right=lane.upper?-r.divider:r.right;
   const q=lane===r.source?connection.start:(connection.end??connection.start);
-  mouth(q,lane.x,lane.y,lane.a,left,right,cap);
+  const s=lane.a+(q.run?.length??0);
+  mouth(q,lane.x,lane.floor(s),s,left,right,cap);
  }
  // Separate the tall common light well from the shorter inbound tunnel.
  const lower=r.lanes[1];

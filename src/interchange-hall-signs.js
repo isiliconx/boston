@@ -33,7 +33,7 @@ export function createHallSigns(scene,kit,geos){
     g.position.set(...pos);g.rotation.y=yaw;scene.add(g);return g;
   }
   function direction({side,pos,yaw,arrowDir='up',compact=false}){
-    return plate({w:compact?1.53:2.62,h:compact?.43:.48,pos,yaw,light:.20,name:'For '+side.lineName+' / '+side.direction,draw(c,w,h){
+    return plate({w:compact?1.53:2.31,h:compact?.357:.366,pos,yaw,light:.13,name:'For '+side.lineName+' / '+side.direction,draw(c,w,h){
       c.fillStyle=bg;c.fillRect(0,0,w,h);c.fillStyle=side.color;c.fillRect(0,0,w,h*.40);
       label(c,side.lineName.toUpperCase(),w*.053,h*.22,h*.247,{ink:bg,weight:750,max:w*.81});
       const target=side.direction||'Platform',branch=side.branch&&side.west;

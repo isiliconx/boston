@@ -1,3 +1,4 @@
+import {islandDatum,islandSpacing,medfordDeck} from './level-decks.js';
 import {Vector3,Quaternion,Euler} from 'three';
 import {getTerrain} from './city-terrain.js';
 import {throughPattern,sharedMetricFrame} from './through-track.js';
@@ -436,9 +437,52 @@ function fitBerths(path,x,y,z,terrain,border,limit){
   y.set(desired);
 }
 
-export function createMetricFrame(native,terrain,alignment,{fitStationGrades=true}={}){
+// Match paired levels locally after the existing network grade fit.
+// Leave everything beyond the short tie to the original approach alone.
+function matchIslandDecks(path,x,y,z,terrain,border){
+  for(const stop of path.stops){
+    const type=sectionAt(path,stop.d).type;
+    const datum=islandDatum(path,stop,type);
+    if(!datum)continue;
+    const half=platformHalfLength(path.route,stop)+4;
+    // Keep the pre-existing hard controls; don't pull them into a new fit.
+    const mappedSurface=['place-qamnl','place-qnctr'].includes(stop.parentId)&&path.route==='Red'||stop.parentId==='place-rcmnl'&&path.route==='Orange';
+    const backBay=stop.parentId==='place-bbsta'&&path.route==='Orange';
+    const greenStreet=stop.parentId==='place-grnst'&&path.route==='Orange';
+    const taper=mappedSurface?58:44;
+    const core=backBay?55:half;
+    const radii=greenStreet?146:backBay?125:half+taper;
+    const lo=Math.floor(stop.d-radii-1+border),hi=Math.ceil(stop.d+radii+1+border);
+    const protectedSection=t=>mappedSurface?t!=='surface':t==='street'||t==='bridge'||t==='viaduct';
+    if(lo<0||hi>=y.length||!greenStreet&&path.sections.some(q=>protectedSection(q.type)&&q.start<hi-border+1&&q.end>lo-border-1))continue;
+    const next=[];
+    // The north end of Green Street meets a protected bore just before
+    // the platform ends. Interpolate from the first unprotected sample
+    // rather than bending both heights in a short, steep S-curve.
+    const kSign=path.direction?-1:1;
+    const tie=Math.round(stop.d+border-34*kSign);
+    const tieAt=kSign*(tie-border-stop.d);
+    for(let i=lo;i<=hi;i++){
+      const d=i-border-stop.d,c=datum.y+datum.slope*d,k=kSign*d;
+      const w=greenStreet?(k<8?clamp((k-tieAt)/(8-tieAt),0,1):1-smooth(50,146,k)):1-smooth(core,radii,Math.abs(d));
+      if(greenStreet&&w>0&&sectionAt(path,i-border).type!=='surface')break;
+      let q=greenStreet&&w>0&&k<8?mix(y[tie],datum.y+datum.slope*8*kSign,w):mix(y[i],c,w);
+      if(backBay)q=Math.min(q,y[i]);
+      if(type==='tunnel'){
+        const requiredCover=Math.max(5.37,stationProfile(path.route,stop,type,path.direction,path.headsign).roof??5.65)+.42;
+        q=Math.min(q,Math.max(y[i],getTerrain(terrain,x[i],z[i])-requiredCover));
+      }
+      next.push(q);
+    }
+    if(next.length!==hi-lo+1||next.some((q,j)=>Math.abs(q-y[lo+j])>(mappedSurface?.66:backBay?.43:greenStreet?.66:.39)||
+       Math.abs(q-(j?next[j-1]:y[lo-1]))>((mappedSurface||backBay||greenStreet)?.025:.046)))continue;
+    y.set(next,lo);
+  }
+}
+
+export function createMetricFrame(native,terrain,alignment,{fitStationGrades=true,fitIslandDecks=true}={}){
   const link=throughPattern(native,alignment);
-  if(link)return sharedMetricFrame(native,link,createMetricFrame(link.full,terrain,alignment,{fitStationGrades}));
+  if(link)return sharedMetricFrame(native,link,createMetricFrame(link.full,terrain,alignment,{fitStationGrades,fitIslandDecks}));
   const base=createFrame(native,terrain,alignment),border=224;
   const n=Math.ceil(native.length)+border*2+2;
   const arc=new Float64Array(n);
@@ -478,7 +522,43 @@ export function createMetricFrame(native,terrain,alignment,{fitStationGrades=tru
     const a=Math.atan2(x[j]-x[k],z[j]-z[k]);
     angle[i]=a+tau*Math.round((angle[i]-a)/tau);
   }
-  if(terrain&&fitStationGrades)fitBerths(path,x,y,z,terrain,border,limit);
+  if(terrain&&fitStationGrades){
+    fitBerths(path,x,y,z,terrain,border,limit);
+    if(fitIslandDecks)matchIslandDecks(path,x,y,z,terrain,border);
+  }
+  if(fitIslandDecks){
+    for(const stop of path.stops){
+      const width=islandSpacing(path,stop,sectionAt(path,stop.d).type);
+      if(width===null)continue;
+      // The active rails are already positioned. Fit only the rendered
+      // companion track and platform edge locally to their measured gap.
+      // Protect the approach, the other stations and each actual train path.
+      const taper=platformHalfLength(path.route,stop);
+      for(let i=Math.max(0,Math.ceil(stop.d+border-taper));i<=Math.min(count-1,stop.d+border+taper);i++){
+        const distance=Math.abs(i-border-stop.d);
+        if(Array.isArray(width)){
+          const values=width[path.direction],j=clamp((i-border-stop.d+60)/(values.length===16?8:16),0,values.length-1);
+          const k=Math.min(values.length-2,Math.floor(j));
+          const measured=mix(values[k],values[k+1],j-k);
+          spacing[i]=mix(spacing[i],measured,1-smooth(stop.parentId==='place-bbsta'?59:42,taper,distance));
+        }else spacing[i]=mix(spacing[i],width,1-smooth(24,taper,distance));
+      }
+    }
+  }
+  if(fitStationGrades&&fitIslandDecks&&terrain)for(const stop of path.stops){
+    const m=medfordDeck(path,stop,sectionAt(path,stop.d).type);
+    if(!m)continue;
+    const tie=m.tie??113;
+    const lo=Math.ceil(stop.d+border-tie),hi=Math.floor(stop.d+border+tie);
+    if(lo<1||hi>=count-1||path.sections.some(q=>q.type!=='surface'&&q.start<hi-border+1&&q.end>lo-border-1))continue;
+    const samples=[];
+    for(let i=lo;i<=hi;i++){
+      const d=i-border-stop.d,l=m.y+(path.direction?-1:1)*m.slope*d;
+      samples.push(mix(y[i],l,1-smooth(m.core??43,tie,Math.abs(d))));
+    }
+    if(samples.some((v,i)=>Math.abs(v-y[i+lo])>(m.maxLift??.50)||Math.abs(v-(i?samples[i-1]:y[lo-1]))>.012))continue;
+    y.set(samples,lo);
+  }
   if(base.returnSeam&&terrain){
     // The paired tracks sit on the same pavement. Enforce that vertical
     // constraint *from the turnout back toward the loop* so a downhill

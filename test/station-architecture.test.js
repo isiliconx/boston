@@ -133,6 +133,15 @@ test('surface backdrops distinguish canopy sites without intruding into cabs, wi
       assert.ok(receipt.sceneryOnly&&a.group.children.some(x=>x.material?.userData?.surfaceArchitecture===record.form));
       a.group.updateMatrixWorld(true);forms.add(record.form);seen.add(key);checked++;
       const sample=(d,x,y)=>new Vector3(x,y,0).applyQuaternion(frame(d).quaternion).add(frame(d).position);
+      if(p.trolleyTerminal){
+       // Two short glazed shelters, not a headhouse punched through by a
+       // rectangular passage. Verify the aisle on both operating paths.
+       for(const dd of [-1.45,0,1.45]){
+        const d=receipt.center+dd,s=frame(d).spacing,x=surfaceFrameExtents(platforms,d,s)[1];
+        const toBus=sample(d,x+2.75,y+1.52).sub(sample(d,x,y+1.52)).normalize();
+        assert.equal(new Raycaster(sample(d,x,y+1.52),toBus,.002,3.45).intersectObject(a.group,true).length,0);
+       }
+      }
       for(const offset of [-9,-.26,0,.19,7.4]){
         const d=receipt.center+offset,f=frame(d),s=f.spacing;
         const [min,max]=surfaceFrameExtents(platforms,d,s),up=new Vector3(0,1,0).applyQuaternion(f.quaternion);

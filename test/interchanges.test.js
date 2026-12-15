@@ -112,7 +112,7 @@ test('side-platform returns require an official path while audited islands prese
   assert.equal(o.access,'island');assert.equal(o.kind,'reverse');
   assert.equal(find(check('Orange-3-0',id,{islandReady:false}),'Orange','Oak Grove').access,'passage');
  }
- assert.notEqual(find(check('Red-1-0','70063'),'Red','Alewife').access,'island');
+ assert.equal(find(check('Red-1-0','70063'),'Red','Alewife').access,'island');
  assert.ok(!check('Green-D-855-0','70175').some(o=>o.route==='Green-C')); // Reservoir ≠ Cleveland Circle
 });
 

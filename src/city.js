@@ -26,6 +26,7 @@ import {createRiverfront,RIVERFRONT_IDS} from './city-riverfront.js';
 import {addAssemblyCorridor,assemblyRoofs,ASSEMBLY_ROOFS} from './city-assembly.js';
 import {addTourArchitecture,addTourContext,TOUR_BUILDING_IDS} from './city-tour-blocks.js';
 import {renderStreetfrontTile,STREETFRONT_IDS} from './city-streetfront.js';
+import {cutTerrainShafts,surfaceShaftTiles} from './station-shafts.js';
 export {getTerrain} from './city-terrain.js';
 const C=n=>new T.Color(n);
 const CUSTOM_SURVEYED=new Set([34619,31014,...missionChurchIds,...ASSEMBLY_ROOFS,...TOUR_BUILDING_IDS,...RIVER_TOWER_IDS,...RIVERFRONT_IDS]);
@@ -38,11 +39,15 @@ const square=s=>[[[0,0],[s,0],[s,s],[0,s]]];
 const dist=(x,z,a,b)=>Math.abs(x-a)+Math.abs(z-b);
 const meshKeys=['ground','road','paint','paving','trim','roof','grass','bulbs','bank','towerlight','retail','glass','trackBallast',...Array.from({length:facadeCount},(_,i)=>'f'+i)];
 const createBatches=()=>Object.fromEntries(meshKeys.map(k=>[k,new MeshBatch()]));
-function finish(g,batches,mat,shadow=false,cast=false){
+function finish(g,batches,mat,shadow=false,cast=false,shafts=null){
  for(const k in batches){
   if(!batches[k].size)continue;
   const material=k[0]==='f'?mat.facades[Number(k.slice(1))]:mat[k];
-  const mesh=new T.Mesh(batches[k].geometry(),material);
+  const slab=batches[k].geometry();
+  const clipped=shafts?.length&&['ground','grass','paving'].includes(k)?cutTerrainShafts(slab,shafts):slab;
+  if(clipped!==slab)slab.dispose();
+  if(!clipped)continue;
+  const mesh=new T.Mesh(clipped,material);
   mesh.userData.cityMaterial=k;mesh.receiveShadow=shadow;mesh.castShadow=cast&&(k[0]==='f'||k==='roof'||k==='trim');g.add(mesh);
  }
 }
@@ -150,7 +155,7 @@ export function createCity({scene,data,terrain=data?.terrain,project,unproject,p
  const riverside=path?.route==='Green-D'&&path.stops.some(s=>s.parentId==='place-river');
  const crossingSite=riverside?roadCrossing(path,frame):null;
  const worldTerrain=(x,z)=>flatten(x,z,terrainAt(x,z))-(riverside?groveWorldDrop(x,z):0);
- const world=new T.Group();world.name='Boston · MassGIS surface';scene.add(world);
+ const world=new T.Group();world.name='Boston · MassGIS surface';world.userData.cityGround=true;scene.add(world);
  const pedestrians=createPedestrians(world);
  const resources=materials(),{mat}=resources,ground=createGround(data.ground,reuseGround),forest=createTrees(),woodland=createWoodlands(),verges=createVerges();
  const cars=createRoadVehicleAssets(),railGuard=railTrafficGuard(path,frame);
@@ -166,17 +171,31 @@ export function createCity({scene,data,terrain=data?.terrain,project,unproject,p
  world.add(backdrop);
  world.add(far);
  const size=data.tileSize,S=data.scale;
+ // Only tiles touching a shaft pay for triangle subdivision. Ground
+ // handoffs reuse imagery, not stale cuts made with another track frame.
+ const excavations=surfaceShaftTiles(path,frame,size);
  drawOpenWater(data.tiles,size,S,mat.water,allWater);
  for(const surface of allWater.children)surface.renderOrder=-20;
  const reflection=createReflection(data,worldTerrain,resources.waterProbe,scene,path,frame,world);
  // Refresh before Three.js starts its primary scene render state. Switching
  // FBOs during a water draw interrupted the multisampled color/depth pass.
- const previousBegin=scene.onBeforeRender;
+ let previousBegin=scene.onBeforeRender;
  const beginCityReflection=function(renderer,activeScene,camera,target){
   previousBegin.call(this,renderer,activeScene,camera,target);
   if(world.visible&&allWater.visible&&!activeScene.overrideMaterial)reflection.before(renderer,activeScene,camera);
  };
  scene.onBeforeRender=beginCityReflection;
+ // A staged outdoor arrival must retain its first visible streets and
+ // trees at the instant the player steps onto the platform. Move the same
+ // root and all tile workers, and rebind the scene's water prepass once.
+ function attach(next){
+  if(next===scene)return;
+  if(scene.onBeforeRender===beginCityReflection)scene.onBeforeRender=previousBegin;
+  scene=next;previousBegin=scene.onBeforeRender;
+  world.visible=true;
+  scene.add(world);reflection.attach(scene);
+  scene.onBeforeRender=beginCityReflection;
+ }
  const roots=new Map, queue=[];
  const coverage=clearance(path,frame,size);
  const curbPositions=path.route==='Green-E'?path.stops.filter(stop=>isStreetRailCurb(stop.name)).map(s=>frame(s.d).position):[];
@@ -616,7 +635,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    ox:ix*size,oz:iz*size,seed:Math.floor(variants*1000007),guard:railGuard,streetDatum,
    quality:lod,roadGround,parked:parkedCars?.footprints,excluded:p=>wet(p.x-ix*size,p.z-iz*size)&&p.y<1
   }):null;
-  finish(g,bat,mat,detailed,detailed&&lod==='high');
+  finish(g,bat,mat,detailed,detailed&&lod==='high',excavations.get(key));
   return {g,level,traffic,walkers,actualLights,understory,ix,iz};
  }
  function target(x,z,quality){
@@ -640,10 +659,10 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
  // A borrowed ortho texture should be visible on this very frame, even
  // when the facade/road/vegetation workers have not completed their tile.
  // These few terrain-only stubs are replaced by the normal tile worker.
- function paintHandoff(){
+ function paintHandoff(staging=false){
   seedHandoff=false;
   const tint=C(0xc6bdab);
-  for(const entry of queue.filter(t=>t.a<size*1.36&&ground.hasReady(t.key)).slice(0,4)){
+  for(const entry of queue.filter(t=>t.a<size*1.36&&(staging||ground.hasReady(t.key))).slice(0,4)){
    const {key,ix,iz}=entry,raw=data.tiles[key],batch=new MeshBatch();
    const h=(x,z)=>worldTerrain(ix*size+x,iz*size+z);
    if(raw?.l){
@@ -651,7 +670,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    }else terrainGrid(batch,size,h,tint,12);
    if(!batch.size)continue;
    const g=new T.Group();g.position.set(ix*size,0,iz*size);
-   finish(g,{ground:batch},mat,true,false);
+   finish(g,{ground:batch},mat,true,false,excavations.get(key));
    const releaseGround=ground.bind(g,ix,iz);
    world.add(g);roots.set(key,{g,level:'handoff',ix,iz,releaseGround,actualLights:0});edition++;
   }
@@ -660,7 +679,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   const s=path?.sections?.find(s=>d>=s.start&&d<=s.end);
   return s?.type!=='tunnel'||Math.min(d-s.start,s.end-d)<130;
  };
- function update({position,d=0,time=0,night=0,wet=0,quality='medium',ordinal,trainD=d-16,roadHold=false}){
+ function update({position,d=0,time=0,night=0,wet=0,quality='medium',ordinal,trainD=d-16,roadHold=false,staging=false,minBlocks=0}){
   if(!position)return;
   world.visible=anchored(position.x,position.z,d);
   reflection.update(position,quality,night,wet,!world.visible);
@@ -683,12 +702,19 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   if(dist(x,z,ox,oz)>118||lod!==quality){
    target(x,z,quality);ox=x;oz=z;lod=quality;
   }
-  const waking=(seedHandoff&&world.visible&&queue.slice(0,4).some(t=>ground.hasReady(t.key)));
-  if(seedHandoff&&world.visible)paintHandoff();
-  if(wi<queue.length){
+  const begin=staging&&!roots.size&&world.visible;
+  const waking=begin||seedHandoff&&world.visible&&queue.slice(0,4).some(t=>ground.hasReady(t.key));
+  if((seedHandoff||begin)&&world.visible)paintHandoff(staging);
+  // Only a few blocks immediately behind the platform need to exist
+  // before handoff. The main route resumes the ordinary streaming budget.
+  if(wi<queue.length&&(!staging||wi<8)){
    const start=performance.now();let batches=0,complete=0;
    const allowance=waking?16:4.5,steps=waking?192:48;
-   while(wi<queue.length&&batches<steps&&(!waking||complete<2)&&(batches===0||performance.now()-start<allowance)){
+   // Under normal rendering the 4.5 ms budget has many frames per metre.
+   // After a skipped frame, catch up only the few immediately adjacent
+   // blocks, not the entire route or the normally streamed middle distance.
+   const needed=staging?Math.min(4,minBlocks):0;
+   while(wi<queue.length&&(wi<needed||batches<steps&&(!waking||complete<2)&&(batches===0||performance.now()-start<allowance))){
     const next=queue[wi],o=roots.get(next.key);batches++;
     if(o?.level===next.level){wi++;continue;}
     next.worker??=buildTile(next.ix,next.iz,next.level);
@@ -706,8 +732,11 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   ground.update(performance.now(),ordinal,wet);
   for(const o of roots.values())if(o.traffic&&Math.hypot((o.ix+.5)*size-x,(o.iz+.5)*size-z)<675)o.traffic.update(time,position);
   pedestrians.update(position,time,roots.values(),night,wet,quality,edition);
+  // Terrain-only stubs must not replace a populated horizon while the
+  // first block is still being built. The source can cover these frames.
+  if(staging&&wi<Math.min(4,queue.length))world.visible=false;
  }
- return {update,takeGround(position){return ground.takeGround(position??{x:ox,z:oz})},prepass(renderer,camera){
+ return {update,attach,canDraw:()=>world.visible,takeGround(position){return ground.takeGround(position??{x:ox,z:oz})},prepass(renderer,camera){
   if(world.visible){camera.updateMatrixWorld(true);reflection.before(renderer,scene,camera)}
  },stats(){return {tiles:roots.size,wanted:queue.length,remaining:Math.max(0,queue.length-wi),heightMatchedSkyline:heights,authoredSkyline,riverTowerCount:riverTowers.count,riverfrontTriangles:riverfront.group.visible?riverfront.triangles:0,assemblyBlocks,tourBuildings,tourScenery:tourDetail.visible,handoffDetailed,visible:world.visible,streetWalkers:pedestrians.stats(),surveyLights:[...roots.values()].reduce((n,v)=>n+v.actualLights,0),vergeTufts:[...roots.values()].reduce((n,v)=>n+(v.understory??0),0),...reflection.stats(),...ground.stats()}},
  dispose(){

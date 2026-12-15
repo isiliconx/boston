@@ -4,6 +4,8 @@
 
 To explore without waiting for a particular train, search for a station and choose **Explore on foot**. Pick a direction. A local, simulated train opens its doors there and you start stepping off. All 124 locations have platform starts. Look for the signs. Walk through an opening, or tap it or the sign for a guided walk. **T** opens a list if you want to compare arrivals or look for another way out.
 
+**Try North Station → Orange Line toward Forest Hills.** Walk across the lower platform toward the Green Line for Copley. At **Kenmore**, try a C or D train and walk over to the B side. At **Park Street**, follow the stairs up from Red to Green. Watch the signs: you can select a destination by tapping its name when paths share a flight. [Four walks to try](docs/open-platforms.md)
+
 **Try Rides & walks → Copley Square.** Follow the Green Line signs toward the library, climb the last right turn and step into daylight beneath the glass canopy. At Dartmouth Street, look across the plaza toward Trinity Church. Try **Old State House** for a shorter walk, **Boston Common** for a climb or **Long Wharf** for the harbor.
 
 **Walk on your own.** Move with **WASD** or the stick. This stops the guide, not the trains. Drag to look. The small arrow points along the route. **E** or **Auto-walk** guides you to the next view. **Next sight** continues. Press **T** or choose **To trains** to retrace a route to the platform. Check the train’s destination and press **E** beside an open door. [Where to get off, which exits to use and how the walks were made](docs/landmark-walks.md)

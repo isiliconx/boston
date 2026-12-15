@@ -56,7 +56,8 @@ export function returnDoors(island,train){
  const {transfer,nav,stop,sourceNav}=island;
  const result=[];
  for(const door of doorways({train,d:stop.d,nav,side:-1})){
-  if(door.street||door.stair)continue;
+  if(door.street)continue;
+  if(door.stair&&!transfer.stepLip({d:door.d,x:door.edge-.211,y:nav.floorAt(door.d,door.edge-.211,-1)}))continue;
   const q=transfer.unproject({d:door.d,x:door.edge-.37});
   if(!q)continue;
   const deck=sourceNav.sample(q.d,-1,q.x);
@@ -80,7 +81,12 @@ export function returnCrossing(island,state,door,car,platform){
    {place:'platform',d:exact.d,x:exact.x,y:exact.y});
  const yaw=sourceFrame.yaw(door.d);
  for(const [i,pt] of path.points.entries()){
-  if(pt.place==='platform')path.points[i]={...platform,surface:'platform'};
+  if(pt.place==='platform'){
+   const nativeLip=door.native.stair&&i<path.points.length-1;
+   const q=nativeLip&&transfer.stepLip(pt);
+   if(nativeLip&&!q)return null;
+   path.points[i]={...platform,...(q||{}),surface:'platform'};
+  }
   else {pt.islandYaw=yaw;pt.islandD=door.d+pt.z-door.z}
  }
  return path;

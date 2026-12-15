@@ -94,7 +94,10 @@ export function transferOptions(network,path,stop,flags={}){
  if(sourceIndex<0)return [];
  const sourceEnds=sourceIndex===current.stops.length-1;
  const fromLevelIndex=platforms[stop.id][3];
- const islandPaths=new Set(flags.islandReady===false?[]:islandMatches(network,current,stop,{sourceSide:flags.sourceSide}).map(match=>match.path.id));
+ // A service variant can change branch after leaving the station. The
+ // boarding edge is still the same physical child on this side of the
+ // island. Only allow aliases which PlatformService also admits here.
+ const islandPaths=flags.islandReady===false?[]:islandMatches(network,current,stop,{sourceSide:flags.sourceSide});
  const groups=new Map(),available=flags.pathAvailable;
  const permitted=[stop.id,...Object.keys(own(connections,stop.id)||{})];
  for(const id of permitted){
@@ -123,7 +126,8 @@ export function transferOptions(network,path,stop,flags={}){
    const variant=!ordinary(to);
    if(flags.includeVariants===false&&variant)continue;
    const [stationId,platform,level,levelIndex]=platforms[target.id];
-   const viaIsland=islandPaths.has(to.id);
+   const viaIsland=islandPaths.some(m=>m.stop.id===target.id&&m.direction===to.direction&&
+    lineOf(m.path.route)===lineOf(to.route));
    const walk=connection(stop,target,viaIsland);
    if(!walk||(walk.access==='fare-gate'&&flags.allowFareGate===false))continue;
    const sameRoute=to.route===current.route;

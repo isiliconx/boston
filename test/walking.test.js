@@ -113,3 +113,15 @@ test('Articulated train floor changes are continuous, not a camera jump',()=>{
   assert.ok(y-p.floor>.27);
  }
 });
+
+test('North Station: pass the same open doors at a shallow angle without boarding',()=>{
+ const {a,state}=fixture('orange','North Station');
+ a.interact();until(a,'alight');a.sync(state);
+ for(let i=0;i<20;i++)a.go(.05);
+ const edge=a.nav.sample(a.d,a.side).edge;
+ const clip=a.nav.clamp(a.d,edge+a.side*.42,{side:a.side,radius:BODY});
+ a.d=clip.d;a.x=clip.x;
+ for(let j=0;j<9;j++)a.go(.044,{forward:1,right:-a.side*.26});
+ assert.ok(a.outside&&!a.cross);
+ assert.ok(Math.abs(a.d-clip.d)>.42);
+});

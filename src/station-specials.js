@@ -1,3 +1,4 @@
+import {fitsLandingFurniture} from './station-voids.js';
 import * as T from 'three';
 import {surface,glow,textureSign} from './station-materials.js';
 import {photoLayer} from './materials.js';
@@ -547,6 +548,7 @@ export function surfaceFeatures(b,route,stop,type,p,decks,begin,end,y,kit) {
         if(wide<2.9)continue;
         if(Math.abs(d-c0)<5.6||Math.abs(d-d0-L*.33)<2.4){
           const x=center(d,s)+deck.side*.35;
+          if(!fitsLandingFurniture(b,deck,x+deck.side*.65,d,.15,3.11))continue;
           for(let i=0;i<2;i++){
             const name=i===0?'#b5c8bd':'#91aba4';
             const g=surface('plain',name,.09,{side:T.DoubleSide,transparent:true,depthWrite:false,opacity:.29,roughness:.13});

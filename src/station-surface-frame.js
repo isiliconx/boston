@@ -326,12 +326,35 @@ function viaductLift(b,record,decks,begin,end,d,y,quality){
   }
 }
 
+// The trolley's red canopies meet the busway in open air. A glazed
+// windbreak is not a brick fare house. Keep the central sightline open
+// between the two short, independently supported screen runs.
+function buswayScreens(b,record,decks,d,y){
+ const post=surface('steel','#702f23',.13),silver=surface('steel','#b6b6a8',.074);
+ const pane=transparentGlass('#a7c0bd'),sill=surface('concrete','#8d877c',.048);
+ const ext=surfaceFrameExtents(decks,d,b.frameAt(d).spacing??4.35),x=ext[1]+1.2;
+ for(const direction of [-1,1]){
+  const at=d+direction*6.27;
+  for(let i=-2;i<=2;i++){
+   const z=at+i*1.016;
+   b.box(post,x,y+1.064,z,.062,2.132,.068);
+   b.box(sill,x,y+.091,z,.18,.182,.182);
+   if(i===2)continue;
+   b.box(pane,x,y+1.132,z+.508,.028,1.875,.95);
+   for(const h of [.201,.926,2.06])b.box(silver,x-.006,y+h,z+.508,.057,.026,.964);
+  }
+  b.box(post,x,y+2.162,at,.106,.084,4.208);
+  b.sign(fascia(record),x-.051,y+1.789,at,2.53,.415,-Math.PI*.5);
+ }
+}
+
 export function surfaceSurroundings(b,route,p,stop,decks,begin,end,y,quality){
   const record=surfaceStationFrame(route,stop);
   if(!record)return null;
   const d=begin+(end-begin)*record.at;
   if(record.cut)buildTrench(b,record,decks,begin,end,y);
-  if(record.form==='viaductLift')viaductLift(b,record,decks,begin,end,d,y,quality);
+  if(p.trolleyTerminal)buswayScreens(b,record,decks,d,y);
+  else if(record.form==='viaductLift')viaductLift(b,record,decks,begin,end,d,y,quality);
   else if(['glassSpan','trussSpan','slab'].includes(record.form))buildSpan(b,p,record,decks,d,record.form,quality);
   else if(record.form==='garage'){
     buildSpan(b,p,record,decks,d,'slab',quality);

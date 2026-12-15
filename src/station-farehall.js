@@ -1,3 +1,4 @@
+import {outdoorRetaining} from './public-outdoor-retaining.js';
 import {addLanding,cityLight,streetWorld} from './landmark-world.js';
 import {buildStreetEntry} from './landmark-entry.js';
 import {streetPose} from './landmark-motion.js';
@@ -148,7 +149,7 @@ function stairwell(k,p,c){
    for(let j=0,n=Math.ceil(L/3.25);j<n;j++){
     const s=a+L*(j+.5)/n,v=y+(z-y)*(j+.5)/n;
     box(0,v+h-.094,s,2*w,.132,.144,c.beam);
-    const len=risers?.48:Math.min(1.8,L/n-.19);
+    const len=risers?.48:Math.max(.035,Math.min(1.8,L/n-.19));
     lamp(k,0,v+h-(risers?.36:.205),s,len,p.glass);
     if(risers)tube(0,v+h-.363,s,0,v+h-.133,s,.019,m.dull);
    }
@@ -382,8 +383,9 @@ function backdropSkirt(k,p){
   box(d*(w-.082),t-.154,rear-.079,.163,.307,.16,m.step);
  }
 }
-export function createStationVisit({option:o,quality='medium',reduced=false,actorFactory=createPedestrian,data=null,skySource=null,skyEnv=null,renderer=null,readPlatform=null,connection=null}={}){
- const plain=visitProfile(o),p=connection?harvardWalk({...plain,connection},o):plain,scene=new T.Scene();
+export function createStationVisit({option:o,quality='medium',reduced=false,actorFactory=createPedestrian,data=null,skySource=null,skyEnv=null,renderer=null,readPlatform=null,connection=null,openSection=false}={}){
+ const plain=visitProfile(o,connection),p=connection?harvardWalk({...plain,connection},o):plain,scene=new T.Scene();
+ p.openSection=openSection;
  addLanding(o,p);
  scene.name=o.station+' / '+o.title+' · '+(p.paid?'paid concourse':'station walk');
  scene.background=new T.Color(0x252826);
@@ -399,7 +401,7 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
   m.sidelight.transparent=true;m.sidelight.depthWrite=false;m.sidelight.opacity=.14;
  }
  if(p.ramps)harvardRamps(k,p.ramps);else stairwell(k,p,c);
- if(connection)stationReveal(k,p,c,connection);
+ if(connection&&!openSection)stationReveal(k,p,c,connection);
  paving(k,c.floor,hall,rear,t,w,!p.glass);
  if(p.style==='harvard'){
   for(const x of [-2.16,2.16])box(x,t+.003,(hall+gate)*.5,.217,.005,gate-hall,m.pale);
@@ -418,6 +420,7 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
  const vaultRise={glazed:1.827,barrel:1.449,vault:.705}[stationCraft(p.id)?.roof];
  if(!p.gateway)outerEnd(k,vaultRise?{...p,roomHeight:p.roomHeight-vaultRise}:p,c,o,signs);
  if(!paid||p.glass)backdropSkirt(k,p);
+ if(openSection)outdoorRetaining(k,p,connection.start);
  if(!paid){
   if(p.glx)addExtensionApproach(k,p,o,signs);else addParkwayApproach(k,p,o);
  }
@@ -436,7 +439,7 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
  }
  // Reuse the world's loaded Boston panorama, not a second HDR texture or
  // second renderer. Only the sky mesh transform is local to this walk.
- const canopy=(!paid||p.glass)&&skySource?.clone(false);
+ const canopy=!openSection&&(!paid||p.glass)&&skySource?.clone(false);
  if(canopy)scene.add(canopy);
  const machinery=porterMachinery(k,p);
  k.finish();
@@ -453,6 +456,12 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
    obj.castShadow=!!p.gateway.steps;obj.receiveShadow=true;
   }
   street=streetWorld({scene,renderer,profile:p,entry,interior,quality,reduced,actorFactory,lighting});
+ }
+ const openRoot=openSection?new T.Group():null;
+ if(openRoot){
+  openRoot.name='Reconstructed open approach · '+o.station;
+  for(const obj of [...scene.children])openRoot.add(obj);
+  scene.add(openRoot);
  }
  const day=new T.Color(0x9cc4e5),nightSky=new T.Color(0x0a1324);
  const lightDay=new T.Color(1.48,1.763,1.87),lightNight=new T.Color(.047,.072,.095);
@@ -513,6 +522,6 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
   crowd.update({dt,eye,reduced});
   beltRiders?.update({dt,eye,passage,reduced,time});
  }
- return {scene,profile:p,streetProfile:p.gateway,street,outlook:outlook?.stats,length:p.length,pose,exposure:1.055,people:beltRiders?[...crowd.people,...beltRiders.riders]:crowd.people,update,
+ return {scene,profile:p,streetProfile:p.gateway,street,outlook:outlook?.stats,length:p.length,pose,openSection:openRoot,exposure:1.055,people:beltRiders?[...crowd.people,...beltRiders.riders]:crowd.people,update,
   dispose(){if(disposed)return;disposed=true;if(canopy)scene.remove(canopy);street?.dispose();outlook?.dispose();crowd.dispose();beltRiders?.dispose();machinery?.dispose();k.dispose()}};
 }

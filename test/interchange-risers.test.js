@@ -9,11 +9,11 @@ import {createInterchangeHall} from '../src/interchange-hall.js';
 import {makeHallCrowdWalk,hallTreadY} from '../src/interchange-hall-crowd.js';
 
 const close=(a,b,eps=1e-8)=>assert.ok(Math.abs(a-b)<=eps, a+' differs from '+b);
-function paths(){
+function paths(islandReady=true){
  const inventory=new Map();
  for(const path of net.paths){
   if(!path.primary)continue;
-  for(const stop of path.stops)for(const option of transferOptions(net,path,stop)){
+  for(const stop of path.stops)for(const option of transferOptions(net,path,stop,{islandReady})){
    const key=stop.id+'/'+option.stop.id;
    if(!inventory.has(key))inventory.set(key,{from:{path,stop},option});
   }
@@ -67,7 +67,12 @@ test('Winter Street retains four separate signed edges rather than one rounded d
 
 test('all counted pathway edges keep signed integer totals, level landings, continuous motion and straight portal tangents',()=>{
  let sampled=0,counted=0;
- for(const [key,{from,option}] of all){
+ // Keep the complete stair inventory even when the normal route is a
+ // direct walk across an island. Neither path can discard a recorded step.
+ const inventory=paths(false);
+ assert.deepEqual([...inventory.keys()].sort(),[...all.keys()].sort());
+ for(const [key,{from,option}] of inventory){
+  if(all.get(key).option.access==='island')assert(!option.pathways.some(q=>q.mode===2&&q.stairCount),key);
   if(['island','same-platform','along-platform'].includes(option.access))continue;
   sampled++;
   const prof=makeHallProfile(from,option);
@@ -89,7 +94,7 @@ test('all counted pathway edges keep signed integer totals, level landings, cont
    close(prof.floor(start-.0001),prof.floor(start+.0001),.00015);
   }
  }
- assert(sampled>=250&&counted>=6800);
+ assert.equal(sampled,275);assert.equal(counted,6891);
  console.log(sampled+' paired approaches; '+counted+' recorded risers retained.');
 });
 

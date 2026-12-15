@@ -32,10 +32,19 @@ try{
   if(!stop)throw Error('No such stop on '+origin);
   g.tick=()=>{};settings.quality=quality;settings.sound=false;settings.hints=true;
   traffic.jump(16*3600+28*60);
+  // A stopped arrival at a terminus cannot start another trip on that
+  // path. Ride the last few metres and get off when the actual doors open.
+  const terminal=stop===path.stops.at(-1);
   await g.start({id:'qa-'+origin,manual:true,route:path.route,pathId:origin,headsign:path.headsign,
-   d:stop.d,stationId:stop.parentId,stopId:stop.id,status:'STOPPED_AT',speed:0},'ride');
+   d:stop.d-(terminal?7:0),stationId:stop.parentId,stopId:stop.id,
+   status:terminal?'INCOMING_AT':'STOPPED_AT',speed:terminal?1.8:0},'ride');
   if(!g.active)throw Error(document.querySelector('#dialogBody')?.textContent);
   const w=g.world,j=g.journey,a=j.a;
+  if(terminal){
+   for(let n=0;n<30*34&&g.run.door<1;n++)j.advance(1/30);
+   if(!g.run.terminal||g.run.door<1)throw Error('Did not arrive at the terminal with doors open');
+   g.updateHUD();
+  }
   w.resolution=1;w.resize();
   const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x));
   window.turn=(yaw,tilt=-.048)=>w.look(-wrap(yaw-w.pan)/(.0041*w.zoom),(w.tilt-tilt)/(.0041*w.zoom));
@@ -51,6 +60,7 @@ try{
    const s=w.passage,p=w.threshold??s,q=p?.connection.start;
    if(render)w.render(g.params());
    const pair=w.connection;
+   const passing=s?s.stagedRail?.preview?.opposing:w.opposing;
    const pos=w.camera.position.clone(),quat=w.camera.quaternion.clone();
    // Destination platforms have an independent rail origin and bearing.
    // Project the last frame inside the stairs into that exact basis before
@@ -71,14 +81,21 @@ try{
     passage:s?.option.title,step:s?.step,length:s?.hall.length,localX:s?.x,
     lane:s?.rampLane?.stopId,ramp:s?.hall.profile?.ramps?.hall,
     flight:s?.flight?.stage,atGate:s?.atGate,auto:s?.auto,opening:q?.key,
-    displayed:!!pair?.a.face.parent,atEnd:!!pair?.b?.face.parent,
+    shared:!!(p?.hall?.path?.span||p?.hall?.path?.apron),displayed:!!pair?.a.face.parent,atEnd:!!pair?.b?.face.parent,
+    physical:!!s&&pair?.a.face.parent===w.scene,
+    physicalEnd:!!s?.stagedRail&&pair?.b?.face.parent===s.stagedRail.scene,
+    startRun:s?.sourceApron,endRun:s?.targetApron,
     imageEyes:render?[pos.toArray(),quat.toArray()]:null,
     destEyes:render?[destPos.toArray(),destQuat.toArray()]:null,
+    passing:passing?[...passing.active].map(([id,item])=>({
+     id,d:item.d,cars:item.train.cars.map(c=>c.group.id),attached:item.train.cars.every(c=>c.group.parent===passing.scene)
+    })):null,
     doorDraws:pair?[pair.a.renders,pair.b?.renders]:null,
     pressed:j.buttons.has('w'),entered:!!w.passage,
     menu:document.getElementById('modal').open,
     vehicle:j.current?.vehicle?.id,phase:j.current?.phase,
     safe:!a.outside||a.nav.canStand(a.d,a.x,{side:a.side,radius:.205}),
+    apron:!!s?.hall?.path?.apron,stagedOutlook:s?.stagedRail?.preview?.city?.canDraw(),viewTiles:render?(s?.stagedRail?.preview?.city??w.city)?.stats?.()?.tiles:undefined,
     triangles:render?w.stats().triangles:undefined};
   };
   window.sim(1.9);
@@ -123,7 +140,7 @@ try{
    return window.snap(false);
   },marks[i]);
   assert(!pose.entered,'Passed another doorway while walking to the chosen one: '+pose.opening);
-  assert(Math.hypot(pose.x-marks[i].x,pose.d-marks[i].d)<.035,'Blocked at waypoint '+i+' of '+marks.length);
+  assert(Math.hypot(pose.x-marks[i].x,pose.d-marks[i].d)<.035,'Blocked at waypoint '+i+' of '+marks.length+' '+JSON.stringify({actual:[pose.d,pose.x],goal:marks[i],pan:pose.pan}));
   if(i===marks.length-2&&paint){
    await turn(Math.atan2(pose.x-q.x,q.d-pose.d),.014);
    await shot('02-approach');
@@ -131,7 +148,8 @@ try{
  }
  await turn(yaw,.009);
  const at=await shot('03-mouth',true);
- assert(at.pressed);assert.equal(at.opening,key);assert(at.displayed);
+ assert(at.pressed);assert.equal(at.opening,key);assert(at.displayed||at.shared);
+ if(at.shared)assert.deepEqual(at.doorDraws,[0,0]);
  if(tap){
   await page.keyboard.up('w');
   await page.mouse.click(width*.5,height*.5);
@@ -154,11 +172,21 @@ try{
   assert(delta<.12&&turnAngle<.023);
  }
  await turn(0,-.041);await go(1.85);
+ const first=await shot('05a-first-flight',true);
+ if(first.startRun>3.22&&!first.shared){
+  assert(first.physical,'first flight is not in the live station');
+  await page.keyboard.up('w');await turn(Math.PI,-.081);
+  const turnAround=await shot('05b-track-view',true);
+  assert(!turnAround.displayed,'a second screen must not fill the view back over a physical stair');
+  await turn(0,-.041);await page.keyboard.down('w');
+  await go((first.startRun-first.step+.68)/1.59);
+ }
  const hall=await shot('06-hall');
  await page.keyboard.up('w');
  await turn(Math.PI,-.083);
  const back=await shot('07-back',true);
- assert(back.displayed);
+ assert(back.displayed||back.shared);
+ if(back.shared)assert.deepEqual(back.doorDraws,[0,0]);
  await turn(0,-.031);await page.keyboard.down('w');
  if(hall.ramp){
   const here=hall.step+(hall.lane==='70067'?4.88:0);
@@ -171,17 +199,42 @@ try{
   const other=await shot('09-turn',true);
   assert.notEqual(other.lane,hall.lane);
   const count=other.step-(other.lane==='70067'?4.88:0)+(hall.lane==='70067'?4.88:0);
-  await go((count-4.2)/1.59);
+  await go((count-5.6)/1.59);
  }else{
-  await go((hall.length-hall.step-4.2)/1.59);
+  await go(Math.max(0,(hall.length-hall.step-5.6)/1.59));
  }
- const leaving=await shot('10-destination',true);assert(leaving.atEnd);
- await go((4.2-.038)/1.59);
+ const leaving=await shot('10-destination',true);assert(leaving.atEnd||leaving.shared);
+ if(leaving.shared)assert.deepEqual(leaving.doorDraws,[0,0]);
+ if(leaving.endRun>2.2&&!leaving.shared){
+  await go((5.6-leaving.endRun+1)/1.59);
+  const high=await shot('10a-arrival-flight',true);
+  assert(!high.atEnd,'the rail scene is in front of the player now');
+  await go((leaving.endRun-1-.038)/1.59);
+ }else await go(((leaving.shared?leaving.length-leaving.step:5.6)-.038)/1.59);
  const out1=await shot('11-bay',true);
- assert(out1.entered&&out1.atEnd&&out1.pressed);
+ assert(out1.entered&&out1.pressed);
+ if(out1.shared)assert(!out1.atEnd);
+ else if(out1.endRun>2.2)assert(!out1.atEnd);
+ else if(!out1.endRun||out1.endRun<.2)assert(out1.atEnd);
  await go(.15,'exit');
  const out2=await shot('12-platform',true);
  assert(!out2.entered&&out2.stop!==start.stop&&out2.pressed);
+ if(out1.apron){
+  assert.equal(out1.stagedOutlook,true,'The destination city is not ready before stepping onto the platform');
+  assert(out1.viewTiles>=4&&out2.viewTiles>=out1.viewTiles,'A blank city on the far side');
+  assert.ok(out1.passing&&out2.passing,'Missing destination traffic observer');
+  // A late report can add service and a trip can end during a step. Only
+  // compare the vehicles present on both sides of the boundary.
+  for(const train of out1.passing){
+   const after=out2.passing.find(x=>x.id===train.id);
+   if(!after)continue;
+   assert(train.attached&&after.attached,'A background train was left in a detached scene');
+   assert.deepEqual(after.cars,train.cars,'Rebuilt a visible background vehicle on arrival');
+   assert(Math.abs(train.d-after.d)<1.2,'Opposing train jumped at the landing');
+  }
+  if(process.env.REQUIRE_PASSING==='1')assert.ok(out1.passing.some(t=>out2.passing.some(v=>v.id===t.id)),
+    'The replay needs a moving opposite-track train on both sides of the step');
+ }
  assert.equal(out1.fov,out2.fov);assert.equal(out1.zoom,out2.zoom);assert.equal(out1.tilt,out2.tilt);
  const displacement=Math.hypot(...out2.destEyes[0].map((x,i)=>x-out1.destEyes[0][i]));
  const rotation=2*Math.acos(Math.min(1,Math.abs(out2.destEyes[1].reduce((v,x,i)=>v+x*out1.destEyes[1][i],0))));

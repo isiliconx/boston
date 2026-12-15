@@ -1,3 +1,6 @@
+import {platformSpan,bandPosition,bandLength} from './platform-span.js';
+import {broadwayExit,broadwayOpeningPreference} from './public-footpath.js';
+import {entranceLanes,groupLandings,landingRun,lowerFlight} from './landing-plan.js';
 import {landingOf} from './landmark-paths.js';
 // Paid-side openings, shared by the station mesh, pedestrian collision and
 // the walk controller. d increases in the path's direction; x is train-right.
@@ -65,21 +68,18 @@ function catalogue(route,stop,side,dual,source){
  const entries=[];
  for(const [key,group] of options){
   const list=group.slice().sort((a,b)=>Number(!!a.variant)-Number(!!b.variant)||Number(!a.path.primary)-Number(!b.path.primary));
-  const o=list[0],steps=o.steps||o.pathways||[];
-  const vertical=steps.find(s=>s.stairCount||s.ramp||s.mode===4);
-  const item=vertical||steps.at(-1),detail=data.edges[item?.id];
+  const o=list[0];
+  const {item,...flight}=lowerFlight(stop,o),detail=data.edges[item?.id];
   const origin=item?.from?.id??detail?.[0];
   const target=item?.to?.id??detail?.[1];
-  let sign=Math.sign(vertical?.stairCount||vertical?.ramp?.maxSlope||0);
-  if(!vertical&&o.kind!=='visit'&&o.access!=='surface')sign=Math.sign(o.levelIndex-o.fromLevelIndex);
   const harvard=stop.parentId==='place-harsq';
   const special=harvard&&key==='gate/harsq-071'?'ramp':
     harvard&&key==='gate/harsq-146'?'church':harvard?'link':null;
-  const way=special==='ramp'||item?.ramp?'ramp':sign?'steps':'passage';
-  entries.push({key,kind:way,sign,origin:origin===stop.id?target:origin,target,first:item?.id,
-   special,options:list.map(x=>x.id),label:nameFor(list),loose:o.kind==='visit'&&o.access==='public'});
+  entries.push({key,...flight,origin:origin===stop.id?target:origin,target,first:item?.id,
+   special,apron:o.access==='surface',options:list.map(x=>x.id),label:nameFor(list),loose:o.kind==='visit'&&o.access==='public'});
  }
- cache.set(id,entries);return entries;
+ const banks=groupLandings(entries);
+ cache.set(id,banks);return banks;
 }
 
 // Map a recorded station node onto the fitted rail. GTFS coordinates for
@@ -128,6 +128,9 @@ export function platformOpenings({route,stop,frame,platforms,start,end,obstacles
   const backAt=d=>deck.back(d,frame.spacing?.(d)??frame(d).spacing??4.35);
   const low=stop.id==='70067';
   const preferences=entries.map((e,i)=>{
+   if(deck.inside&&type==='surface'&&stop.parentId==='place-balsq'&&e.loose&&e.key===broadwayExit)return {e,...broadwayOpeningPreference(frame,stop,start,end),priority:-5};
+   const shared=platformSpan(e);
+   if(shared)return {e,pref:mid+shared.offset,face:0,priority:.23};
    const geometry=projected(frame,e.origin,mid);
    const target=projected(frame,e.target,mid);
    const known=Number.isFinite(geometry)&&Math.abs(geometry-mid)<=span*.68;
@@ -144,10 +147,13 @@ export function platformOpenings({route,stop,frame,platforms,start,end,obstacles
    obstacles.splice(obstacles.indexOf(existing),1);
   }
   let usedStair=false;
-  for(const {e,pref,face}of preferences){
+  for(const {e,pref,face,nearest}of preferences){
+   const joint=platformSpan(e);
    const main=!usedStair&&!!existing&&e.sign!==0;
-   const anchor=main&&!e.special?existing.minD:pref;
-   const desired=main&&!e.special?1:face;
+   // A recorded position near the end of the platform is a better
+   // starting point than the previous decoration at exactly 67 percent.
+   const anchor=pref;
+   const desired=face;
    let best=null;
    for(const soft of [false,true]){
     const desiredD=clamp(anchor,start+1.15,end-1.15);
@@ -162,19 +168,22 @@ export function platformOpenings({route,stop,frame,platforms,start,end,obstacles
      // A broad island maintains separate walking lanes around an axial
      // stair. Narrow side platforms use a flush opening in the back wall.
      const busy=entries.length>=5;
-     const axial=deck.inside||w>=3.64&&(e.sign||main)&&(!e.loose||!!existing)&&(!busy||main);
+     const axial=deck.inside||w>=3.64&&e.sign&&(!e.loose||!!existing);
      const candidates=axial?(rear?[desired,-desired,0]:[desired,-desired]):[0,desired,-desired];
-     for(const orientation of candidates){
-      if(!orientation&&!rear)continue;
-      const doorWidth=e.special==='ramp'?3.42:e.special?2.12:!orientation?(soft?1.24:1.92):
-       w>=4.82?1.82:w>=4.05?1.55:clamp(w-(deck.inside?1.68:1.34),1.18,1.53);
+     for(const orientation of nearest||joint?[desired]:candidates){
+      if(!orientation&&!rear&&!joint)continue;
+      const capacity=w-(deck.inside?2.02:2.25);
+      const doorWidth=joint?(soft?1.39:2.39):e.special==='ramp'?3.42:e.special?2.12:!orientation?(soft?1.38:e.sign?2.44:2.66):
+       soft?clamp(capacity,1.18,1.58):clamp(capacity,1.27,e.ways.length>=2||!e.sign?2.49:2.18);
       const height=e.special==='ramp'?2.65:2.42;
       const thick=doorWidth+.207;
-      const x=!orientation?back-side*.51:deck.inside?(edge+back)*.5:
+      const x=joint?bandPosition(edge,back,side):!orientation?back-side*.51:deck.inside?(edge+back)*.5:
         back-side*(thick*.5+(e.special==='ramp'?.123:Math.min(.64,Math.max(.23,w-thick-2.25))));
-      const depth=orientation?main&&!soft?4.46:e.sign&&!soft?2.97:1.66:.43;
+      const full=e.kind==='steps'?Math.min(e.n,13)*e.tread+.32:
+       e.special==='ramp'?3.72:e.kind==='ramp'?2.76:e.shaft?2.44:2.04;
+      const depth=orientation?soft?Math.min(1.66,full):full:.43;
       const insideD=d+orientation*(depth+.28)*.5;
-      const block=orientation?rect(insideD,x,depth-.28,thick):rect(d,back-side*.115,thick,.196);
+      const block=joint?rect(d,x+side*.85,thick,1.103):orientation?rect(insideD,x,depth-.28,thick):rect(d,back-side*.115,thick,.196);
       const mouth=orientation?rect(d-orientation*.52,x,1.57,thick):rect(d,x-side*.38,thick,1.06);
       if(block.maxD>end-.72||block.minD<start+.72||mouth.minD<start+.33||mouth.maxD>end-.33)continue;
       const approach=openingPoint({d,x,side,face:orientation},-.88);
@@ -191,7 +200,7 @@ export function platformOpenings({route,stop,frame,platforms,start,end,obstacles
        }
        if(narrow)continue;
       }
-      const next={...e,d,x,side,face:orientation,width:doorWidth,height,depth,block,mouth,y,inside:deck.inside,stopId:stop.id,
+      const next={...e,...(joint?{spanStyle:joint.style,band:bandLength(w)}:{}),d,x,side,face:orientation,width:doorWidth,height,depth,block,mouth,y,inside:deck.inside,stopId:stop.id,
        approach,reach,pref:anchor,main};
       const prior=result.filter(r=>r.side===side);
       const spacing=busy?Math.min(span/entries.length*.91,12.4):8.1;
@@ -206,12 +215,16 @@ export function platformOpenings({route,stop,frame,platforms,start,end,obstacles
    if(!best)continue;
    const q=best.next;
    if(main)usedStair=true;
+   q.run=landingRun(q);q.lanes=entranceLanes(q);
+   q.station=stop.parentId;q.route=route;
    result.push(q);
    const box={...q.block,id:'passage-'+side+'-'+result.length,kind:q.face&&(main||q.sign)?'stair enclosure':'entrance',
-    side,opposite:false,yMin:y,yMax:y+q.height+.46};
+    side,opposite:false,yMin:y,yMax:y+(q.run.rise>0?q.run.rise+1.08:1.11)};
    goods.push(box,q.mouth);
-   obstacles.push(box);
+   if(!q.spanStyle)obstacles.push(box);
   }
  }
- return result;
+ return result.flatMap(({ways,...q})=>ways.map(({key,label,options,special,loose})=>({
+  ...q,key,label,options,special,loose,lane:q.lanes.find(l=>l.key===key).lane
+ })));
 }
