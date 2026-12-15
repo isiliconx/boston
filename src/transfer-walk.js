@@ -63,13 +63,16 @@ export function waitingMark({nav,landing,run,stop}){
  }
  const byDistance=d=>Math.abs(d-landing.d);
  for(const d of doorMarks.sort((a,b)=>byDistance(a)-byDistance(b))){
-  if(byDistance(d)>8.5)break;
+  // A rear entrance can be more than a car away from a short consist.
+  // Preserve shortest-first ordering without stranding the rider at the
+  // first staircase. The complete route is still tested against the deck.
+  if(byDistance(d)>Math.min(39,(nav.end-nav.start)*.63))break;
   const deck=nav.sample(d,side);
   if(!deck?.inBounds)continue;
   const target=nav.clamp(d,deck.edge+1.17*side,{side,radius:BODY+.07});
   if(!target||Math.abs(d-target.d)>.85||Math.abs(target.x-deck.edge)<.82)continue;
   const path=pathToDoor(nav,landing,target,side);
-  if(path&&lengthOfWalk(landing,path)<10)return {path,target};
+  if(path&&lengthOfWalk(landing,path)<45)return {path,target};
  }
  return null;
 }
@@ -142,8 +145,8 @@ export function passageMotion(state,{dt,forward=0,right=0,pan=0,brisk=false}){
  const dx=state.auto?-state.x*2.1:(Math.cos(pan)*right-Math.sin(pan)*forward)*gain;
  const end=state.hall.length,previous=state.step,x=state.x;
  const next=clamp(previous+dz*dt,0,end);
- const width=Math.min(.64,(state.sourceLimit??.64)+.55*Math.max(0,next-.15),
-   (state.targetLimit??.64)+.55*Math.max(0,end-next-.15));
+ const width=Math.min(.64,(state.sourceLimit??.64)+.55*Math.max(0,next-(state.sourceApron??.15)),
+   (state.targetLimit??.64)+.55*Math.max(0,end-next-(state.targetApron??.15)));
  state.x=clamp(x+dx*dt,-Math.max(width,Math.abs(x)),Math.max(width,Math.abs(x)));
  state.step=Math.abs(state.x)>width+.0001?previous:next;
  const displacement=Math.hypot(state.step-previous,state.x-x);

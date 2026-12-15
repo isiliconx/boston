@@ -394,7 +394,9 @@ export class Traveler{
         const wanted=inside(car,this.x+moveX,this.z-moveD);
         Object.assign(this,wanted);
       }
-      if(allowCross&&Math.abs(moveX)>.0005&&!this.hold&&(eligible(s)||alongside(s)&&s.release?.enabled)){
+      // Walking along a platform can graze the edge of an open doorway.
+      // Only take the boarding path when actually walking *into* the car.
+      if(allowCross&&Math.abs(moveX)>.0005&&(!out||Math.abs(moveX)>=Math.abs(moveD)*.52)&&!this.hold&&(eligible(s)||alongside(s)&&s.release?.enabled)){
         const dock=this.doors.find(a=>out?
           a.side===this.side&&(a.across?-a.side:a.side)*moveX<0&&Math.abs(this.d-a.d)<a.half-.18&&Math.abs(this.x-a.edge)<.49:
           a.car===this.car&&a.side*moveX>0&&Math.abs(this.z-a.z0)<a.half-.2&&this.x*a.side>Math.abs(a.x)-.075);

@@ -1,3 +1,6 @@
+import {spanCameras,drawPaidPlatform} from './paid-platform.js';
+import {outdoorSeam,drawOutdoorSeam} from './public-outdoor-seam.js';
+import {installOutdoorVisit} from './station-public-world.js';
 import {streetFov} from './landmark-photo.js';
 import {ConnectedView,pickOpening,passageLook,WALK_PITCH} from './continuous-view.js';
 import {setWorkingEnd,startsEmpty,consistAim} from './reverse-cab.js';
@@ -110,7 +113,12 @@ export class World{
         end.group.traverse(o=>{if(o.material)variants.push(o)});
       jobs.push(...this.preparePrograms(scene,variants));
     }
-    if(entry){
+    if(entry?.hall?.sourceGround){
+      jobs.push(...this.preparePrograms(scene,entry.hall.worldRoot));
+      entry.warm=null;
+    }else if(entry?.hall?.openSection){
+      entry.warm=null;
+    }else if(entry){
       const pair=this.sightlines(entry),passage=entry.hall.scene;
       const models=openingDrawList(passage,entry.hall.street?.root);
       // The view through the opening is always linear even when the main
@@ -142,7 +150,7 @@ export class World{
       camera.position.copy(frame.point(d,floor.edge+side*1.18,floor.y+1.61));
       camera.rotation.set(-.043,frame.yaw(d)+(carIndex<train.cars.length/2?Math.PI:0),'YXZ');
       renderer.render(scene,camera);
-      if(entry){
+      if(entry&&!entry.hall.sourceGround&&!entry.hall.openSection){
         const pose=entry.hall.pose(0,entry.x,entry);
         camera.position.copy(pose.position);camera.quaternion.copy(pose.quaternion);
         renderer.render(entry.hall.scene,camera);
@@ -257,26 +265,32 @@ export class World{
     this.run=run;this.stopNav.clear();
     if(!shared){
       const {path,frame}=run;
-      const reuseGround=this.city.takeGround?.(this.camera.position);
+      const city=staged?.frame===frame&&staged.quality===quality&&staged.preview?.city;
+      const reuseGround=city?null:this.city.takeGround?.(this.camera.position);
       this.bridge.dispose();this.rail.dispose();this.city.dispose();
       if(staged&&staged.frame===frame&&staged.quality===quality){
         staged.attach(scene);this.rail=staged;
       }else{
-        staged?.dispose();this.rail=new RailScene(scene,path,frame,quality);
+        staged?.preview?.dispose();staged?.dispose();this.rail=new RailScene(scene,path,frame,quality);
       }
       this.bridge=createBridgeTraffic({scene,path,frame,quality});
-      try{this.city=transferCity({scene,data,path,frame,project,unproject,reuseGround},empty?run.d:null)}
-      catch(error){reuseGround?.dispose();throw error}
+      if(city){
+       city.attach(scene);this.city=city;staged.preview.city=null;
+      }else{
+       try{this.city=transferCity({scene,data,path,frame,project,unproject,reuseGround},empty?run.d:null)}
+       catch(error){reuseGround?.dispose();throw error}
+      }
       this._rendered=false;
     }
-    this.opposing=new Opposing(scene,run,network,data.alignment,{terrain:data.terrain});
+    const preview=staged===this.rail?staged.preview:null;
+    this.opposing=preview?.takePassing(scene)??new Opposing(scene,run,network,data.alignment,{terrain:data.terrain});
     if(cabin?.continueAboard){cabin.continueAboard(run,existing);this.commuters=cabin}
     else{
       cabin?.dispose();
       this.commuters=empty?{people:[],update(){},dispose(){}}:createCommuters({train:this.train,run,quality,existing});
     }
     this.platformSigns=createPlatformSigns({scene,run,quality});
-    if(staged?.preview&&staged===this.rail){staged.preview.adopt(this);staged.preview=null}
+    if(preview){preview.adopt(this);staged.preview=null}
     else if(!sameRoster?.rebind?.(run,this.train,this.commuters)){
       sameRoster?.dispose();
       this.platformPeople=createPlatformPeople({scene,run,train:empty?null:this.train,quality,commuters:this.commuters});
@@ -424,6 +438,22 @@ export class World{
     if(this.view==='exterior')this.orbitRadius=clamp(this.orbitRadius*k,3.25,75);
     else this.zoom=clamp(this.zoom*k,this.view==='passenger'?.405:.49,1.2);
   }
+  renderGroundPose(liveWalk,mapped,pose){
+    const {camera,walker:a}=this;
+    const {hall,step,x}=liveWalk;
+    const local=hall.pose(step/hall.length,x,liveWalk);
+    const pace=this.reduced?0:clamp(a.speed/1.60,0,1),phase=a.distance*Math.PI/.73;
+    const vertical=-.019*pace*Math.cos(phase*2)+(this.reduced?0:.0025*Math.sin(a.since*2.31));
+    local.position.add(V(Math.cos(phase)*pace*.011,vertical,0).applyAxisAngle(UP,this.pan));
+    passageLook(local.quaternion,this.pan,this.tilt,.0029*pace*Math.sin(phase),camera.quaternion);
+    camera.position.copy(local.position).applyMatrix4(mapped.out);
+    camera.quaternion.premultiply(mapped.rotation);
+    liveWalk.siteEye=camera.position;
+    const {d}=liveWalk.connection.start;
+    const anchor=this.run.frame.point(d);
+    const yaw=this.run.frame.yaw(d);
+    pose.eyeD=d-(camera.position.x-anchor.x)*Math.sin(yaw)-(camera.position.z-anchor.z)*Math.cos(yaw);
+  }
   cameraPose(){
     const {camera,run,train,view}=this,frame=run.frame;
     const roll=this.reduced?0:clamp(run.speed/14,0,1);
@@ -531,11 +561,31 @@ export class World{
     return {lead:front,front:look,eyeD,platform};
   }
   releaseThreshold(s=null,arrived=false){
+    if(!s||this.openSection?.state===s)this.openSection=null;
+    if(!s||this.openVisit?.state===s){this.openVisit?.root.removeFromParent();this.openVisit=null}
     if(!s||this.connection?.walk===s){this.connection?.dispose();this.connection=null}
     if(s?.stagedRail?.preview&&!arrived){
       s.stagedRail.preview.dispose();s.stagedRail.preview=null;
     }
     if(!s||this.threshold===s)this.threshold=null;
+  }
+  attachOpenVisit(s){
+    if(this.openVisit?.state!==s){
+      this.openVisit?.root.removeFromParent();
+      this.openVisit=s?.hall?.sourceGround?installOutdoorVisit(this.scene,this.run.frame,s):null;
+    }
+    return this.openVisit;
+  }
+  openOutdoorSection(s){
+    if(this.openSection?.state!==s){
+      this.openSection=s?.hall?.openSection?outdoorSeam(s,this.run.frame):null;
+      if(this.openSection){
+        const root=s.hall.openSection;
+        root.matrix.copy(this.openSection.out);root.matrixAutoUpdate=false;
+        root.updateMatrixWorld(true);
+      }
+    }
+    return this.openSection;
   }
   sightlines(walk){
     if(this.connection?.walk!==walk){
@@ -549,10 +599,92 @@ export class World{
     if(this.incoming)for(const p of this.incoming.people.people)this.peopleFrustum.test(p.root);
     if(this.returning)for(const p of this.returning.people.people)this.peopleFrustum.test(p.root);
   }
+  // A view uphill can pass through the landing to the next platform.
+  // Render that far sightline in the hall camera before compositing the
+  // near one. Only one nested pass, only when looking into a short route.
+  farPlatform(pair,eye,forward,light,{time,hour,weather,calendar}){
+    const {walk:s}=pair,{renderer}=this;
+    if(!pair.b||!s.hall.path||s.hall.path.limit>29)return;
+    const far=forward?pair.b:pair.a,frame=forward?pair.end:pair.start;
+    if(!forward){
+      far.draw(renderer,eye,s.hall.scene,this.scene,frame,false,(s.sourceLight??light)/light,view=>{
+        this.cullRiders(view);
+        return ()=>this.peopleFrustum.end();
+      });
+    }else{
+      if(!s.stagedRail)return;
+      const {run,stop}=s.target,night=sunDirection(hour,calendar).night;
+      const tunnel=sectionAt(run.path,stop.d).type==='tunnel';
+      const exposure=(tunnel?1.22:1+.19*night)*(this.lens?2**this.lens.ev:1);
+      far.draw(renderer,eye,s.hall.scene,s.stagedRail.scene,frame,false,exposure/light,view=>{
+        const preview=s.stagedRail.preview??=new ArrivalView(this,s);
+        preview.update(this,view,{time,night,weather});
+        this.peopleFrustum.begin(view,preview.incoming?.people?.people||[],preview.platformPeople.passengers||[]);
+        return ()=>this.peopleFrustum.end();
+      });
+    }
+    return ()=>far.hide();
+  }
+  // A shared island has no aperture. Keep the two actual platform
+  // populations in the same depth buffer, and stage the other route only
+  // while a passenger can see it here or is actually walking across.
+  sharedView(s,time,hour,weather,calendar,atPlatform,traffic){
+    const {renderer,camera,scene}=this;
+    const path=s?.hall?.path;
+    if(!(path?.span||path?.apron)||!s.target)return null;
+    const pair=this.sightlines(s);pair.hide();
+    this.stagePlatform(s);
+    const far=s.stagedRail;
+    if(!far)return null;
+    const frames=spanCameras(camera,pair,atPlatform);
+    if(path.apron){
+     // Give cut-bank ground under the approach a skirt; only the middle
+     // draw expands. Neither station's own running-bed clip moves.
+     frames.span[0].constant+=path.cutStart+.04;
+     frames.span[1].constant+=path.cutEnd+.04;
+     const {sun,ambient}=this.atmo;
+     const section=s.hall.scene;
+     section.environmentIntensity=scene.environmentIntensity;
+     for(const light of section.children){
+      if(light.isDirectionalLight){
+       light.color.copy(sun.color);light.intensity=sun.intensity;
+       light.position.copy(sun.position).sub(sun.target.position).transformDirection(pair.start.into);
+      }else if(light.isHemisphereLight){
+       light.intensity=ambient.intensity;light.color.copy(ambient.color);light.groundColor.copy(ambient.groundColor);
+      }
+     }
+     if(scene.fog&&section.fog)section.fog.color.copy(scene.fog.color);
+    }
+    s.siteEye=frames.main.position.clone();
+    const night=sunDirection(hour,calendar).night;
+    const arrival=far.preview??=new ArrivalView(this,s);
+    arrival.update(this,frames.target,{time,night,weather});
+    if(path.apron){
+     arrival.passing(this,frames.target,{time,night},traffic);
+     // A preview can borrow the nearby blocks. Once committed to a walk,
+     // stage the other route's real terrain cut and carry it across, so the
+     // street and trees cannot disappear for the first frames on arrival.
+     const {run,stop}=s.target;
+     if(!atPlatform&&!arrival.city){
+      far.scene.userData.citySky=scene.userData.citySky;
+      arrival.city=createCity({scene:far.scene,data:this.data,path:run.path,frame:run.frame,project,unproject});
+     }
+     if(arrival.city){
+      arrival.city.update({position:frames.target.position,d:stop.d,time,night,quality:this.quality,
+       ordinal:calendar?.ordinal,wet:weather==='rain'?1:0,trainD:arrival.incoming?.info.d??stop.d,staging:true,
+       minBlocks:Math.floor(5*s.step/s.hall.length)});
+     }
+     if(!arrival.city?.canDraw())frames.horizon=frames.cuts[1];
+    }
+    // The near scene supplies the sky.
+    if(arrival.sky)arrival.sky.visible=false;
+    const draw=()=>drawPaidPlatform(renderer,frames,scene,s.hall.scene,far.scene);
+    return {draw,frames,night};
+  }
   outsideDoor(time,hour,weather,calendar){
     const s=this.threshold,{renderer,camera,scene}=this;
     this.connection?.hide();
-    if(!s?.connection||!s.hall||!this.walker.outside)return;
+    if(!s?.connection||!s.hall||s.hall.sourceGround||s.hall.openSection||s.hall.path?.span||s.hall.path?.apron||!this.walker.outside)return;
     // The articulated stairs are built as the passenger approaches. When
     // far along a platform there is no need to draw the far end as well.
     const q=s.connection.start;
@@ -566,6 +698,10 @@ export class World{
     pair.a.draw(renderer,camera,scene,hall.scene,pair.start,true,gain,eye=>{
       const dt=Math.max(0,time-(s.lookTime??time));s.lookTime=time;
       hall.update?.({dt,passage:s,eye:eye.position,reduced:this.reduced,night,wet,calendar,weather,time,solar,ordinal:calendar?.ordinal});
+      if(s.target&&hall.path?.limit<=29&&Math.hypot(q.x-this.walker.x,q.d-this.walker.d)<6.2){
+        this.stagePlatform(s);
+        return this.farPlatform(pair,eye,true,light*gain,{time,hour,weather,calendar});
+      }
     });
   }
   insideDoor(time,hour,weather,calendar){
@@ -595,7 +731,55 @@ export class World{
       });
     }
   }
-  renderPassage(skipDraw,time,hour,weather,calendar,departedHidden=false){
+  // The player can stop, turn around and look out over the tracks on
+  // the first flight. Render that walk in the actual platform scene on
+  // either side of a transfer, not in an enclosed duplicate staircase.
+  // The controller keeps a single metric profile throughout. Only the
+  // camera basis changes and is restored before audio and input read it.
+  renderLanding(time,hour,weather,calendar){
+    const s=this.passage,{camera,renderer}=this,pair=this.sightlines(s);
+    if(!pair)return false;
+    const r=s.hall.profile?.ramps;
+    const atStart=pair.start.cut>0&&(!r||s.rampLane===r.source)&&-camera.position.z<(r?.source.a??0)+pair.start.cut;
+    const atEnd=!!(pair.end?.cut>0&&s.stagedRail&&
+      (r?s.rampLane===r.opposite&&-camera.position.z<r.opposite.a+pair.end.cut:
+       -camera.position.z>s.hall.path.limit-pair.end.cut));
+    if(!atStart&&!atEnd)return false;
+    const frame=atStart?pair.start:pair.end;
+    const sight=atStart?pair.a:pair.b;
+    const rail=atStart?this.scene:s.stagedRail.scene;
+    const pos=camera.position.clone(),rot=camera.quaternion.clone(),light=renderer.toneMappingExposure;
+    pair.hide();camera.position.applyMatrix4(frame.out);
+    camera.quaternion.premultiply(new T.Quaternion().setFromRotationMatrix(frame.out));
+    camera.updateMatrixWorld(true);
+    const night=sunDirection(hour,calendar).night;
+    const run=atStart?this.run:s.target.run,stop=atStart?this.walker.station:s.target.stop;
+    const tunnel=sectionAt(run.path,stop.d).type==='tunnel';
+    const exposure=(tunnel?1.22:1+.19*night)*(this.lens?2**this.lens.ev:1);
+    s.siteEye=pos.clone().applyMatrix4(pair.start.out);
+    try{
+      renderer.toneMappingExposure=atStart?s.sourceLight??exposure:exposure;
+      sight.draw(renderer,camera,rail,s.hall.scene,frame,true,light/renderer.toneMappingExposure,
+        eye=>this.farPlatform(pair,eye,atStart,light,{time,hour,weather,calendar}));
+      this.prepassCalls=renderer.info.render.calls;this.prepassTriangles=renderer.info.render.triangles;
+      renderer.info.reset();
+      if(atEnd){
+        const preview=s.stagedRail.preview??=new ArrivalView(this,s);
+        preview.update(this,camera,{time,night,weather});
+        this.peopleFrustum.begin(camera,preview.incoming?.people?.people||[],preview.platformPeople.passengers||[]);
+      }else this.cullRiders(camera);
+      try{
+        if(this.optics&&this.quality!=='low'&&!this.ungraded)
+          this.optics.draw(rail,camera,tunnel?1:0,night,null,this.lens);
+        else renderer.render(rail,camera);
+      }finally{this.peopleFrustum.end()}
+    }finally{
+      camera.position.copy(pos);camera.quaternion.copy(rot);camera.updateMatrixWorld(true);
+      renderer.toneMappingExposure=light;
+    }
+    return true;
+  }
+  renderPassage(skipDraw,time,hour,weather,calendar,departedHidden,traffic){
     const {hall,step,x,visit}=this.passage;
     const open=this.passage.option.access==='surface'||!!hall.profile?.surface||this.passage.street?.stage==='outside';
     const solar=visit?sunDirection(hour,calendar):null;
@@ -617,8 +801,21 @@ export class World{
       renderer.toneMappingExposure=((hall.exposure??1.16)*(1-light)+(1+.19*night)*light)*(this.lens?2**this.lens.ev:1);
       renderer.info.reset();
       this.prepareRiders(hall.scene,hall.people,open?'outdoor':'platform-tunnel',this.connection?.a?.target??this.optics?.linearTarget);
+      const across=this.sharedView(this.passage,time,hour,weather,calendar,false,traffic);
+      if(across){
+       const indoor=!!hall.path.span&&!['ruggles','lechmere'].includes(hall.path.span.style);
+       renderer.toneMappingExposure=(indoor?1.22:1+.19*across.night)*(this.lens?2**this.lens.ev:1);
+       this.cullRiders(across.frames.main);
+       try{
+        if(this.optics&&this.quality!=='low'&&!this.ungraded)
+         this.optics.draw(hall.scene,camera,indoor?1:0,across.night,{height:1.61,tolerance:.23,strength:.16,wet:0},this.lens,null,null,across.draw);
+        else across.draw();
+       }finally{this.peopleFrustum.end()}
+      }else{
+      if(!this.passage.street)this.stagePlatform(this.passage);
+      const landing=!this.passage.street&&this.renderLanding(time,hour,weather,calendar);
+      if(!landing){
       if(!this.passage.street){
-       this.stagePlatform(this.passage);
        this.insideDoor(time,hour,weather,calendar);
       }else this.connection?.hide();
       this.prepassCalls=renderer.info.render.calls;this.prepassTriangles=renderer.info.render.triangles;
@@ -631,6 +828,8 @@ export class World{
        this.optics.draw(hall.scene,camera,open?0:1-light,open?night:night*light,floor,this.lens);
       }
       else renderer.render(hall.scene,camera);
+      }
+      }
     }
     // Train sound leaks into the passage from the platform ends. No
     // motor, bell or powered door is attached to the listener.
@@ -644,7 +843,12 @@ export class World{
   }
   render({hour=15.1,weather='clear',fleet=[],calendar,skipDraw=false,time=this.run.clock,source,scheduleNow,departedHidden=false,platformInfo=null,returningSelected=false,oppositeId=null,background=false}={}){
     const {run,train,scene,camera,atmo,city,renderer,rail,view,walker:a,incoming,returning}=this;
-    if(this.passage&&!background){
+    const s=this.passage??this.threshold;
+    const seam=this.openOutdoorSection(s);
+    const ground=this.attachOpenVisit(s?.hall?.sourceGround?s:null);
+    const mapped=ground??seam;
+    const liveWalk=mapped&&this.passage===s?s:null;
+    if(this.passage&&!background&&!liveWalk){
       if(!skipDraw&&this.passage.step<48&&!this.passage.street){
         const keep=this.pan;
         this.pan+=this.passage.entryYaw??0;
@@ -653,7 +857,7 @@ export class World{
           this.passage.sourceLight=renderer.toneMappingExposure;
         }finally{this.pan=keep}
       }
-      return this.renderPassage(skipDraw,time,hour,weather,calendar,departedHidden);
+      return this.renderPassage(skipDraw,time,hour,weather,calendar,departedHidden,{fleet,source,scheduleNow});
     }
     const solarPosition=sunDirection(hour,calendar),night=solarPosition.night;
     const platform=a.outside,mode=platform?'platform':view;
@@ -671,7 +875,14 @@ export class World{
       animateTrain(returning.train,returning.frame,1,i.d,{door:i.door,side:i.side,speed:i.speed,time,night,
         view:'platform',wet:weather==='rain'?1:0});
     }
-    const pose=this.cameraPose(),tunnel=tunnelAmount(run.path,pose.eyeD);
+    const pose=this.cameraPose();
+    if(liveWalk)this.renderGroundPose(liveWalk,mapped,pose);
+    if(mapped){
+      const s=mapped.state,dt=Math.max(0,time-(s.lookTime??time));s.lookTime=time;
+      s.hall.update?.({dt,passage:s,eye:camera.position.clone().applyMatrix4(mapped.into),night,wet:weather==='rain'?1:0,
+        calendar,weather,time,solar:solarPosition,reduced:this.reduced});
+    }
+    const tunnel=tunnelAmount(run.path,pose.eyeD);
     const eye=camera.position;
     const {wet}=atmo.update({...pose,eye,hour,weather,clock:time,tunnel,view:mode,solarPosition});
     if(this.lens)renderer.toneMappingExposure*=2**this.lens.ev;
@@ -759,7 +970,10 @@ export class World{
         this.windowMirror.drawOutside(scene,camera,platform&&returningSelected&&returning&&returning.info.door>0?returning.train:consist,this.quality,Math.max(tunnel,night),time);
       else this.windowMirror.reset();
       this.outsideDoor(time,hour,weather,calendar);
-      if(this.threshold&&this.connection?.a)
+      const backdrop=this.threshold??this.stationSpan;
+      const across=!this.passage&&this.walker.outside&&this.sharedView(backdrop,time,hour,weather,calendar,true,{fleet,source,scheduleNow});
+      const compose=across?.draw??(seam&&this.walker.outside?()=>drawOutdoorSeam(renderer,camera,scene,s.hall.scene,seam):null);
+      if(!across&&this.threshold&&this.connection?.a)
         this.prepareRiders(scene,this.platformPeople.passengers,tunnel>.5?'platform-tunnel':night>.69?'platform-night':'outdoor',this.connection.a.target);
       this.prepassCalls=renderer.info.render.calls;this.prepassTriangles=renderer.info.render.triangles;
       renderer.info.reset();
@@ -776,9 +990,9 @@ export class World{
           const lamps=tunnel>.025||night>.04?{
             main:visible?train:null,next:incoming?.train,back:returning?.train,other:this.opposing.active
           }:null;
-          this.optics.draw(scene,camera,tunnel,night,floor,this.lens,motion,lamps);
+          this.optics.draw(scene,camera,tunnel,night,floor,this.lens,motion,lamps,compose);
         }
-        else renderer.render(scene,camera);
+        else if(compose)compose();else renderer.render(scene,camera);
       }finally{this.peopleFrustum.end()}
       this._rendered=true;
     }
@@ -805,6 +1019,10 @@ export class World{
       from.normalize();
       Object.assign(this.audioInfo,{trainDistance,trainPan:from.dot(V(1,0,0).applyQuaternion(camera.quaternion)),
         trainRadialVelocity:soundTrain?subject.speed*from.dot(V(0,0,1).applyQuaternion(soundFrame(d).quaternion)):0});
+    }
+    if(liveWalk){
+      const shape=liveWalk.hall.profile.pieceAt(liveWalk.hall.profile.at(liveWalk.step));
+      this.audioInfo.surface=shape.risers?'stair':'concrete';
     }
     run.wet=this.audioInfo.wet;
     return this.audioInfo;

@@ -1,3 +1,5 @@
+import stationData from '../data/station-visits.json' with {type:'json'};
+import {laneFor} from './landing-plan.js';
 import {landingOf} from './landmark-paths.js';
 // Platform/hall interface. There is one authoritative point and facing for
 // an opening. Geometry, picking, collision, and camera transforms all use it.
@@ -40,7 +42,7 @@ export function enteringOpening(a,before,input,pan){
  for(const q of a.nav.portals){
   if(q.side!==a.side||Math.abs(a.d-q.d)>1.12||Math.abs(a.x-q.x)>1.12)continue;
   const here=openingCoordinates(q,a.d,a.x);
-  if(Math.abs(here.x)>doorwayLimit(q)||here.s<-.001||here.s>.215)continue;
+  if(Math.abs(here.x)>doorwayLimit(q)||here.s<-.001||here.s>.215||laneFor(q,here.x)!==q.key)continue;
   const last=openingCoordinates(q,before.d,before.x);
   const rel=pan-openingAxis(q).yaw;
   const toward=input.forward*Math.cos(rel)+input.right*Math.sin(rel);
@@ -49,12 +51,20 @@ export function enteringOpening(a,before,input,pan){
  }
  return null;
 }
-export function arrivalOpening(target,from,start){
+export function arrivalOpening(target,from,start,option){
  if(!target)return null;
  const nav=target.nav;
  const key=start.special==='ramp'?start.key:berthKey(from.stop);
+ // A passage to a third line can finish at a different flight from
+ // the fastest route back. Match the actual stair endpoints first.
+ const last=option?.pathways?.findLast(s=>s.stairCount);
+ const edge=stationData.edges[last?.id];
+ const matching=q=>{
+  const opposite=stationData.edges[q.first];
+  return edge&&opposite&&opposite[0]===edge[1]&&opposite[1]===edge[0];
+ };
  const priorities=nav.portals.filter(q=>canLand(nav,q)).sort((a,b)=>{
-  const rank=q=>Number(q.key!==key)*100+Number(q.side!==target.landing.side)*10+
+  const rank=q=>Number(!matching(q))*1000+Number(q.key!==key)*100+Number(q.side!==target.landing.side)*10+
     Number(q.label.line!==(from.route.startsWith('Green')?'Green':from.route))*2+
     Number(q.kind!==start.kind);
   return rank(a)-rank(b);

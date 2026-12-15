@@ -1,3 +1,4 @@
+import {landingChoices} from '../src/transfer-walk.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
@@ -14,7 +15,7 @@ import {availableVisits} from '../src/visit-approach.js';
 import {visitProfile,exploreMotion} from '../src/visit-profile.js';
 import {harvardWalk,rampTour,rampPosition,rampGuide} from '../src/harvard-walk.js';
 import {makeHallProfile} from '../src/interchange-hall-profile.js';
-import {cropSightline,doorCamera,framePair,inSight,passageLook,WALK_PITCH} from '../src/continuous-view.js';
+import {platformBasis,cropSightline,doorCamera,framePair,inSight,passageLook,WALK_PITCH} from '../src/continuous-view.js';
 
 const tiny=(a,b,t=1e-6)=>assert(Math.abs(a-b)<t,`${a} not within ${t} of ${b}`);
 const cache=new Map();
@@ -97,8 +98,8 @@ test('Guided Harvard half turn rounds the end of the divider and releases to the
 test('Waiting beside an opening, grazing the frame and walking back out never trigger a transfer',()=>{
  const {nav}=station('Red-3-0','Park Street');
  for(const q of nav.portals){
-  const {yaw}=openingAxis(q),before=openingPoint(q,-.019);
-  const person={nav,outside:true,...openingPoint(q,.006)};
+  const {yaw}=openingAxis(q),before=openingPoint(q,-.019,q.lane);
+  const person={nav,outside:true,...openingPoint(q,.006,q.lane)};
   const check=(forward,right=0,pan=yaw)=>enteringOpening(person,before,{forward,right},pan);
   assert.equal(check(0),null);
   assert.equal(check(-1),null);
@@ -148,7 +149,7 @@ test('Off-axis door projection is continuous for either eye, both directions and
  assert.deepEqual([...seen].sort(),[-1,0,1]);
 });
 test('Every available gate and distinct remote boarding deck has a sign and a clear physical doorway at service scale',t=>{
- const seen=new Set();let controls=0,halls=0,transfers=0;
+ const seen=new Set();let controls=0,halls=0,transfers=0,banks=0;
  const get=(path,stop)=>station(path.id,stop.name);
  for(const path of network.paths){
   if(!path.primary&&!path.id.startsWith('Green-E-886'))continue;
@@ -175,11 +176,35 @@ test('Every available gate and distinct remote boarding deck has a sign and a cl
      if(q.main||q.special||!controls||controls%7===0){
       assert(approachOpening(person,q),id+' walk from nearest inboard stand');
      }
-     if(o.kind==='visit')halls++;
+     if(q.key===q.leadKey)banks++;
+     const here={...openingPoint(q,.006,q.lane),outside:true,nav};
+     const through=enteringOpening(here,openingPoint(q,-.044,q.lane),{forward:1,right:0},openingAxis(q).yaw);
+     assert(through?.q===q,id+' independent entry via '+q.key);
+     if(o.kind==='visit'){
+      const p=harvardWalk(visitProfile(o,{start:q}),o);
+      const pair=framePair(src.frame,{profile:p},q);
+      tiny(pair.cut,q.run.length);tiny(pair.height,q.run.rise);
+      halls++;
+     }
      else{
       const other=get(o.path,o.stop);
-      const target={...other,landing:{side:other.stop.side===0?-1:other.stop.side}};
-      assert(arrivalOpening(target,src,q),id+' receiver '+q.key);
+      const sideOrder=other.nav.sides.slice().sort((a,b)=>other.stop.name==='Park Street'&&other.path.route==='Red'?a-b:b-a);
+      const target={...other,landing:sideOrder.flatMap(d=>landingChoices(other.nav,d))[0]};
+      const end=arrivalOpening(target,src,q,o);
+      assert(end,id+' receiver '+q.key);
+      const path=makeHallProfile(src,o,{start:q,end});
+      for(const [exit,frame,arrival]of [[q,src.frame,false],[end,other.frame,true]]){
+       const pair=framePair(frame,{path},exit,arrival);
+       tiny(pair.cut,exit.run?.length??0);tiny(pair.height,exit.run?.rise??0);
+       for(let i=0;i<=12;i++){
+        const run=exit.run,s=(run?.length??0)*i/12,at=arrival?path.limit-s:s;
+        const point=new T.Vector3(path.axes(at).x,path.floor(at),-at);
+        const z=run&&s>run.lead?(s-run.lead)/(run.length-run.lead)*run.rise:0;
+        const fitted=new T.Vector3(0,z,-s).applyMatrix4(platformBasis(frame,exit)).applyMatrix4(pair.into);
+        tiny(point.distanceTo(fitted),0,.00001);
+       }
+      }
+      assert(path.limit>path.cutStart+path.cutEnd+1,'two occupied approaches must not overlap');
       transfers++;
      }
      controls++;
@@ -187,8 +212,15 @@ test('Every available gate and distinct remote boarding deck has a sign and a cl
    }
   }
  }
- t.diagnostic([controls,halls,transfers,seen.size].join(' / '));
- assert(halls>=348&&transfers>=257&&seen.size>=181);
+ t.diagnostic([controls,halls,transfers,seen.size,banks].join(' / '));
+ // 36 heavy-rail and 8 Medford service keys are now island crossings (22
+ // physical pairs), audited in test/level-decks.test.js. They do not
+ // need signing as invented passageways.
+ assert.equal(halls,348);assert.equal(transfers+36+8,257);
+ // The two East Somerville decks have only a crossing on the same island.
+ assert.equal(seen.size,179);
+ assert.equal(controls-banks,151,'these duplicate placements are now shared stairs or paths');
+ assert.equal(controls+36+8,605,'keep every former exit or platform choice');
 });
 
 test('A doorway stays in view during the final stride including bob, then leaves the draw list behind the eye',()=>{

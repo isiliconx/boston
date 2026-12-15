@@ -7,6 +7,7 @@ import * as T from 'three';
 import {surface,glow,transparentGlass} from './station-materials.js';
 import {stationIrradiance,bakeContact,wallFoot,deckEdgeShade} from './station-irradiance.js';
 import {maker} from './station-geometry.js';
+import {fitsLandingFurniture,stationVoids} from './station-voids.js';
 import {createAuthenticTunnel,tunnelSection} from './station-tunnel.js';
 import {bench,column,elevator,kendallBand,lamp,platformClock,poster,receptacle,signKit,stair} from './station-details.js';
 import {harborCeramics} from './station-landmarks.js';
@@ -414,17 +415,19 @@ function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality,par
     const [a,z,w,xc]=dims(d);
     const planeX=deck.inside?a+side*Math.min(.64,w*.35):z-side*(inside?.06:.12);
     const h=inside?y+2.31:y+2.23,g=inside?3.64:spare?1.61:Math.min(3.24,L*.32);
-    if(!inside||deck.inside){
+    const signsFit=inside||[-.33,.33].every(k=>fitsLandingFurniture(b,deck,planeX,d+g*k,.09,.11));
+    if(signsFit&&(!inside||deck.inside)){
       b.box(meta,planeX,h,d,.07,.61,g);
       if(!inside){
         for(const m of [-.33,.33])b.box(meta,planeX,y+1.16,d+g*m,.078,2.32,.086);
       }
     }
-    if(p.kind!=='kendall'&&!p.harvard&&!atAnnex(d,g*.5))b.sign(inside&&p.kind!=='state'&&!deck.inside?kit.plaque:kit.sign,planeX-side*.057,h,d,g-.04,.57,-side*Math.PI*.5);
+    if(signsFit&&p.kind!=='kendall'&&!p.harvard&&!atAnnex(d,g*.5))b.sign(inside&&p.kind!=='state'&&!deck.inside?kit.plaque:kit.sign,planeX-side*.057,h,d,g-.04,.57,-side*Math.PI*.5);
     if(!spare&&w>=1.68&&!deck.opposite&&(p.kind!=='atrium'||p.harvard)&&(p.kind!=='kendall'||d>begin+L*.27&&d<begin+L*.79)){
       const cx=z-side*.44;
-      if(!deck.inside||w>3.18)bench(b,cx,y,d+2.5,side,{modern:benchModern,bright});
-      receptacle(b,cx,y,d+4.3,bright);
+      if((!deck.inside||w>3.18)&&fitsLandingFurniture(b,deck,cx+side*.078,d+2.5,.64,2.28))
+        bench(b,cx,y,d+2.5,side,{modern:benchModern,bright});
+      if(fitsLandingFurniture(b,deck,cx,d+4.3,.47,.47))receptacle(b,cx,y,d+4.3,bright);
     }
     if(!spare&&w>2.15&&!deck.inside&&p.kind!=='kendall'&&d+7.6<end&&!atAnnex(d+6.1,.93))poster(b,z-side*.094,y+1.54,d+6.1,side,kit,bright);
   }
@@ -454,7 +457,7 @@ function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality,par
         b.sign(kit.sign,x,hSign+.04,d+face*.051,wBoard-.12,.55,face===1?Math.PI:0);
         b.sign(kit.display,x,hSign-.53,d+face*.063,wBoard*.87,.30,face===1?Math.PI:0);
       }
-    }else if(w>2.9){
+    }else if(w>2.9&&fitsLandingFurniture(b,deck,x+side*.42,d,.095,.11)){
       b.box(meta,x+side*.42,y+1.31,d,.09,2.63,.10);
       kit.display.userData.platformDisplay={opposite:!!deck.opposite};
       b.sign(kit.display,x+side*.371,y+2.4,d,1.11,.22,-side*Math.PI*.5);
@@ -479,13 +482,15 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
   const side=stop.side??1, base=frame(d).position.clone();
   const b=maker(frame,base);
   const nav=platformNavigation({route,stop,type,frame,direction,headsign:displayHead});
-  b.portals=nav.portals;b.obstacles=nav.obstructions;
+  b.portals=nav.portals;b.obstacles=nav.obstructions;b.rampFurnitureZones=nav.rampFurniture;
   if(p.kind==='charles')b.artificial=new Map();
   b.frameAt.curve=frame.curve;b.frameAt.path=frame.path;
   const {platforms,walls}=platformSpecs(b.frameAt,d,edge,side,p,route);
   const hl=platformHalfLength(route,stop),half=stationHalfLength(route,stop);
   const begin=d-hl,end=d+hl;
   const roof=Math.max(p.roof??5.65,inside?railY(route)+.13:0);
+  const voids=stationVoids(nav.portals,roof,inside);
+  b.setVoids(voids);
   const bright=inside?.175:.036;
   const kit=signKit(route,stop,displayHead,p,frame.path);
   const park=inside&&p.parkLevel?parkSigns(p.parkLevel):null;
@@ -504,7 +509,9 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
     const signs=deck.opposite?signKit(route,stop,toward,p):kit;
     platformFurnish(b,p,deck,begin,end,roof,y,inside,signs,bright,quality,park,dir,architecture);
   }
-  for(const q of b.portals)openingArchitecture(b,q,p,inside,roof,quality,kit);
+  b.setVoids([]);
+  for(const q of b.portals)if(q.leadKey===q.key)openingArchitecture(b,q,p,inside,roof,quality,kit);
+  b.setVoids(voids);
   for(const deck of platforms)addPlatformDeck(b,p,deck,stop,begin,end,y,inside,bright,quality,dir);
   if(inside){
     finishUndergroundHall(b,route,p,stop,begin,end,d-half,d+half,platforms,walls,hl,roof,kit,y,quality,architecture);

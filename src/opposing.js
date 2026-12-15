@@ -64,6 +64,17 @@ export class Opposing{
     }
     return this.stacks.get(item.other.id);
   }
+  // A platform preview and its full view share the destination rail basis.
+  // Keep the observed positions, freshness checks and timetable clock, not
+  // just the mesh. Re-seeding a live observer would snap a moving car to
+  // the last packet or open the doors a second time.
+  attach(scene){
+    if(this.scene!==scene){
+      for(const {train} of this.active.values())for(const car of train.cars)scene.add(car.group);
+      this.scene=scene;
+    }
+    return this;
+  }
   dispose(){
     for(const item of this.active.values())item.train.dispose();
     this.active.clear();

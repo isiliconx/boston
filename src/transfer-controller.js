@@ -1,3 +1,8 @@
+import {mappedBroadway,broadwayPath,newtonExitPath} from './public-footpath.js';
+import {createPublicFootpathHall} from './public-footpath-hall.js';
+import {sectionAt} from './geometry.js';
+import {getTerrain} from './city-terrain.js';
+import {laneFor} from './landing-plan.js';
 import {landingOf} from './landmark-paths.js';
 import {startStreet,toggleStreet,reverseStreet,streetGuide,streetMotion} from './landmark-motion.js';
 import {rampTour,rampGuide} from './harvard-walk.js';
@@ -140,9 +145,36 @@ export class TransferController{
  // looking through it, and the route planner is never consulted by movement.
  releasePreview(except=null){
   const p=this.peek;
-  if(p&&p!==except){p.hall?.dispose();p.stagedRail?.dispose();this.j.w.releaseThreshold?.(p)}
+  if(p&&p!==except&&p!==this.j.w.stationSpan){p.hall?.dispose();p.stagedRail?.dispose();this.j.w.releaseThreshold?.(p)}
   this.peek=null;
   if(this.j.w.threshold===p)this.j.w.threshold=null;
+ }
+ dropSpan(except=null){
+  const {w}=this.j,s=w.stationSpan;
+  w.stationSpan=null;
+  if(!s||s===except||this.peek===s)return;
+  w.releaseThreshold?.(s);s.stagedRail?.dispose();s.hall?.dispose();
+ }
+ // A shared island stays in view when the passenger looks away from its
+ // sign. A nearby signed surface path likewise needs a stable horizon,
+ // but not a second city for riders halfway down a long platform.
+ sharedIsland(dt){
+  const {a,w,g,scheduleNow}=this.j;
+  const q=a.nav.portals.find(t=>t.side===a.side&&(t.spanStyle||t.apron&&Math.abs(a.d-t.d)<20));
+  if(w.stationSpan?.connection.start!==q){
+   this.dropSpan();
+   if(q){
+    const option=openingChoice(q,this.options());
+    if(option){
+     const same=this.peek?.connection.start===q&&this.peek.option.id===option.id;
+     const walk=same?this.peek:this.createWalk(option,q);
+     if(walk?.hall?.path?.span||walk?.hall?.path?.apron)w.stationSpan=walk;
+     else if(walk&&!same){walk.hall?.dispose();walk.stagedRail?.dispose()}
+    }
+   }
+  }
+  const p=w.stationSpan;
+  if(p)p.target.wait.update({...g.platformInputs(),scheduleNow,occupied:false,dt});
  }
  createWalk(option,q=null,escalator=false,preflight=null){
   const j=this.j,{w,a,g}=j,from=preflight?.from??this.from(),visit=option.kind==='visit';
@@ -155,17 +187,22 @@ export class TransferController{
   if(arrival&&!destination)return null;
   const target=deck?alongPlatform(option,g.run,a,destination,setup):destination;
   if(deck&&!target)return null;
-  const connection=q?{start:q,end:target?arrivalOpening(target,from,q):null}:null;
+  const connection=q?{start:q,end:target?arrivalOpening(target,from,q,arrival):null}:null;
   if(connection&&target&&!connection.end)return null;
-  const buildHall=visit?createStationVisit:createInterchangeHall;
+  const mappedPublic=visit&&option.access==='public'&&q?.loose&&sectionAt(from.path,from.stop.d).type==='surface';
+  const ground=mappedPublic?(mappedBroadway(q,from.stop,'surface')?broadwayPath(w.run.frame,q,option):
+    newtonExitPath(w.run.frame,q,option,(x,z)=>getTerrain(w.data?.terrain,x,z))):null;
+  const buildHall=ground?args=>createPublicFootpathHall({...args,route:ground}):visit?createStationVisit:createInterchangeHall;
   const hall=deck?null:buildHall({from,option,connection,quality:w.quality,reduced:w.reduced,data:w.data,skySource:w.atmo?.sky,skyEnv:w.atmo?.env,renderer:w.renderer,
-   readPlatform:()=>j.current});
+   readPlatform:()=>j.current,openSection:!ground&&visit&&q?.loose&&option.access==='public'});
   const rampLane=hall?.profile?.ramps?.source;
   const state={option,arrival,from,connection,target,hall,deck,visit,step:0,x:rampLane?.x??0,rampLane,stage:'approach',
+    sourceApron:q?.run?Math.hypot(q.run.length,q.run.rise)+.086:.15,
+    targetApron:connection?.end?.run?Math.hypot(connection.end.run.length,connection.end.run.rise)+.086:.15,
     sourceLimit:q?doorwayLimit(q):null,targetLimit:connection?.end?doorwayLimit(connection.end):null,
     escalator:Boolean(escalator&&visit&&hall?.profile.shaft),shaftClock:0,
     auto:true,back:false,turning:false};
-  if(hall&&canPrepare(w.renderer))state.warm=passageBatches(hall.scene);
+  if(hall&&!hall.sourceGround&&!hall.openSection&&canPrepare(w.renderer))state.warm=passageBatches(hall.scene);
   return state;
  }
  through(q,option=openingChoice(q,this.options())){
@@ -173,6 +210,10 @@ export class TransferController{
   const old=this.peek;
   if(old&&old.connection.start===q&&old.option.id===option.id&&old.from.stop===this.from().stop)return old;
   this.releasePreview();
+  const span=this.j.w.stationSpan;
+  if(span?.connection.start===q&&span.option.id===option.id){
+   this.peek=span;this.dropReady();return span;
+  }
   if(this.ready){
    const ready=this.ready,j=this.j;
    if(ready.connection.start===q&&ready.option.id===option.id&&ready.from.stop.id===this.from().stop.id){
@@ -191,11 +232,12 @@ export class TransferController{
   return p;
  }
  seeOpening(dt){
-  const j=this.j,{a,w,g}=j;
+  const j=this.j,{a,w,g}=j;this.near=null;
   if(!a.outside||a.cross||this.walk||!a.nav?.portals.length||a.target&&!a.target.platformWalk){
    if(this.peek)this.releasePreview();
-   return;
+   this.dropSpan();return;
   }
+  this.sharedIsland(dt);
   let best=null,cost=Infinity;
   for(const q of a.nav.portals){
    if(q.side!==a.side||Math.abs(q.d-a.d)>13)continue;
@@ -211,10 +253,19 @@ export class TransferController{
    if(this.peek&&dist(a,this.peek.connection.start)>15)this.releasePreview();
    w.threshold=null;return;
   }
-  const p=this.through(best);
+  // Keep one preview while passing a bank. A person lined up for one
+  // printed row sees that walk in the HUD before the first step. Do
+  // not rebuild a hall four times as they cross a six-way stair.
+  const here=openingCoordinates(best,a.d,a.x);
+  const selected=laneFor(best,here.x);
+  const next=selected===best.key?best:a.nav.portals.find(q=>q.side===best.side&&q.key===selected);
+  const close=here.s>-.79&&Math.abs(here.x)<doorwayLimit(best)+.06;
+  this.near=(d=>d>0&&d<3.03&&Math.abs(here.x)<best.width*.5+.46&&
+   Math.cos(w.pan-openingAxis(best).yaw)>.43?next:null)(-here.s);
+  const p=this.through(close?next:best);
   if(!p)return;
   w.threshold=p;
-  p.target?.wait.update({...g.platformInputs(),scheduleNow:j.scheduleNow,occupied:false,dt});
+  if(p!==w.stationSpan)p.target?.wait.update({...g.platformInputs(),scheduleNow:j.scheduleNow,occupied:false,dt});
  }
  startAtSign(q){
   const {a,g}=this.j;
@@ -225,7 +276,7 @@ export class TransferController{
  }
  enter(state,at={s:0,x:0}){
   const j=this.j,{a,w,g}=j,q=state.connection.start;
-  this.releasePreview(state);
+  this.releasePreview(state);this.dropSpan(state);
   this.walk=state;w.threshold=null;w.passage=state;
   state.stage='passage';state.drawTime=undefined;
   state.step=at.s;state.x=at.x+(state.rampLane?.x??0);
@@ -267,7 +318,7 @@ export class TransferController{
   if(!s){toast('A usable boarding platform is not available for this route.');return}
   const approach=deck?s.target.approach:approachOpening(a,q);
   if(!approach){toast('Move a little farther along the platform for a clear path.');return}
-  this.releasePreview(s);
+  this.releasePreview(s);this.dropSpan(s);
   s.origin=s.visit?{d:a.d,x:a.x,y:a.y,side:a.side}:null;
   s.approach=approach;
   s.escalator=Boolean(escalator&&s.visit&&s.hall?.profile.shaft);
@@ -536,10 +587,10 @@ export class TransferController{
   for(const id of ['onFoot','nextTrain','skipWait','lineEnd','guide'])show(id,false);
  }
  reset(){
-  this.releasePreview();this.deckPath=null;this.watch(null);this.list=null;this.ui.passage(null);this.ui.close();this.ui.button();
+  this.releasePreview();this.dropSpan();this.deckPath=null;this.watch(null);this.list=null;this.ui.passage(null);this.ui.close();this.ui.button();
  }
  dispose(){
-  this.dropReady();this.releasePreview();this.j.w.onOpening=null;
+  this.dropReady();this.releasePreview();this.dropSpan();this.j.w.onOpening=null;
   if(this.walk){this.j.w.releaseThreshold?.(this.walk);this.walk.hall?.dispose();this.walk.stagedRail?.dispose();this.walk=null;this.j.w.passage=null}
   this.ui.dispose();
  }

@@ -1,9 +1,14 @@
 import {sectionAt} from './geometry.js';
 import {platformNavigation} from './station-navigation.js';
+import {LEVEL_DECKS,MEDFORD_DECKS,medfordDeck,jfkDeck} from './level-decks.js';
 
 // A shared station name, a left-hand door, and even a common parent stop are
 // insufficient. These pairs describe one documented physical island.
 export const SHARED_ISLANDS=Object.freeze({
+  ...LEVEL_DECKS,
+  ...Object.fromEntries(Object.entries(MEDFORD_DECKS).map(([id,m])=>[id,{
+   ...m,medford:true,type:'surface',windows:[[-38,38],[-38,38]]
+  }])),
   'place-astao':Object.freeze({route:'Orange',type:'surface',stops:Object.freeze(['70278','70279'])}),
   'place-mlmnl':Object.freeze({route:'Orange',type:'surface',stops:Object.freeze(['70034','70035'])}),
   'place-pktrm':Object.freeze({route:'Red',type:'tunnel',dual:true,stops:Object.freeze(['70075','70076'])}),
@@ -15,7 +20,8 @@ const realDirection=d=>d===0||d===1;
 
 function islandRule(path,stop,side){
   if(!stop||!realDirection(path?.direction))return null;
-  const rule=SHARED_ISLANDS[stop.parentId];
+  const rule=SHARED_ISLANDS[stop.parentId]??jfkDeck(path,stop);
+  if(rule?.medford)return (side===undefined||side===SIDE)&&medfordDeck(path,stop,'surface')?rule:null;
   if(rule?.route!==path.route||rule.stops[path.direction]!==stop.id)return null;
   if(rule.dual)return side===SIDE&&stop.side===0&&stop.layout==='dual'&&
     ['Red-1','Red-3'].some(branch=>path.id===branch+'-'+path.direction)?rule:null;
@@ -40,6 +46,7 @@ export function islandMatches(network,path,stop,{sourceSide,preferredPathId}={})
     const sameBranch=path.id.slice(0,-1)+(1-path.direction);
     matches.sort((a,b)=>Number(b.path.id===sameBranch)-Number(a.path.id===sameBranch));
   }
+  if(rule.medford)matches.sort((a,b)=>Number(b.path.primary)-Number(a.path.primary));
   return matches;
 }
 
@@ -55,7 +62,8 @@ function berth(frame,requested,side){
   if(section.type!==rule.type)return null;
   const nav=platformNavigation({route:path.route,stop,type:section.type,frame});
   if(!nav?.sample(stop.d,SIDE)?.inside)return null;
-  return {frame,path,stop,nav,index};
+  const [lo,hi]=rule.windows?.[path.direction]??[-CENTRAL,CENTRAL];
+  return {frame,path,stop,nav,index,lo,hi};
 }
 
 // Find the intersection with a target frame's normal rather than projecting
@@ -93,7 +101,7 @@ function projectXZ(target,world,expected){
   return point.distanceTo(world)<=5e-6?{d,x,y,yaw}:null;
 }
 
-const isCentral=(b,d)=>Math.abs(d-b.stop.d)<=CENTRAL+1e-5;
+const inWindow=(b,d)=>d>=b.stop.d+b.lo-1e-5&&d<=b.stop.d+b.hi+1e-5;
 const guess=(from,to,d)=>to.stop.d-(d-from.stop.d);
 const canStand=(berth,d,x)=>berth.nav.walkSpans(d,{side:SIDE,radius:RADIUS+.002})
   .some(([lo,hi])=>x>lo+2e-6&&x<hi-2e-6);
@@ -110,7 +118,7 @@ function edgeGate(from,to,d){
 }
 
 function mapPose(from,to,pose){
-  if(!pose||!Number.isFinite(pose.d)||!Number.isFinite(pose.x)||!isCentral(from,pose.d))return null;
+  if(!pose||!Number.isFinite(pose.d)||!Number.isFinite(pose.x)||!inWindow(from,pose.d))return null;
   if(pose.side!==undefined&&pose.side!==SIDE)return null;
   if(pose.yaw!==undefined&&!Number.isFinite(pose.yaw)||pose.y!==undefined&&!Number.isFinite(pose.y))return null;
   const a=from.nav.sample(pose.d,SIDE,pose.x);
@@ -119,7 +127,7 @@ function mapPose(from,to,pose){
   if(Math.abs(sourceY-a.floor)>Y_LIMIT)return null;
   const world=from.frame.point(pose.d,pose.x,sourceY);
   const p=projectXZ(to,world,guess(from,to,pose.d));
-  if(!p||!isCentral(to,p.d)||!canStand(to,p.d,p.x))return null;
+  if(!p||!inWindow(to,p.d)||!canStand(to,p.d,p.x))return null;
   const b=to.nav.sample(p.d,SIDE,p.x);
   if(!b?.inBounds||Math.abs(p.y-b.floor)>Y_LIMIT||!edgeGate(from,to,pose.d)||!edgeGate(to,from,p.d))return null;
   return {d:p.d,x:p.x,y:p.y,yaw:wrap(from.frame.yaw(pose.d)+(pose.yaw??0)-p.yaw),
@@ -157,8 +165,8 @@ function corridors(from,to){
   let start=null;
   // A 2-metre-wide longitudinal window leaves room for a full person while
   // walking across a platform and around independently modeled fixtures.
-  for(let j=-CENTRAL;j<=CENTRAL+1;j++){
-    const safe=j<=CENTRAL&&straightAcross(from,to,from.stop.d+j);
+  for(let j=from.lo;j<=from.hi+1;j++){
+    const safe=j<=from.hi&&straightAcross(from,to,from.stop.d+j);
     if(safe&&start===null)start=j;
     if(!safe&&start!==null){
       if(j-start>=3)result.push([from.stop.d+start,from.stop.d+j-1]);
@@ -186,5 +194,17 @@ export function createIslandTransfer({fromFrame,fromStop,toFrame,toStop,sourceSi
     // A verified lateral traversal is useful for identifying boarding areas
     // but never substitutes for fresh arrival/doors and a real open leaf.
     canWalkAcross:(d,back=false)=>straightAcross(back?to:from,back?from:to,d),
+    // A rider at a verified stepwell may momentarily cross closer to the
+    // edge than a standing body radius. This exception maps just the
+    // native lip point, never confers a boarding permit or projects a road.
+    stepLip:pose=>{
+      if(!inWindow(to,pose.d)||!edgeGate(to,from,pose.d))return null;
+      const a=to.nav.sample(pose.d,SIDE,pose.x);
+      const setback=a&&SIDE*(pose.x-a.edge);
+      if(!a?.inBounds||Math.abs(a.floor-pose.y)>.002||setback<.18||setback>.24)return null;
+      const p=projectXZ(from,to.frame.point(pose.d,pose.x,pose.y),guess(to,from,pose.d));
+      const b=p&&from.nav.sample(p.d,SIDE,p.x);
+      return p&&b?.inBounds&&inWindow(from,p.d)&&Math.abs(p.y-b.floor)<=Y_LIMIT?{d:p.d,x:p.x,y:p.y}:null;
+    },
   };
 }

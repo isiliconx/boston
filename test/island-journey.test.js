@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {LEVEL_DECKS} from '../src/level-decks.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createMetricFrame,sectionAt} from '../src/geometry.js';
@@ -41,7 +42,8 @@ function walk(player,until,{check=true,steps=2300}={}){
  throw Error('Timed out at '+[player.x,player.d]);
 }
 
-for(const [name,prefix] of [['Assembly','Orange-3'],['Malden Center','Orange-3'],['Park Street','Red-3'],['Park Street','Red-1']])for(const dir of [0,1]){
+for(const [name,prefix] of [['Assembly','Orange-3'],['Malden Center','Orange-3'],['Park Street','Red-3'],['Park Street','Red-1'],
+ ['Community College','Orange-3'],['JFK/UMass','Red-3'],['JFK/UMass','Red-1'],['Quincy Adams','Red-3'],['Quincy Center','Red-3'],['Massachusetts Avenue','Orange-3'],['Back Bay','Orange-3'],['Roxbury Crossing','Orange-3'],['Green Street','Orange-3'],['North Quincy','Red-3'],['Wollaston','Red-3'],['Savin Hill','Red-1'],['Wellington','Orange-3'],['Stony Brook','Orange-3'],['Davis','Red-3'],['Davis','Red-1'],['Broadway','Red-3'],['Broadway','Red-1'],['Sullivan Square','Orange-3'],['Jackson Square','Orange-3']])for(const dir of [0,1]){
  test(name+' / '+prefix+'-'+dir+': walk the actual island, board through a mapped door and change direction',()=>{
   const {A,B,nav,own,island,ready,context}=fixture(name,dir,prefix);
   assert.ok(ready.preparedDoors.length>=2);
@@ -60,7 +62,9 @@ for(const [name,prefix] of [['Assembly','Orange-3'],['Malden Center','Orange-3']
    const boarded=walk(a,'board');
    assert.ok(boarded.door.across&&boarded.state.train===B);
    assert.ok(island.transfer.entry(boarded.door.landing,boarded.door.native));
-   assert.ok(Math.abs(boarded.door.native.d-island.stop.d)<21);
+   const [lo,hi]=LEVEL_DECKS[island.stop.parentId]?.windows?.[island.path.direction]??[-21,21];
+   const offset=boarded.door.native.d-island.stop.d;
+   assert.ok(offset>=lo&&offset<=hi);
    a.accept(boarded);assert.equal(a.location,'car');assert.equal(a.ownCar,B.cars[boarded.door.car]);
   }
   // A documented island does not relax the same source and stopped-report rules.

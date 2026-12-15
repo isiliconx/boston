@@ -43,8 +43,8 @@ test('Only one verified physical island with exact directional GTFS child IDs ma
       assert.deepEqual(islandMatches(network,src,{...station,side:1}),[]);
     }
   }
-  for(const [id,name] of [['Red-3-0','Kendall/MIT'],['Red-3-0','JFK/UMass'],['Orange-3-0','Wellington'],
-    ['Green-E-C1-0','Ball Square'],['Red-3-0','Porter'],['Blue-6-0','Maverick']]){
+  for(const [id,name] of [['Red-3-0','Kendall/MIT'],['Orange-3-0','North Station'],
+    ['Green-E-C1-0','Medford/Tufts'],['Red-3-0','Porter'],['Blue-6-0','Maverick']]){
     assert.deepEqual(islandMatches(network,path(id),stop(path(id),name)),[]);
   }
   assert.equal(transfer(model(orange0,'Assembly'),model(orange1,'Malden Center')),null);

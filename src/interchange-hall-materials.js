@@ -13,12 +13,14 @@ function noise(x,y,s,period){
 const PALETTES={
   oxblood:[133,35,31], russet:[128,35,31], ochre:[179,110,47], charcoal:[55,57,54], bottle:[56,64,60],
   cream:[169,164,150], pearl:[195,190,178], floor:[117,109,97], paver:[111,104,95],
-  step:[113,108,98], tactile:[168,133,37], clay:[113,78,64], soot:[70,69,64], steel:[173,170,160]
+  ivory:[204,201,187], white:[221,223,217], modernStone:[168,166,154],
+  buff:[172,145,115], rustPaver:[135,99,87], darkPaver:[96,95,88], greyPaver:[177,174,168],
+  orangeTile:[188,90,34], slats:[180,174,161], step:[113,108,98], tactile:[168,133,37], clay:[113,78,64], soot:[70,69,64], steel:[173,170,160]
 };
 
 // UVs are expressed in metres, so a repeated pattern retains its real scale
 // across flight wedges, flat landings, parapets and broad platform floors.
-export function createHallMaterials(quality,{surface=false,visit=false,pavement=null}={}){
+export function createHallMaterials(quality,{surface=false,visit=false,pavement=null,architecture=null}={}){
   const textures=new Set(),materials=new Set();
   const px=quality==='high'?512:quality==='low'?224:384;
   const field=new Float32Array(px*px*5);
@@ -51,7 +53,7 @@ export function createHallMaterials(quality,{surface=false,visit=false,pavement=
         const ramp=smooth((edge-.02)/.115),variation=hash(row,c,23)-.5;
         const drag=Math.max(0,-coarse)*.11+(1-ramp)*.14;
         const tileGain=1+(variation*(mode==='tile'?.24:.19)+grain-drag)*(visit&&key!=='clay'?(mode==='tile'?.4:.67):1);
-        const grout=visit&&key==='pearl'?[145,142,134]:mode==='tile'?[91,73,64]:[70,67,60];
+        const grout=['ivory','white','buff','orangeTile','slats'].includes(key)?[119,115,106]:visit&&key==='pearl'?[145,142,134]:mode==='tile'?[91,73,64]:[70,67,60];
         r=grout[0]*(1-joint)+r*tileGain*joint;
         g=grout[1]*(1-joint)+g*tileGain*joint;
         b=grout[2]*(1-joint)+b*tileGain*joint;
@@ -113,6 +115,35 @@ export function createHallMaterials(quality,{surface=false,visit=false,pavement=
     signalRed:basic({color:new T.Color(3.9,.16,.10),toneMapped:true}),
     littleLED:basic({color:new T.Color(.22,.64,.34),toneMapped:true})
   };
+  if(architecture){
+    const {a,b,park}=architecture, blue=a?.line==='Blue'||b?.line==='Blue';
+    const tile=(key,x,y,w,h,roughness=.42)=>paint(key,{countX:x,countY:y,periodX:w,periodY:h,roughness,bumpScale:.010});
+    const paver=(key,...args)=>paint(key,{mode:'paver',countX:args[0],countY:args[1],periodX:args[2],periodY:args[3],roughness:.79,bumpScale:.018});
+    mat.ivoryGrid=tile('ivory',8,16,1.44,1.44);
+    mat.whiteBrick=architecture.aId==='place-gover'?tile('white',6,16,1.75,1.32,.27):mat.ivoryGrid;
+    mat.buffBrick=architecture.aId==='place-haecl'?tile('buff',7,12,1.82,1.43,.50):mat.offWhite;
+    mat.orangeTile=architecture.aId==='place-state'?tile('orangeTile',9,10,1.17,1.05,.38):mat.red;
+    mat.parkPaver=park?paver('rustPaver',8,17,1.37,1.41):mat.floor;
+    mat.darkPaver=(!park||architecture.linked)?paver('darkPaver',8,15,1.49,1.46):mat.floor;
+    mat.winterPaver=architecture.linked?tile('greyPaver',13,13,1.56,1.56,.78):mat.floor;
+    mat.slatSoffit=architecture.linked?tile('slats',28,1,1.86,5.19,.59):mat.paint;
+    mat.terrazzo=architecture.aId==='place-north'||architecture.aId==='place-gover'?mineral('modernStone',{bumpScale:.008,roughness:.77}):mat.step;
+    const coat=(color,roughness=.51)=>standard({color,roughness,vertexColors:true,side:T.DoubleSide});
+    mat.winterStripe=coat(0xb12224,.36);
+    mat.steelCloth=coat(0x6e7474,.40);
+    mat.northSlab=coat(0xa6a499,.72);
+    if(blue&&architecture.aId==='place-state'){
+      mat.artOxide=coat(0x942e32);mat.artBlue=coat(0x29548b);mat.artOchre=coat(0xbb912b);
+      mat.artTeal=coat(0x396e57);mat.artBrick=coat(0x9b543d);
+    }
+    mat.yellowLip=standard({color:0xdcaf42,roughness:.61});
+    mat.rubberDeck=coat(0x333534,.88);
+    mat.orangePipe=standard({color:0xc17542,roughness:.57});
+    mat.polish=standard({color:0xc7c7bd,metalness:.78,roughness:.23});
+    mat.whiteColumn=standard({color:0xd4d6cd,roughness:.44});
+    mat.meshPost=standard({color:0x90938e,roughness:.48,metalness:.56});
+    mat.salmonInset=standard({color:0xad756a,roughness:.83});
+  }
   if(pavement)mat.paidFloor=pavementMaps(pavement,{px,field,hash,smooth,set,standard,side:T.DoubleSide});
   if(surface)mat.brick=paint('clay',{mode:'paver',countX:12,countY:27,periodX:2.62,periodY:1.99,roughness:.85,bumpScale:.027});
   const mask=new Uint8Array(2*64*4);

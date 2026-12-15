@@ -191,3 +191,62 @@ test('a verified opposite replacement clears a stale footprint without creating 
  const last=h.calls.at(-1);
  assert(last.d>sceneBerth+150);assert.equal(last.state.door,0);
 });
+
+test('Union Square: the second track is occupied before the landing, and keeps its running clock across it',async()=>{
+ const {Group}=await import('three');
+ const {default:terrain}=await import('../data/city-terrain.json',{with:{type:'json'}});
+ const {default:table}=await import('../data/transit-schedule.json',{with:{type:'json'}});
+ const {scheduledFleet}=await import('../src/transit.js');
+ const {scenicServiceTime}=await import('../src/traffic.js');
+ const {ArrivalView}=await import('../src/arrival-view.js');
+ const a=path('Green-D-855-0'),frame=createMetricFrame(a,terrain,alignment),stop=frame.path.stops[0];
+ assert.equal(stop.id,'70504');
+ const run={path:frame.path,frame,d:stop.d,clock:0,speed:0,vehicle:{id:'platform/'+stop.id}};
+ const from=new Scene(),to=new Scene(),eyeD=31.89,cam=new PerspectiveCamera();
+ cam.position.copy(frame.point(eyeD,-4.62,1.61));
+ const observer=new Opposing(from,run,net,alignment,{terrain,build:scene=>{
+   const cars=[{group:new Group()},{group:new Group()}];
+   for(const car of cars)scene.add(car.group);
+   return {cars,dispose(){for(const car of cars)car.group.removeFromParent()}};
+ },animate(){}});
+ const preview=Object.assign(Object.create(ArrivalView.prototype),{
+   scene:from,walk:{target:{run,stop},connection:{end:{d:eyeD}}},opposing:observer
+ });
+ const scheduleNow=scenicServiceTime(16)+28*60+57.83;
+ const fleet=scheduledFleet(net,table,scheduleNow).vehicles;
+ preview.passing({network:net,data:{terrain,alignment}},cam,{time:1,night:0},{fleet,source:'schedule',scheduleNow});
+ assert.equal(observer.active.size,1);
+ const [id,item]=[...observer.active][0],before=item.d;
+ assert.equal(item.other.id,'Green-D-855-1');
+ assert(before>90&&before<110);
+ assert.equal(from.children.length,2);
+ const regular=preview.takePassing(to);
+ assert.equal(preview.opposing,null);assert.equal(preview.takePassing(to),undefined);
+ assert.equal(regular,observer);assert.equal(from.children.length,0);
+ assert.deepEqual(to.children.map(x=>x.id),item.train.cars.map(c=>c.group.id));
+ const [heard]=regular.update(fleet,cam.position,0,'platform',cam,
+  {source:'schedule',scheduleNow:scheduleNow+.03,time:1.03,eyeD,speed:0});
+ assert.equal(heard.id,id);assert.equal(regular.active.get(id),item);
+ assert.ok(before-item.d>.04&&before-item.d<.12,'the car should move about eight centimetres, not restart its approach');
+ regular.dispose();assert.equal(to.children.length,0);
+});
+
+test('A live approach carried out of a preview does not snap to a fresh stopped report at the berth',async()=>{
+ const {Group}=await import('three');
+ const h=harness(),v=fixture(),next=new Scene();
+ h.update([]);
+ for(let i=1;i<=24;i++)h.update([{...v,updated:wall+i*.1}],{time:i*.1,wallNow:wall+i*.1});
+ const item=h.traffic.active.get(v.id);
+ const group=new Group();item.train.cars=[{group}];h.traffic.scene.add(group);
+ const before=h.calls.at(-1).d;
+ assert.ok(before>sceneBerth+160);
+ assert.equal(h.traffic.attach(next),h.traffic);
+ assert.equal(group.parent,next);
+ h.update([{...v,updated:wall+2.43}],{time:2.43,wallNow:wall+2.43});
+ assert.deepEqual(h.built,[v.id]);
+ assert.equal(h.traffic.active.get(v.id),item);
+ assert.equal(item.door,0);assert(item.speed>0);
+ assert(before-item.d>0&&before-item.d<.44);
+ h.update([v],{time:2.46,wallNow:wall+2.46,excludedIds:[v.id]});
+ assert.deepEqual(h.disposed,[v.id]);assert.equal(h.traffic.active.size,0);
+});

@@ -1,3 +1,4 @@
+import {Opposing} from './opposing.js';
 import * as T from 'three';
 import {canPrepare,queuePrograms} from './program-prep.js';
 import {createPlatformSigns} from './platform-signs.js';
@@ -109,6 +110,22 @@ export class ArrivalView{
     {automatic:true,commandOpen:info.phase==='boarding',speed:info.speed,dwell:info.remainingDwell,
      path:info.path,vehicle:info.vehicle,live:info.mode==='live',serviceTime:info.crowdTime}:walk.target.run});
  }
+ // A surface landing can have a clear view *past* the boarding track.
+ // Draw the real background traffic in the destination's own rail basis
+ // while approaching, rather than discovering a train on the last step.
+ passing(world,camera,{time,night},{fleet,source,scheduleNow}){
+  const {run,stop}=this.walk.target;
+  const observer=this.opposing??=new Opposing(this.scene,run,world.network,world.data.alignment,{terrain:world.data.terrain});
+  observer.update(fleet,camera.position,night,'platform',camera,{
+   eyeD:this.walk.connection.end.d??stop.d,time,speed:0,source,scheduleNow,
+   excludedIds:[this.incoming?.info?.vehicle?.id].filter(Boolean)
+  });
+ }
+ takePassing(scene){
+  const observer=this.opposing;
+  this.opposing=null;
+  return observer?.attach(scene);
+ }
  adopt(world){
   world.platformPeople=this.platformPeople;
   world.scene.add(this.platformPeople.root);
@@ -120,6 +137,8 @@ export class ArrivalView{
   this.dispose();
  }
  dispose(){
+  this.opposing?.dispose();this.opposing=null;
+  this.city?.dispose();this.city=null;
   this.platformSigns.dispose();this.platformPeople?.dispose();
   this.incoming?.people.dispose();this.incoming?.train.dispose();
   this.sun.shadow.dispose();this.headlight.shadow.dispose();

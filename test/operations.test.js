@@ -20,7 +20,15 @@ function surveyedRun(p,frame){
   });
   // Independently bound the correction at each end. A detour of the same
   // name, a new alignment or skipped stop must not silently qualify.
-  assert(marks.every(d=>Math.abs(d-marks[1])<70));
+  const mappedEastSomervilleOrigin=p.id==='Green-E-86-1'&&p.stops[0].id==='70513'&&p.stops[0].d===0&&
+    survey.id==='Green-E-C1-1'&&Math.abs(survey.stops[first].d-9758.213)<.001;
+  assert(marks.every((d,i)=>Math.abs(d-marks[1])<(i===0&&mappedEastSomervilleOrigin?88:70)));
+  if(mappedEastSomervilleOrigin){
+    // This known short shape starts in-platform. Its upstream boarding
+    // marker now follows the shared OSM footprint on both live directions.
+    const full=createMetricFrame(survey,terrain,alignment);
+    assert(frame.point(0).distanceTo(full.point(full.path.stops[first].d))<1e-6);
+  }
   assert(marks.slice(1,-1).every(d=>Math.abs(d-marks[1])<.1));
   const at=d=>{
     const k=p.stops.findIndex(s=>s.d>=d);

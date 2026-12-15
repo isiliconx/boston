@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {laneFor,signFace} from './landing-plan.js';
 import {openingAxis} from './station-openings.js';
 
 // The neutral downward eye angle follows the rider's head, not the room.
@@ -39,7 +40,22 @@ export function hallBasis(hall,end=false){
 export function framePair(frame,hall,q,end=false){
  const rail=platformBasis(frame,q),inside=hallBasis(hall,end);
  const into=inside.clone().multiply(rail.clone().invert());
- return {rail,inside,into,out:into.clone().invert()};
+ // The logical start is the first footfall on the platform. The optical
+ // join is at the far end of the station's open run. Shift *both* bases by
+ // the same displacement so neither the walk nor its inverse can jump.
+ const path=hall.path,p=hall.profile,r=p?.ramps;
+ const cut=r?q.run?.length||0:end?path?.cutEnd??0:(path?.cutStart??p?.cutStart??0);
+ let height=0;
+ if(cut){
+  if(r){
+   const lane=end?r.opposite:r.source;
+   height=lane.floor(lane.a+cut)-lane.y;
+  }else if(path)height=path.floor(end?path.limit-cut:cut)-path.floor(end?path.limit:0);
+  else height=p.floor(cut);
+  const delta=new T.Matrix4().makeTranslation(0,height,-cut);
+  rail.multiply(delta);inside.multiply(delta);
+ }
+ return {rail,inside,into,out:into.clone().invert(),cut,height};
 }
 
 const c=new T.Vector3(),view=new T.Vector3();
@@ -89,6 +105,14 @@ export function doorCamera(cam,projection,frame,bound,into){
  projection.near=cam.near;projection.far=cam.far;projection.fov=cam.fov;projection.aspect=cam.aspect;
  projection.updateMatrixWorld(true);
  projection.projectionMatrix.copy(cam.projectionMatrix);
+ // The short, open flights can see through to the second platform. A
+ // nested sightline inherits the first camera's off-axis *frustum*, not
+ // its oblique depth row. Rebuild that row before applying the next cut.
+ const depth=projection.projectionMatrix.elements;
+ if(depth[2]||depth[6]){
+  const n=projection.near,f=projection.far;
+  depth[2]=depth[6]=0;depth[10]=-(f+n)/(f-n);depth[14]=-2*f*n/(f-n);
+ }
  c.setFromMatrixPosition(bound);
  facing.set(0,0,into?-1:1).transformDirection(bound);
  p.setFromNormalAndCoplanarPoint(facing,c);
@@ -230,17 +254,17 @@ export function pickOpening(camera,frame,a,x,y){
    if(!ok(point))return;
    bestDistance=dist;best=q;
   };
-  if(r.origin.z>.01&&r.direction.z<0)hit(-r.origin.z/r.direction.z,
-   v=>Math.abs(v.x)<=q.width*.5+.109&&v.y>=-.06&&v.y<q.height+.59);
-  if(q.face&&q.depth>1.35){
-   for(const d of [-1,1]){
-    if(d*r.direction.x>=0)continue;
-    hit((d*(q.width*.5+.13)-r.origin.x)/r.direction.x,
-      v=>v.z>=-q.depth&&v.z<.01&&v.y>1.776&&v.y<2.37);
-   }
-  }else if(!q.face){
-   hit((q.width*.5-.055-r.origin.x)/r.direction.x,v=>v.z>=.08&&v.z<1.68&&v.y>2.045&&v.y<2.55);
+  if(r.direction.z>=0)continue;
+  // Resolve the actual printed row, including the two-column boards, in
+  // preference to the physical opening behind it. The opaque backs of
+  // signage are not directions and aren't clickable.
+  if(q.lanes){
+   const tag=signFace(q);
+   hit((-tag.s-r.origin.z)/r.direction.z,v=>
+    Math.abs(v.x-tag.x)<tag.w*.5&&Math.abs(v.y-tag.y)<tag.h*.5);
   }
+  if(r.origin.z>.01)hit(-r.origin.z/r.direction.z,
+   v=>Math.abs(v.x)<=q.width*.5+.053&&v.y>=-.06&&v.y<2.33&&(!q.lanes||laneFor(q,v.x)===q.key));
  }
  return best;
 }

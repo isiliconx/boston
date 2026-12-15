@@ -17,7 +17,7 @@ const styleNames={
  north:'junction',state:'junction',dwnxg:'junction',sstat:'junction',haecl:'junction',kencl:'junction',
  aqucl:'aquarium',alfcl:'porter',davis:'porter',prmnl:'civic',tumnl:'junction',asmnl:'glass'
 };
-export function visitProfile(option){
+export function visitProfile(option,connection=null){
  if(option?.kind!=='visit'||!option.steps?.length||!option.threshold||!option.returnSteps?.length)
   throw Error('A visit requires an out-and-back station pathway.');
  const id=option.stationId.slice(6),paid=option.access==='fare',glx=['mdftf','balsq','mgngl','gilmn','lech','unsqu'].includes(id);
@@ -31,6 +31,7 @@ export function visitProfile(option){
  const porter=hasPorterFlight(option);
  const half=porter?1.153:style==='path'?1.56:deep?2.1:wide?2.03:old?1.64:1.83;
  const room=section?.room??(paid?(wide?6.26:old?4.92:5.35):glx?4.24:3.75);
+ const joined=connection?.start?.run;
  const rise=.171,run=porter ? .292 : .302,pieces=[];
  let y=0,s=0,metric=0,stairs=0;
  const add=(length,risers=0,edge=null)=>{
@@ -41,9 +42,10 @@ export function visitProfile(option){
   pieces.push({s0:s,s1:s+length,y0:y,y1:y+climb,d0:metric,d1:metric+delta,risers,edge});
   s+=length;y+=climb;metric+=delta;stairs+=Math.abs(risers);
  };
+ const first=joined?.steps?option.steps.findIndex(e=>e.mode===2):-1;
  for(const [i,e]of option.steps.entries()){
   if(e.mode===2){
-   if(!s)add(3.65);
+   if(!s)add(joined?.steps?joined.lead:3.65);
    if(pieces.at(-1).risers)add(1.85);
    // Multiple flights are separated by landing slabs; the sum never
    // gains or loses a step when an odd number is split.
@@ -56,7 +58,7 @@ export function visitProfile(option){
   }else{
    const dist=e.distanceMeters??6;
    const compressed=clamp(Math.sqrt(dist)*(i===0?1.08:1.42),i===0?3.8:2.05,11);
-   add(compressed,0,e);
+   add(i<first?joined.lead/first:compressed,0,e);
   }
  }
  if(pieces.at(-1).risers)add(1.8);
@@ -77,14 +79,40 @@ export function visitProfile(option){
  // barrier remains between the walking eye and anything outside fare control.
  const lateral=d=>half-.54+(room-half-.40)*smooth((at(d)-hall-.37)/2.40);
  const shaft=porterFlight(option,pieces);
- return {pieces,shaft,style,id,paid,glass,wide,deep,old,glx,end,hall,gate,rear,depth,half,room,rise,run,
+ const cutStart=joined?.length??0;
+ return {pieces,shaft,cutStart,style,id,paid,glass,wide,deep,old,glx,end,hall,gate,rear,depth,half,room,rise,run,
    stairs,top:y,length,at,eye,floor,lateral,pieceAt,surface:!paid||style==='riverside',ceiling:old?3.08:deep?3.85:3.34,
    sign:option.title,exitOnly:option.threshold.mode==='exit-only',
    roomHeight:section?.height??craft?.height??(style==='civic'?6.62:style==='wellington'?3.66:style==='braintree'?4.22:glass?5.04:style==='truss'?5.8:wide?3.92:3.28)};
 }
 
+function groundMotion(state,{dt,forward,right,pan,brisk}){
+ const route=state.hall.profile.publicFootpath;
+ const old=state.step,before=state.x,manual=Math.hypot(forward,right);
+ if(manual>.06){state.auto=false;state.turning=false}
+ const grade=route.at(old).risers;
+ const pace=grade?(brisk?1.53:1.07):brisk?2.56:state.auto?1.73:1.59;
+ const gain=pace/Math.max(1,manual);
+ // Head orientation follows the same turning tangent as the rail-to-platform
+ // controller, so W stays along a bend and doesn't throw the player sideways.
+ const ds=state.auto?(state.back?-1:1)*pace:(Math.sin(pan)*right+Math.cos(pan)*forward)*gain;
+ const dx=state.auto?-clamp(before*3,-pace,pace):(Math.cos(pan)*right-Math.sin(pan)*forward)*gain;
+ let step=clamp(old+dt*ds,0,route.total);
+ const x=before+dt*dx;
+ if(Math.abs(x)>route.lane(step)&&Math.abs(before)>route.lane(step)&&step<old)step=old;
+ const width=route.lane(step);
+ state.x=clamp(x,-width,width);state.step=step;
+ const end=step>=route.total-.001;
+ const first=end&&!state.visited;
+ if(end){state.auto=false;state.back=false;state.visited=true}
+ state.atGate=end;
+ return {first,displacement:Math.hypot(step-old,state.x-before),
+  outcome:step<=.0001&&ds<-.05?'return':null};
+}
+
 export function exploreMotion(state,{dt,forward=0,right=0,pan=0,brisk=false}){
  const {profile:profile,length}=state.hall;
+ if(profile.publicFootpath)return groundMotion(state,{dt,forward,right,pan,brisk});
  if(profile.ramps)return rampMotion(state,{dt,forward,right,pan,brisk});
  if(profile.shaft){
   state.shaftClock=(state.shaftClock||0)+dt;
@@ -112,7 +140,7 @@ export function exploreMotion(state,{dt,forward=0,right=0,pan=0,brisk=false}){
   if(boarding)return boarding;
  }
  const w=state.sourceLimit==null?profile.lateral(next):
-  Math.min(profile.lateral(next),state.sourceLimit+Math.max(0,next-.14)*.66);
+  Math.min(profile.lateral(next),state.sourceLimit+Math.max(0,next-(state.sourceApron??.14))*.66);
  if(Math.abs(x)>w+.001&&next<before)next=before;
  const width=next===before&&state.sourceLimit!=null?Math.max(w,Math.abs(x)):w;
  state.x=clamp(localX,-width,width);state.step=next;
