@@ -77,7 +77,10 @@ function trailTo(p,r,back){
   if(!path.length||metres(path.at(-1),target)>.002)path.push(target);
   return path;
  }
- return graph.plan(r.point,target);
+ const suggested=graph.plan(r.point,target);
+ if(!p.navigation)return suggested;
+ if(suggested.length&&suggested.every((q,i)=>p.navigation.clear(suggested[i-1]??r.point,q)))return suggested;
+ return p.navigation.route(r.point,target);
 }
 export function streetMotion(s,{dt,forward=0,right=0,pan=0,tilt=0,brisk=false}){
  const r=s.street,p=s.hall.streetProfile;
@@ -132,7 +135,8 @@ export function streetMotion(s,{dt,forward=0,right=0,pan=0,tilt=0,brisk=false}){
   const v=dt*gain/Math.max(1,Math.hypot(forward,right));
   const dir=pan-p.heading(p.heel);
   const inc=p.local(v*(Math.cos(dir)*right-Math.sin(dir)*forward),v*(Math.sin(dir)*right+Math.cos(dir)*forward));
-  const next=graph.limit([point[0]+inc[0],point[1]+inc[1]]);
+  const want=[point[0]+inc[0],point[1]+inc[1]];
+  const next=p.navigation?p.navigation.move(point,want):graph.limit(want);
   let u=p.home(next),from=p.home(point);
   if(u.s<0&&from.s>=-.025&&Math.abs(u.x)<.379&&u.s<from.s){
    r.stage='entry';r.d=p.travel;r.x=u.x;s.back=true;r.arrived=-1;r.age=0;

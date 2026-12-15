@@ -1,8 +1,10 @@
+import {streetBand,streetRect} from './street-navigation.js';
+import {stateSurvey} from './landmark-state-survey.js';
 import {congressCorner} from './landmark-state-corner.js';
 
 import {print,stateNoise} from './landmark-state-materials.js';
 import {at,angle,buildStateHouse} from './landmark-state-house.js';
-import {stateGround,stateCanyon} from './landmark-state-canyon.js';
+import {stateGround,stateCanyon,stateIsland,stateSidewalks} from './landmark-state-canyon.js';
 import {stateFrontage} from './landmark-state-frontage.js';
 import {stateStreetFinish,stateSignal} from './landmark-state-street-detail.js';
 
@@ -11,6 +13,20 @@ const entrance=[0,0], heel=[-.15,-2.22], sidewalk=[-2.03,-3.20], corner=[4.64,-2
  balcony=[11.27,2.98], marker=[12.92,5.04], markerView=[15.8,7.55], panorama=[23.08,-19.4];
 export const district={
  id:'state',out:north,width:1.07,
+ navigation:()=>({
+  surfaces:[stateIsland,...stateSidewalks,
+   streetBand([0,.65],[-.251,-4.56],1.05),streetRect(17.17,-14.3,21.53,-5.6),
+   streetRect(-3.26,-12.32,1.79,-3.5),streetBand([22,1.9],[45,1.9],2.63),
+   streetRect(-44.8,7.08,-34.75,14.1),streetRect(-27.1,15.2,-21.1,23.2)],
+  solids:[
+   streetRect(-32.1,-.23,-1.15,12.17).map(q=>at(...q)),
+   streetRect(1.15,-.23,2.72,12.17).map(q=>at(...q)),
+   // The north door stands open, but the building beyond belongs to the museum.
+   streetRect(-1.15,.61,1.15,12.17).map(q=>at(...q)),
+   ...stateSurvey.filter(([,h,,poly])=>h>=45||
+    Math.hypot(poly.reduce((a,p)=>a+p[0]/poly.length,0),poly.reduce((a,p)=>a+p[1]/poly.length,0))<=492).map(([,h,,poly])=>poly)
+  ]
+ }),
  route:[entrance,heel,sidewalk,corner,[6.25,.21],balcony,[13.98,4.15],[16.2,6.37],markerView,
   [17.7,5.31],[19.0,1.21],[19.5,-4.7],[19.2,-9.5],[18.6,-14.3],panorama],
  paths:[

@@ -1,4 +1,5 @@
 import {PlatformPA} from './platform-pa.js';
+import {KendallStation,isKendall} from './kendall-station.js';
 import {stationStart} from './station-entry.js';
 import {doorways} from './walking.js';
 import {isBowdoinRelease,bowdoinDoorState,stepBowdoinDoors} from './bowdoin-doors.js';
@@ -37,7 +38,7 @@ export class Journey{
  get outside(){return this.a.outside}
  get boardable(){return this.a.canCross}
  get current(){return this.island?.selected?this.island.info:this.info}
- get allowSkip(){return this.outside&&!this.transfers.active&&!this.live&&this.current?.eta>Math.max(41,(this.current?.shuntLead||0)+4)&&!this.a.cross&&!this.a.target&&!this.g.paused}
+ get allowSkip(){return this.outside&&!this.w.siteState&&!this.transfers.active&&!this.live&&this.current?.eta>Math.max(41,(this.current?.shuntLead||0)+4)&&!this.a.cross&&!this.a.target&&!this.g.paused}
  get running(){return this.a.active}
  get original(){
   const r=this.g.run;
@@ -49,7 +50,7 @@ export class Journey{
   for(const name of ['control','views','pause','rate'])show(name);
   for(const name of ['movePad','onFoot','nextTrain'])show(name,false);
  }
- dispose(){this.transfers.dispose();this.abort.abort();this.clear();this.resetHUD();this.wait=null}
+ dispose(){this.w.kendall?.dispose();this.transfers.dispose();this.abort.abort();this.clear();this.resetHUD();this.wait=null}
  clear(){
   this.buttons.clear();this.joy={right:0,forward:0};this.pointer=null;
   $('moveKnob').style.transform='';
@@ -110,7 +111,7 @@ export class Journey{
   const {a,w,g}=this,r=g.run;
   if(!a.active)return;
   a.ownCar=w.train.cars[a.car];
-  if(this.transfers.active){a.sync(null);return}
+  if(this.transfers.active||w.siteState){a.sync(null);return}
   if(this.outside&&this.island){
    const island=this.island;
    if(!a.cross&&!a.target?.alight){
@@ -144,6 +145,7 @@ export class Journey{
  }
  interact(){
   if(this.g.paused){toast('Resume to move.');return}
+  if(this.w.siteState){this.w.kendall?.interact();return}
   if(!this.a.active)this.stand();
   if(this.a.target?.platformWalk&&this.a.canCross)this.a.cancel();
   if(this.a.rest){this.chooseSeat(true);return}
@@ -174,6 +176,7 @@ export class Journey{
   g.guideDismissed=true;g.dirty=true;
  }
  action(name,button){
+  if(name==='kendallAction'){this.w.kendall?.interact();this.g.dirty=true;return true}
   if(this.transfers.action(name,button)){this.g.dirty=true;return true}
   const {g,a}=this;
   if(name==='walk'){
@@ -189,6 +192,8 @@ export class Journey{
  }
  key(e){
   const k=e.key.toLowerCase(),{g,w,a}=this;
+  if(w.siteState&&k==='e'){e.preventDefault();if(!e.repeat)this.interact();return true}
+  if(w.siteState&&['t','r','v','g','i'].includes(k)){e.preventDefault();return true}
   if(this.transfers.key(e))return true;
   if(!a.active){
    if(!g.run.automatic||w.view!=='passenger'||!['w','arrowup','g','e'].includes(k))return false;
@@ -224,6 +229,11 @@ export class Journey{
   this.wait=this.service.wait({run:r,stop:this.atStation,mode:live?'live':'schedule',
     departedId:r.vehicle.id,now:input.now,scheduleNow:this.scheduleNow});
   this.transfers.reset();this.prepareIsland(input);
+  if(isKendall(a.station)){
+    if(!w.kendall){
+      w.kendall=new KendallStation(this);w.city.useKendall?.(w.kendall.plan);
+    }
+  }
   this.terminalClear=null;
   this.gone=false;this.mutedOld=false;this.exitedAt=this.elapsed;
   g.caption=null;g.pending.length=0;
@@ -280,7 +290,7 @@ export class Journey{
       Math.abs(r.d-this.atStation.d)>r.tolerance||r.terminal||w.departedDisposed||
       this.live&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE){toast(hint.missed);return}
   }
-  this.clear();a.accept(event);w.carIndex=a.car;this.transfers.reset();
+  this.clear();a.accept(event);w.carIndex=a.car;w.kendall?.dispose();w.city.useKendall?.(null);this.transfers.reset();
   w.setReturning(null);this.island=null;this.wait=null;this.info=null;this.terminalClear=null;this.gone=false;this.mutedOld=false;
   g.guideDismissed=true;g.lastChange=g.run.clock;g.windowSide=w.windowDrop=0;w.zoom=1;
   this.refresh();g.renderStatic();
@@ -288,6 +298,7 @@ export class Journey{
  serviceStep(dt,input,seek=0){
   const {w,g,wait}=this,r=g.run;
   if(!wait)return;
+  w.kendall?.inputs(dt,input);
   let terminal=this.terminalClear;
   if(terminal?.run!==r)terminal=null;
   if(!terminal&&!this.gone&&!this.live&&this.outside&&!this.a.cross&&!w.departedDisposed){
@@ -315,7 +326,7 @@ export class Journey{
    w.setReturning(back.info,back.frame);
   }
   const output=this.current;
-  if(!this.transfers.active){
+  if(!this.transfers.active&&!w.siteState){
    const announcement=this.platformPA.next(output);
    if(announcement)g.event(announcement);
   }
@@ -348,6 +359,7 @@ export class Journey{
     if(f===1)this.turnAt=null;
    }
   }
+  if(w.kendall?.motion(dt,input,this.buttons.has('shift')))return;
   if(this.transfers.active){this.transfers.motion(dt,input);return}
   if(a.rest){
    if(a.rest.phase==='seated'&&Math.hypot(input.forward,input.right)>.2&&!rise(w)){this.clear();toast('Wait for the aisle to clear.')}
@@ -361,6 +373,7 @@ export class Journey{
   }
   const before=a.outside?{x:a.x,d:a.d}:null;
   const {pan,outcome}=a.go(dt,{...input,pan:w.pan,brisk:this.buttons.has('shift')});w.pan=pan;
+  if(!outcome&&before&&w.kendall?.tryEnter(input))return;
   if(!outcome&&before&&this.transfers.walkIn(before,input))return;
   if(before)this.transfers.seeOpening(dt);
   if(!outcome)return;
@@ -464,6 +477,7 @@ export class Journey{
   show('quickOff',!a.active&&g.world.view==='passenger'&&r.automatic&&r.commandOpen);
   if(!a.active)return;
   const outside=a.outside,closest=a.closest,info=this.current;
+  if(this.w.siteState){this.w.kendall.hud();return}
   if(this.transfers.active){this.transfers.hud();return}
   if(outside){this.transfers.button();this.transfers.refreshBoard()}
   show('seatRide',!!a.rest||!!availableSeat(this.w));

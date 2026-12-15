@@ -1,3 +1,4 @@
+import {streetRect,streetBand} from './street-navigation.js';
 import {serviceCourt} from './landmark-wharf-court.js';
 import {windTexture,harborWind,harborMirrorCache} from './harbor-wind.js';
 import {compactWharfKit} from './landmark-wharf-batch.js';
@@ -11,6 +12,20 @@ import {harborBoats,harborFixtures,waterfrontStreetProps} from './landmark-wharf
 const route=[[0,0],[-3.5,.74],[-5,4.8],[-1.2,7.9],[7.8,6.2],[16.5,4.6],[24,-1.7],[36,-5],[46,3.9],[54,11.5],[65,7.5],[71,-2.6],[85,-3.3],[108,-8],[126,-12],[147,-17],[153,-18.2],[175,-22.4],[197,-26.7],[220,-32.4],[247,-38.5],[268,-43.4],[289,-48.5],[306,-53.0],[303,-62.5]];
 export const district={
  id:'wharf',out:[-.978,.208],route,width:2.35,
+ navigation:()=>({
+  // The land under the high-detail harborwalk. The short band at the
+  // threshold covers the open headhouse's landing, not the stair hole.
+  surfaces:[wharf,approach,marriottPlaza,aquariumPlaza,terrace,dockTop,
+   streetBand([2.3,-.48],[-4.4,.94],1.18),streetBand([-3.5,.74],[-5,4.8],3.1),
+   streetBand([-5,4.8],[7.8,6.2],3.45),streetBand([7.8,6.2],[22,4.6],4.2)],
+  solids:[
+   streetRect(0,-36,136.5,0).map(([u,v])=>along(-4,-9,u,v)),
+   streetRect(0,-11.4,24.4,0).map(([u,v])=>along(165.1,-33.1,u,v)),
+   streetRect(-2.575,-5.885,.075,-1.555).map(([u,v])=>along(165.1,-33.1,u,v)),
+   streetRect(0,-19.9,71.05,0).map(([u,v])=>along(195.2,-33.4,u,v)),
+   streetRect(4,-9.5,84,33.5).map(([u,v])=>along(140,59,u,v)),
+  ]
+ }),
  paths:[
   {points:[[36,-5],[37,1],[38,7],[42,14],[48,17],[60,19],[70,15],[72,4],[71,-2.6]],width:2},
   {points:[[60,19],[63,33],[64,48],[70,66],[84,77],[105,83],[118,85],[124,85]],width:2.25},
@@ -30,7 +45,12 @@ export const district={
 const wharf=[[80,37],[83,37],[84,16],[87,16],[86,5],[325,-41],[321,-65],[326,-66],[323,-91],[256,-80],[258,-70],[209,-59],[204,-75],[201,-74],[196,-80],[193,-88],[192,-97],[174,-98],[165,-103],[101,-91],[98,-97],[80,-94]];
 const mainland=[[-1100,-650],[80,-650],[80,-295],[70,-222],[69,-136],[80,-94],[80,37],[83,61],[202,37],[261,25],[267,54],[259,78],[243,96],[223,91],[176,101],[169,93],[147,99],[115,103],[109,109],[122,173],[181,166],[205,271],[146,318],[170,450],[155,660],[-1100,660]];
 const northPier=[[82,-235],[93,-245],[173,-210],[182,-181],[301,-214],[297,-229],[241,-217],[236,-242],[211,-253],[81,-306]];
-const along=(lx,lz,u,v)=>[lx+u*.978+v*.208,lz-u*.208+v*.978];
+const along=(lx,lz,u,v)=>[lx+u*.9781476+v*.2079117,lz-u*.2079117+v*.9781476];
+const terrace=[[-24,-8],[95,-31],[278,-67],[274,-46],[90,-8],[22,6],[-23,10]];
+const marriottPlaza=[[14,10],[83,-5],[84,13],[78,31],[45,35],[35,23],[12,25]];
+const aquariumPlaza=[[51,18],[72,17],[76,42],[83,60],[123,49],[141,62],[142,88],[79,93],[62,72],[48,57]];
+const dockTop=[[268,-44],[295,-79],[323,-87],[325,-65],[321,-65],[324,-42],[292,-36]];
+const approach=[[-11,-7],[13,-8],[36,-14],[71,-22],[82,-23],[80,37],[62,39],[50,23],[24,12],[-11,12]];
 
 // World-meter UVs so seams and board widths do not stretch on triangulated polygons.
 function flat(k,poly,y,mat,us=1,vs=1,turn=0){
@@ -145,11 +165,11 @@ export function buildDistrict(k){
  // Waterfront top is a true polygon: water can never cover the walk, and the slip is open.
  flat(k,mainland,-.039,m.paving,3.1,3.1,.19);
  flat(k,wharf,-.029,m.paving,3.1,3.1,.208);flat(k,northPier,-.01,m.paving,4.2,3.1,.19);
- const terrace=[[-24,-8],[95,-31],[278,-67],[274,-46],[90,-8],[22,6],[-23,10]];
+
  flat(k,terrace,.001,m.pavers,2.7,2.6,.208);
- flat(k,[[14,10],[83,-5],[84,13],[78,31],[45,35],[35,23],[12,25]],-.003,m.pavers,2.7,2.6,.208);
- flat(k,[[51,18],[72,17],[76,42],[83,60],[123,49],[141,62],[142,88],[79,93],[62,72],[48,57]],-.002,m.pavers,2.7,2.6,.208);
- const dockTop=[[268,-44],[295,-79],[323,-87],[325,-65],[321,-65],[324,-42],[292,-36]];
+ flat(k,marriottPlaza,-.003,m.pavers,2.7,2.6,.208);
+ flat(k,aquariumPlaza,-.002,m.pavers,2.7,2.6,.208);
+
  flat(k,dockTop,.001,m.plaza,3.35,3.35,.208);
  flat(k,[[-31,-216],[-60,-143],[-15,-84],[69,-80],[69,-180],[62,-210]],.018,m.mulch,3.3,3.3,.208);
  // Two street surfaces and separation at the quiet, short service segment by the ferry terminal.

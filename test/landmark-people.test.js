@@ -21,7 +21,7 @@ test('riders round district corners inside each walkable corridor with no loopin
    for(let u=.048;u<walk.cycle*2+.048;u+=.048){
     const x=walk.sample(u);
     const pass=graph.nearest(x.at);
-    assert(pass.d<pass.e.r-.18,district.id+' '+id+' leaves its pavement');
+    assert(walk.nav?walk.nav.passable(x.at,.22):pass.d<pass.e.r-.18,district.id+' '+id+' leaves its pavement');
     const motion=Math.hypot(x.at[0]-old.at[0],x.at[1]-old.at[1]);
     assert(motion<.074,district.id+' '+id+' jumps '+motion);
     const turn=Math.abs(wrapAngle(x.yaw-old.yaw));
@@ -30,7 +30,9 @@ test('riders round district corners inside each walkable corridor with no loopin
     if(x.speed===0&&old.speed===0){assert(motion<1e-7);idle+=.048}
     old=x;
    }
-   assert(idle>4.20);assert(high>1.0);assert(meters>walk.length*3.6);
+   if(walk.nav){assert.equal(idle,0);assert(meters>walk.length*1.96);}
+   else{assert(idle>4.20);assert(meters>walk.length*3.6);}
+   assert(high>1.0);
    assert.deepEqual(walk.sample(0).at,walk.sample(walk.cycle).at);
   }
  }
@@ -147,5 +149,27 @@ test('new chat pairs have elbow room along the public walks at every quality tie
    const a=graph.nearest(p.view.at);
    assert(a.d<a.e.r+.12,district.id+' chat pair must stay on public walking surface');
   }
+ }
+});
+
+test('continuous pedestrian circuits stay distinct from the player itinerary at an unchanged cast budget',()=>{
+ const expected={common:[8,13,13,2],state:[9,13,13,1],copley:[8,14,18,2],wharf:[8,13,13,2]};
+ for(const district of places)for(const [i,quality] of ['low','medium','high'].entries()){
+  const {cast,graph}=sceneWalks(district,quality),[low,medium,high,count]=expected[district.id];
+  const circling=cast.filter(p=>p.walk?.nav);
+  assert.equal(cast.length,[low,medium,high][i]);
+  assert.equal(circling.length,count);
+  let offGuide=0;
+  for(const {walk} of circling){
+   let min=Infinity,max=0;
+   for(let t=0;t<walk.cycle;t+=.1){
+    const x=walk.sample(t);
+    min=Math.min(min,x.speed);max=Math.max(max,x.speed);
+    assert(walk.nav.passable(x.at,.35));
+    if(graph.nearest(x.at).score>1)offGuide++;
+   }
+   assert(max-min>.32&&min>.6&&max<1.53,'a varied ordinary stride');
+  }
+  assert(offGuide>12,'show distinct sidewalk and plaza activity');
  }
 });

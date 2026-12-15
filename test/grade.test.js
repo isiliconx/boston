@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createMetricFrame,sectionAt} from '../src/geometry.js';
+import {createMetricFrame,sectionAt,kendallBridgeApproach} from '../src/geometry.js';
 import {getTerrain} from '../src/city-terrain.js';
 import {platformHalfLength} from '../src/station-profiles.js';
 import {Run,scenario} from '../src/service.js';
@@ -30,7 +30,7 @@ test('Grade fit preserves all XY, protected elevated/street heights and low plat
       const a=f.point(d),b=base.point(d),type=sectionAt(f.path,d).type;
       assert.equal(a.x,b.x);assert.equal(a.z,b.z);
       assert.ok(Math.abs(a.y-f.point(d+1).y)<.047,path.id+' rail grade at '+d);
-      if(['bridge','street','viaduct'].includes(type))assert.equal(a.y,b.y,path.id+' preserved '+type);
+      if(['bridge','street','viaduct'].includes(type)&&![-1,0,1].some(o=>kendallBridgeApproach(f.path,d+o,f.point(d+o).x)))assert.equal(a.y,b.y,path.id+' preserved '+type);
     }
     for(const s of f.path.stops){
       if(!separated(sectionAt(f.path,s.d).type))continue;
@@ -44,7 +44,7 @@ test('Grade fit preserves all XY, protected elevated/street heights and low plat
   assert.ok(checked>400);
 });
 
-test('Kendall/MIT can start in P1 and decelerate in B1 on both Red branches both ways',()=>{
+test('Kendall/MIT shares a covered level datum and can start in P1 and decelerate in B1 on both Red branches both ways',()=>{
   for(const id of ['Red-3-0','Red-3-1','Red-1-0','Red-1-1']){
     const p=getPath(id),f=frameFor(p),i=p.stops.findIndex(s=>s.name==='Kendall/MIT'),d=f.path.stops[i].d;
     const old=createMetricFrame(p,terrain,alignment,{fitStationGrades:false});
@@ -57,7 +57,9 @@ test('Kendall/MIT can start in P1 and decelerate in B1 on both Red branches both
       }
       return min;
     };
-    assert.ok(cover(f)>cover(old)+.2,id+' minimum platform cover improved');
+    assert.ok(cover(f)>6.75,id+' minimum modeled platform cover');
+    for(let offset=-68;offset<=68;offset++)assert.ok(Math.abs(f.point(d+offset).y+6.42)<1e-8,id+' physical deck at '+offset);
+    if(p.direction===1)assert.ok(cover(f)>cover(old)+.2,id+' improved cover on the previously shallow track');
     const run=launch(p,f,i);
     assert.equal(run.launchNotch,1);
     run.setLever(1);run.advance(4);

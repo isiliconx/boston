@@ -105,7 +105,7 @@ export function urbanPlanting({batch,held,quality}){
   if(twigs.map){twigs.map.repeat.set(1,1.6);twigs.map.needsUpdate=true}
   const atlas=scan??leafSpray();
   if(atlas)atlas.anisotropy=6;
-  leaf=new T.MeshStandardMaterial({map:atlas,color:photographic?0xe9edd0:0xc3cca4,alphaTest:photographic?.327:.39,side:T.DoubleSide,roughness:.78,alphaToCoverage:fine});
+  leaf=new T.MeshStandardMaterial({map:atlas,color:photographic?0xe9edd0:0xc3cca4,alphaTest:photographic?(low?.26:.31):.37,side:T.DoubleSide,roughness:.91,alphaToCoverage:fine});
   leaf.shadowSide=T.DoubleSide;
   leaf.onBeforeCompile=shader=>{
    shader.uniforms.breeze=clock;shader.uniforms.districtSeason=season;shader.uniforms.districtWinter=winter;
@@ -127,12 +127,12 @@ export function urbanPlanting({batch,held,quality}){
       #include <map_fragment>
       float f=foliagePhase.x;
       float autumn=smoothstep(f*.47,.62+f*.38,districtSeason);
-      vec3 summer=mix(vec3(.89,.94,.88),vec3(1.07,1.06,.88),f);
+      vec3 summer=mix(vec3(.84,.91,.89),vec3(1.06,1.025,.87),f);
       vec3 shade=mix(summer,mix(vec3(1.58,.82,.46),vec3(1.38,1.26,.47),f),autumn);
-      diffuseColor.rgb*=shade*(.76+.32*foliagePhase.y+.17*foliagePhase.z);
+      diffuseColor.rgb*=shade*(.70+.31*foliagePhase.y+.14*foliagePhase.z);
       // Limited transmission preserves dark gaps. It is not a glow layer:
       // only the underside gets a little extra scattered green.
-      totalEmissiveRadiance+=diffuseColor.rgb*(.072+(!gl_FrontFacing?.112:.027))*(.66+foliagePhase.z*.34);
+      totalEmissiveRadiance+=diffuseColor.rgb*(.046+(!gl_FrontFacing?.092:.023))*(.66+foliagePhase.z*.34);
     `);
   };
  }

@@ -61,7 +61,7 @@ export class ArrivalView{
   queuePrograms(world.renderer,scene,world.camera,target,models);
   if(!world.optics)queuePrograms(world.renderer,scene,world.camera,null,models);
  }
- update(world,camera,{time,night,weather}){
+ update(world,camera,{time,night,weather,limitStage=false}){
   const {scene,walk,rail,tunnel}=this,{stop,frame,wait,nav}=walk.target;
   const info=wait.output,wet=weather==='rain'&&!tunnel?1:0;
   const eye=camera.position,mode='platform',reduced=world.reduced;
@@ -74,7 +74,7 @@ export class ArrivalView{
   scene.environmentRotation.y=world.scene.environmentRotation.y;
   // Only the active stop and its approaches are needed through this opening.
   // For a skipped QA frame, finish any missed staging now.
-  while(rail.stageNext(stop.d)){}
+  if(!limitStage)while(rail.stageNext(stop.d)){}
   if(!this.ready){
    for(const c of rail.active)c.entity.update?.({night,wet,time,d:stop.d,eyeD:stop.d});
    this.ready=true;

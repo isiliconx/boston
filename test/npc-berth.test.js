@@ -223,7 +223,7 @@ test('an open station portal mouth stays clear of stationary queues and through 
  const {nav}=fixture();
  const {passengerSpans}=await import('../src/platform-people.js');
  let probed=0;
- for(const p of nav.portals.filter(p=>p.mouth&&p.side===nav.preferredSide)){
+ for(const p of nav.queueOpenings.filter(p=>p.mouth&&p.side===nav.preferredSide)){
   const m=p.mouth,d=(m.minD+m.maxD)*.5;
   for(const [lo,hi] of passengerSpans(nav,d,p.side))assert(hi<m.minX||lo>m.maxX);
   probed++;

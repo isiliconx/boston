@@ -1,3 +1,4 @@
+import {kendallQueueMouths} from './kendall-layout.js';
 import {liftBay,miniHighRange,rampFloor} from './trolley-access.js';
 import {pccColumns} from './station-loops.js';
 import {platformOpenings} from './station-openings.js';
@@ -167,7 +168,7 @@ export function platformNavigation({route,stop,type,frame,direction=frame?.path?
         minD,maxD,minX:Math.min(low,high)-(preferredSide<0?.286:.046),maxX:Math.max(low,high)+(preferredSide>0?.286:.046),yMin:y,yMax:y+1.72});
     }
   }
-  const portals=platformOpenings({route,stop,frame,platforms,start,end,obstacles,y,type,p});
+  const portals=stop.parentId==='place-knncl'&&route==='Red'?[]:platformOpenings({route,stop,frame,platforms,start,end,obstacles,y,type,p});
   const rampFurniture=rampFurnitureZones(portals);
   for(let i=obstacles.length-1;i>=0;i--)
     if(movableLandingFurniture.has(obstacles[i].kind)&&intersectsRampFurniture(rampFurniture,obstacles[i]))obstacles.splice(i,1);
@@ -229,5 +230,6 @@ export function platformNavigation({route,stop,type,frame,direction=frame?.path?
     }
     return best;
   }
-  return {start,end,walkEnd,mini,...release,portals,rampFurniture,length:2*half,street:!!p.street,preferredSide,sides,obstructions:obstacles,sample,floorAt,canStand,clamp,walkSpans};
+  const queueOpenings=stop.parentId==='place-knncl'&&route==='Red'?kendallQueueMouths(frame,stop,preferredSide,sample):portals;
+  return {start,end,walkEnd,mini,...release,portals,queueOpenings,rampFurniture,length:2*half,street:!!p.street,preferredSide,sides,obstructions:obstacles,sample,floorAt,canStand,clamp,walkSpans};
 }

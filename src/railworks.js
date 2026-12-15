@@ -1120,5 +1120,26 @@ export class RailScene{
     if(!c.entity)return;
     this.scene.remove(c.entity.group);c.entity.dispose?.();c.entity=null;this.active.delete(c);
   }
+  takeStation(id){
+    const c=[...this.active].find(c=>c.kind==='station'&&c.entity?.group.userData.station?.parentId===id);
+    if(!c)return null;
+    const e=c.entity;c.entity=null;this.active.delete(c);return e;
+  }
+  adoptStation(stop,entity){
+    if(!entity)return false;
+    const c=this.chunks.find(c=>c.kind==='station'&&c.a<stop.d&&c.b>stop.d);
+    if(!c){this.scene.add(entity.group);return false;}
+    if(c.entity)this.drop(c);
+    // The old group still represents both native decks. Keep its fixed
+    // furniture, walls and light objects; map the new viewer chainage.
+    const p=entity.group.userData.station;
+    const delta=p.d;
+    const from=p.direction;
+    p.id=stop.id;p.d=stop.d;p.direction=this.path.direction;
+    const update=entity.update;
+    entity.update=state=>update({...state,d:delta+(from===this.path.direction?1:-1)*((state.d??stop.d)-stop.d)});
+    c.entity=entity;this.scene.add(entity.group);this.active.add(c);
+    return true;
+  }
   dispose(){for(const c of this.active)this.drop(c)}
 }

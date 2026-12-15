@@ -1,3 +1,4 @@
+import {streetBand,streetRect} from './street-navigation.js';
 import {dartmouthCurb,roadAxis} from './landmark-copley-curb.js';
 import {copleyCars,boylstonAt} from './landmark-copley-traffic.js';
 import {copleyBuildings} from './landmark-copley-buildings.js';
@@ -11,9 +12,44 @@ const xy=(u,v)=>[c*u+s*v,-s*u+c*v];
 const points=a=>a.map(([u,v])=>xy(u,v));
 const f=(x,z)=>[c*x-s*z,s*x+c*z];
 const august=f(81.8712,8.7769),library=[51,45],plaza=[94,57],fountain=[134.4,23.5],church=[162.2,62.5];
+const sidewalks=[
+ [[-266,boylstonAt(-266)+9.2],[55,boylstonAt(55)+9.2],[53,82],[-266,71.6]],
+ [[69,boylstonAt(69)+9.2],[246,boylstonAt(246)+9.2],[242.3,92.3],[67,83.4]],
+ [[-266,boylstonAt(-266)-9.2],[58,boylstonAt(58)-9.2],[60,-105],[-266,-105]],
+ [[70,boylstonAt(70)-9.2],[247,boylstonAt(247)-9.2],[253,-110],[73,-110]],
+ [[258,boylstonAt(258)+9.2],[415,boylstonAt(415)+9.2],[415,106],[253,93.5]],
+ [[67,94.5],[241,104.1],[240,242],[58,242]],
+ [[-265,83.9],[53,94],[49,244],[-265,244]]
+];
+const plan=(x,y)=>[61.5+(x-447)*.106,-7+(y-240)*.106+(x-447)*.0042];
+const plazaOutline=[[534,371],[706,357],[1154,375],[1329,394],[1525,365],[1794,370],[2050,353],[2057,446],[1845,560],[1540,708],[1371,1081],[646,1039],[535,968],[521,640]];
+const grove=[[632,528],[866,446],[1103,591],[1073,741],[653,626]];
+const pool=[[139.7,20.7],[161.4,21.3],[161.2,27.22],[154.8,31.5],[145.8,31.06],[139.73,26.98]];
+const facadeRect=(x,z,a,u0,v0,u1,v1)=>streetRect(u0,v0,u1,v1).map(([u,v])=>[x+Math.cos(a)*u+Math.sin(a)*v,z-Math.sin(a)*u+Math.cos(a)*v]);
+// Surrounding façades are not explorable interiors. Footprints use the
+// rendered face/structure origins in landmark-copley-buildings.js.
+const buildingsWalk=[
+ facadeRect(32.55,45.3,Math.PI/2-.055,-35.95,-69.5,35.95,0),
+ facadeRect(174.1,65.25,-Math.PI/2-.048,-15,-43.99,15,-4.81),
+ facadeRect(174.1,65.25,-Math.PI/2-.048,-19.49,-37.55,18.61,-14.85),
+ [[160.7,106.6],[172.2,107.2],[174.6,112.8],[178.6,107.5],[196.5,108.5],[231.4,189.5],[219.9,189],[217.4,183.6],[213.8,188.5],[195.6,187.7]]
+];
+const crossings=[
+ streetRect(51,7.15,73.4,12.9),streetRect(48,-16,53.3,9.2),
+ streetRect(72.5,-16,77.6,12.9),
+ streetRect(48,77.3,74.8,82.9),streetRect(49,96,74,101.25),
+ streetRect(45.4,80.4,50.7,100.5),streetRect(68.5,80.9,73.8,101)
+];
 export const district={
  id:'copley',out:xy(1,0),width:1.55,
- route:points([[0,0],[5,0],[14,.95],[25,2.1],[42,3],[50,11],library,[51,11],[72,10],[74,33],august,[81,51],plaza,[113,55],[126,47],[132.2,37.8],[133.4,32.4],fountain,[135.9,34.4],[150.9,36.8],[160,40],[163.5,49],church]),
+ navigation:()=>({
+  // Only the modeled square precinct and adjacent street blocks. The
+  // distant side-road ribbon and skyline are context, not a district.
+  surfaces:[...sidewalks.slice(0,4), plazaOutline.map(q=>plan(...q)),...crossings,
+   streetBand([-6,-.15],[8,.02],1.4)].map(points),
+  solids:[...buildingsWalk,grove.map(q=>plan(...q)),pool].map(points)
+ }),
+ route:points([[0,0],[5,0],[14,.95],[25,2.1],[42,3],[50,11],library,[51,11],[72,10],[74,33],august,[81,51],plaza,[113,55],[132.5,52],[137.2,40.3],[136.8,33.1],fountain,[135.9,34.4],[150.9,36.8],[160,40],[163.5,49],church]),
  paths:[
   {points:points([[74,33],[76,59],[80,73],[96,75],[112,75],[116,80],[141,85.4],[151,86.1],[161,82.9],[163,71],church]),width:1.7},
   {points:points([[160,40],[172,34],[185,28],[198,22],[209,19.7]]),width:1.55},
@@ -229,13 +265,13 @@ export function buildDistrict(k){
  // would otherwise clip the fixtures on the final, quarter-turn landing.
  for(const v of [[-300,-220,-14,325],[2,-220,460,325],[-14,-220,2,-6],[-14,12,2,325]])
   sheet(...v,-.205,asphalt,.22);
- flat([[-266,boylstonAt(-266)+9.2],[55,boylstonAt(55)+9.2],[53,82],[-266,71.6]],0,.045,cement);
- flat([[69,boylstonAt(69)+9.2],[246,boylstonAt(246)+9.2],[242.3,92.3],[67,83.4]],0,.16,paving);
- flat([[-266,boylstonAt(-266)-9.2],[58,boylstonAt(58)-9.2],[60,-105],[-266,-105]],0,.16,brick);
- flat([[70,boylstonAt(70)-9.2],[247,boylstonAt(247)-9.2],[253,-110],[73,-110]],0,.16,cement);
- flat([[258,boylstonAt(258)+9.2],[415,boylstonAt(415)+9.2],[415,106],[253,93.5]],0,.16,cement);
- flat([[67,94.5],[241,104.1],[240,242],[58,242]],0,.16,cement);
- flat([[-265,83.9],[53,94],[49,244],[-265,244]],0,.16,brick);
+ flat(sidewalks[0],0,.045,cement);
+ flat(sidewalks[1],0,.16,paving);
+ flat(sidewalks[2],0,.16,brick);
+ flat(sidewalks[3],0,.16,cement);
+ flat(sidewalks[4],0,.16,cement);
+ flat(sidewalks[5],0,.16,cement);
+ flat(sidewalks[6],0,.16,brick);
  // Asphalt cannot be hidden by the ground: South Boylston curb follows surveyed grade line.
  for(let i=0;i<61;i++){
   const u=i*8-225,v=boylstonAt(u);
@@ -281,12 +317,12 @@ export function buildDistrict(k){
  const finishMat=mat(0xffffff,.92);finishMat.map=finishMap;const fm=new K.PlaneGeometry(15.62,3.29);fm.rotateX(-Math.PI/2);
  const finishMesh=mesh(fm,finishMat,9.35,-.137,boylstonAt(9.35),-Math.PI/2);finishMesh.castShadow=false;
  // Raised grove north of the plaza. Its concrete edge is also the long seat.
- const plan=(x,y)=>[61.5+(x-447)*.106,-7+(y-240)*.106+(x-447)*.0042];
+
  const park=(coords,y,d,m)=>flat(coords.map(([x,y])=>plan(x,y)),y,d,m);
  // The completed 2026 square is an ashlar carpet, not a repeating
  // square concrete texture. Stagger broad and narrow units along the
  // Dartmouth axis, with granite/sandstone color spread and narrow joints.
- const setts=mat(0xc6bca9,.92);
+ const setts=mat(0xb9b19f,.92);
  const paversScan=photoLayer('copley_parkgrain');
  setts.onBeforeCompile=sh=>{
   sh.uniforms.copleyInverse=copleyInverse;
@@ -302,7 +338,11 @@ export function buildDistrict(k){
     vec2 p=vec2(${c.toFixed(6)}*slabP.x-${s.toFixed(6)}*slabP.z,${s.toFixed(6)}*slabP.x+${c.toFixed(6)}*slabP.z);
     p=mat2(.9966,.0824,-.0824,.9966)*p;
     vec3 granite=texture2D(parkScan,p/.497).rgb;
-    diffuseColor.rgb *= streetSetts(p,copleyRain)*(1.+(granite.r-.694)*parkScanStrength*.61);
+    // Broad variations follow runoff and use; grout still varies locally.
+    float beds=finishNoise(p*.22) * .52+finishNoise(p*.068)*.48;
+    float walked=smoothstep(.37,.86,beds);
+    vec3 patina=mix(vec3(.875,.863,.825),vec3(1.008,.998,.979),walked);
+    diffuseColor.rgb *= patina*streetSetts(p,copleyRain)*(1.+(granite.r-.694)*parkScanStrength*.67);
     `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
     roughnessFactor=clamp(.91-.349*copleyRain + .098*(finishNoise(p*1.13)-.5)+.22*parkScanStrength*(granite.b-.78),.43,.981);
     `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
@@ -314,10 +354,10 @@ export function buildDistrict(k){
     `);
  };
  setts.customProgramCacheKey=()=> 'copley-photographic-setts-v1';
- park([[534,371],[706,357],[1154,375],[1329,394],[1525,365],[1794,370],[2050,353],[2057,446],[1845,560],[1540,708],[1371,1081],[646,1039],[535,968],[521,640]],.021,.055,setts);
+ park(plazaOutline,.021,.055,setts);
  const palest=finish(0xc9bba7,'paver',3.72,{base:225,bump:.011});
  strip(plan(558,375),plan(735,1032),1.99,palest,.053);
-  const grove=[[632,528],[866,446],[1103,591],[1073,741],[653,626]];
+
  park(grove,.457,.46,stone);
  park([[646,537],[864,459],[1090,596],[1061,724],[653,613]],.475,.035,cement);
  // The articulated edges leave the ramps and major diagonal through-walks clear.
@@ -449,7 +489,7 @@ export function buildDistrict(k){
  // thin individual plunging strands and a subtle interference pattern, not a pond.
  const water=mat(0x557b75,.235,.05),jet=mat(0xb9e7da,.21,.04);
  jet.transparent=true;jet.opacity=.59;
- const pool=[[139.7,20.7],[161.4,21.3],[161.2,27.22],[154.8,31.5],[145.8,31.06],[139.73,26.98]];
+
  const F0=151,FV=25.6;
  flat(pool,.30,.38,stone);
  const inner=pool.map(([u,v])=>[F0+(u-F0)*.94,FV+(v-FV)*.89]);

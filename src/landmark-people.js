@@ -70,8 +70,11 @@ export function streetPeople({district,group,quality='medium',reduced=false,acto
   const x=track.sample(p.clock),right=[Math.cos(x.yaw),-Math.sin(x.yaw)];
   let at=[x.at[0]+p.shift*right[0],x.at[1]+p.shift*right[1]];
   if(Math.abs(p.shift)>.001){
-   const n=graph.nearest(at);
-   if(n&&n.d>n.e.r-.24)at=segmentAt(n.p,at,Math.max(0,n.e.r-.24)/n.d);
+   if(track.nav)at=track.nav.move(x.at,at,.24);
+   else{
+    const n=graph.nearest(at);
+    if(n&&n.d>n.e.r-.24)at=segmentAt(n.p,at,Math.max(0,n.e.r-.24)/n.d);
+   }
   }
   const dy=wrapAngle(x.yaw-p.yaw);
   p.yaw=wrapAngle(p.yaw+clamp(dy,-tick*2.93,tick*2.93));
