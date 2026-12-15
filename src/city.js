@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {siteLocal,streetPatch,KENDALL_FACADE_OVERRIDES} from './kendall-layout.js';
 import {clamp,hash,materials,facadeCount} from './city-materials.js';
 import {Y,MeshBatch,polygon,groundPolygon,terrainGrid,unpack,building,road,boundsOf,roadDist2,pointIn,parkTrees,lamp,addBox} from './city-geometry.js';
 import {landmarks} from './city-landmarks.js';
@@ -27,6 +28,7 @@ import {addAssemblyCorridor,assemblyRoofs,ASSEMBLY_ROOFS} from './city-assembly.
 import {addTourArchitecture,addTourContext,TOUR_BUILDING_IDS} from './city-tour-blocks.js';
 import {renderStreetfrontTile,STREETFRONT_IDS} from './city-streetfront.js';
 import {cutTerrainShafts,surfaceShaftTiles} from './station-shafts.js';
+import {cutStationGeometry} from './station-voids.js';
 export {getTerrain} from './city-terrain.js';
 const C=n=>new T.Color(n);
 const CUSTOM_SURVEYED=new Set([34619,31014,...missionChurchIds,...ASSEMBLY_ROOFS,...TOUR_BUILDING_IDS,...RIVER_TOWER_IDS,...RIVERFRONT_IDS]);
@@ -39,12 +41,19 @@ const square=s=>[[[0,0],[s,0],[s,s],[0,s]]];
 const dist=(x,z,a,b)=>Math.abs(x-a)+Math.abs(z-b);
 const meshKeys=['ground','road','paint','paving','trim','roof','grass','bulbs','bank','towerlight','retail','glass','trackBallast',...Array.from({length:facadeCount},(_,i)=>'f'+i)];
 const createBatches=()=>Object.fromEntries(meshKeys.map(k=>[k,new MeshBatch()]));
-function finish(g,batches,mat,shadow=false,cast=false,shafts=null){
+function finish(g,batches,mat,shadow=false,cast=false,shafts=null,kendall=null){
  for(const k in batches){
   if(!batches[k].size)continue;
   const material=k[0]==='f'?mat.facades[Number(k.slice(1))]:mat[k];
   const slab=batches[k].geometry();
-  const clipped=shafts?.length&&['ground','grass','paving'].includes(k)?cutTerrainShafts(slab,shafts):slab;
+  let clipped=shafts?.length&&['ground','grass','paving'].includes(k)?cutTerrainShafts(slab,shafts):slab;
+  if(kendall&&clipped&&['ground','road','paint','paving','grass','trim'].includes(k)){
+    const a=clipped.attributes.position,xyz=new Float64Array(a.count*3);
+    for(let i=0;i<a.count;i++){const q=siteLocal(a.getX(i)+g.position.x,a.getZ(i)+g.position.z);xyz.set([q.x,a.getY(i),q.z],i*3);}
+    const cut=cutStationGeometry(clipped,xyz,[{low:[streetPatch.west,-30,streetPatch.north],high:[streetPatch.east,2.5,streetPatch.south]}]);
+    if(cut!==clipped&&clipped!==slab)clipped.dispose();
+    clipped=cut;
+  }
   if(clipped!==slab)slab.dispose();
   if(!clipped)continue;
   const mesh=new T.Mesh(clipped,material);
@@ -174,6 +183,21 @@ export function createCity({scene,data,terrain=data?.terrain,project,unproject,p
  // Only tiles touching a shaft pay for triangle subdivision. Ground
  // handoffs reuse imagery, not stale cuts made with another track frame.
  const excavations=surfaceShaftTiles(path,frame,size);
+ let kendall=null;
+ function useKendall(plan){
+   kendall=plan;
+   for(const key of ['-6,-2','-6,-3']){
+     const prev=roots.get(key);
+     if(prev){prev.releaseGround?.();prev.traffic?.dispose();free(prev.g);roots.delete(key);}
+   }
+   ox=NaN;oz=NaN;
+ }
+ const kendallArea=(x,z,margin=0)=>{
+   if(!kendall)return false;
+   const p=siteLocal(x,z);
+   return p.x>streetPatch.west-margin&&p.x<streetPatch.east+margin&&p.z>streetPatch.north-margin&&p.z<streetPatch.south+margin;
+ };
+
  drawOpenWater(data.tiles,size,S,mat.water,allWater);
  for(const surface of allWater.children)surface.renderOrder=-20;
  const reflection=createReflection(data,worldTerrain,resources.waterProbe,scene,path,frame,world);
@@ -358,6 +382,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   }
   const backedByTrees=(x,z)=>parkBoxes.some(({p,b})=>x>=b[0]&&x<=b[2]&&z>=b[1]&&z<=b[3]&&pointIn(x,z,p[0])&&!p.slice(1).some(h=>pointIn(x,z,h)));
   const roomAt=(x,z,margin=2)=>{
+   if(kendallArea(x+ix*size,z+iz*size,.15))return false;
    if(roadside?.occupied(x+ix*size,z+iz*size,margin))return false;
    if(cut&&groveWorldDrop(x+ix*size,z+iz*size)>.075)return false;
    for(const {r,b} of footprints){
@@ -383,6 +408,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    if(groupCount++%28===0)yield;
    if(CUSTOM_SURVEYED.has(id))continue;
    if(h/S>=44&&known)continue;
+   if(kendall&&KENDALL_FACADE_OVERRIDES.has(id))continue;
    if(level==='terrain'&&h/S<15)continue;
    const poly=unpack(rr,S);
    if(clear(poly)){
@@ -635,7 +661,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    ox:ix*size,oz:iz*size,seed:Math.floor(variants*1000007),guard:railGuard,streetDatum,
    quality:lod,roadGround,parked:parkedCars?.footprints,excluded:p=>wet(p.x-ix*size,p.z-iz*size)&&p.y<1
   }):null;
-  finish(g,bat,mat,detailed,detailed&&lod==='high',excavations.get(key));
+  finish(g,bat,mat,detailed,detailed&&lod==='high',excavations.get(key),kendall&&key==='-6,-2'?kendall:null);
   return {g,level,traffic,walkers,actualLights,understory,ix,iz};
  }
  function target(x,z,quality){
@@ -670,7 +696,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    }else terrainGrid(batch,size,h,tint,12);
    if(!batch.size)continue;
    const g=new T.Group();g.position.set(ix*size,0,iz*size);
-   finish(g,{ground:batch},mat,true,false,excavations.get(key));
+   finish(g,{ground:batch},mat,true,false,excavations.get(key),kendall&&key==='-6,-2'?kendall:null);
    const releaseGround=ground.bind(g,ix,iz);
    world.add(g);roots.set(key,{g,level:'handoff',ix,iz,releaseGround,actualLights:0});edition++;
   }
@@ -679,9 +705,9 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   const s=path?.sections?.find(s=>d>=s.start&&d<=s.end);
   return s?.type!=='tunnel'||Math.min(d-s.start,s.end-d)<130;
  };
- function update({position,d=0,time=0,night=0,wet=0,quality='medium',ordinal,trainD=d-16,roadHold=false,staging=false,minBlocks=0}){
+ function update({position,d=0,time=0,night=0,wet=0,quality='medium',ordinal,trainD=d-16,roadHold=false,staging=false,minBlocks=0,streetView=false}){
   if(!position)return;
-  world.visible=anchored(position.x,position.z,d);
+  world.visible=streetView||anchored(position.x,position.z,d);
   reflection.update(position,quality,night,wet,!world.visible);
   if(!world.visible){
    const s=path?.sections?.find(s=>d>=s.start&&d<=s.end);
@@ -699,7 +725,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   shared.lampPool.opacity=night*(.39+wet*.19);
   riverfront.update(position);riverTowers.update(night);custom.update(time,night,wet,position);museum.update(night,position);missionChurch.update(night,position);
   forest.update(ordinal);woodland.update(ordinal,night,wet);cars.atmosphere(night,wet);sharedStreet.update(time,night,wet,trainD,d,roadHold,position,quality);
-  if(dist(x,z,ox,oz)>118||lod!==quality){
+  if(!Number.isFinite(ox)||dist(x,z,ox,oz)>118||lod!==quality){
    target(x,z,quality);ox=x;oz=z;lod=quality;
   }
   const begin=staging&&!roots.size&&world.visible;
@@ -736,7 +762,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   // first block is still being built. The source can cover these frames.
   if(staging&&wi<Math.min(4,queue.length))world.visible=false;
  }
- return {update,attach,canDraw:()=>world.visible,takeGround(position){return ground.takeGround(position??{x:ox,z:oz})},prepass(renderer,camera){
+ return {update,attach,useKendall,canDraw:()=>world.visible,takeGround(position){return ground.takeGround(position??{x:ox,z:oz})},prepass(renderer,camera){
   if(world.visible){camera.updateMatrixWorld(true);reflection.before(renderer,scene,camera)}
  },stats(){return {tiles:roots.size,wanted:queue.length,remaining:Math.max(0,queue.length-wi),heightMatchedSkyline:heights,authoredSkyline,riverTowerCount:riverTowers.count,riverfrontTriangles:riverfront.group.visible?riverfront.triangles:0,assemblyBlocks,tourBuildings,tourScenery:tourDetail.visible,handoffDetailed,visible:world.visible,streetWalkers:pedestrians.stats(),surveyLights:[...roots.values()].reduce((n,v)=>n+v.actualLights,0),vergeTufts:[...roots.values()].reduce((n,v)=>n+(v.understory??0),0),...reflection.stats(),...ground.stats()}},
  dispose(){

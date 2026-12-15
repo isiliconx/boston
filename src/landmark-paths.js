@@ -1,3 +1,4 @@
+import {compileStreetNavigation} from './street-navigation.js';
 import source from '../data/station-visits.json' with {type:'json'};
 
 // Only double-mapped public doors. Station visits still finish at the gate.
@@ -11,6 +12,15 @@ export const LANDINGS=Object.freeze({
 export function landingOf(option){
  const door=option?.entrance?.id,r=option?.referenceBeyondThreshold;
  return r?.entryMapped&&!option?.threshold?.exitOnly&&option?.threshold?.mode==='fare-gate'&&Object.hasOwn(LANDINGS,door)?LANDINGS[door]:null;
+}
+const walkByDistrict=new WeakMap();
+function pedestrianNavigation(district){
+ const land=district.navigation;
+ if(!land)return null;
+ if(!walkByDistrict.has(district)){
+  walkByDistrict.set(district,compileStreetNavigation(typeof land==='function'?land():land));
+ }
+ return walkByDistrict.get(district);
 }
 export function streetProfile(option,profile,district){
  const def=landingOf(option);
@@ -60,7 +70,7 @@ export function streetProfile(option,profile,district){
  const streetYaw=yaw+heading(start+s);
  return {def,steps,start,parts,rise,flat,gate,first:a,at,yaw,streetYaw,heading,place,origin,turn,local,home,right,out,district,
    travel:m,run:s,height:y,level:profile.top+y,heel:start+s,end:profile.top,
-   graph:streetGraph(district)};
+   graph:streetGraph(district),navigation:pedestrianNavigation(district)};
 }
 
 export const clamp=(v,l=0,r=1)=>Math.max(l,Math.min(r,v));

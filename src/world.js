@@ -113,7 +113,10 @@ export class World{
         end.group.traverse(o=>{if(o.material)variants.push(o)});
       jobs.push(...this.preparePrograms(scene,variants));
     }
-    if(entry?.hall?.sourceGround){
+    if(entry?.physicalRoom){
+      jobs.push(...this.preparePrograms(scene,entry.physicalRoom.root));
+      entry.warm=null;
+    }else if(entry?.hall?.sourceGround){
       jobs.push(...this.preparePrograms(scene,entry.hall.worldRoot));
       entry.warm=null;
     }else if(entry?.hall?.openSection){
@@ -150,7 +153,7 @@ export class World{
       camera.position.copy(frame.point(d,floor.edge+side*1.18,floor.y+1.61));
       camera.rotation.set(-.043,frame.yaw(d)+(carIndex<train.cars.length/2?Math.PI:0),'YXZ');
       renderer.render(scene,camera);
-      if(entry&&!entry.hall.sourceGround&&!entry.hall.openSection){
+      if(entry&&!entry.physicalRoom&&!entry.hall.sourceGround&&!entry.hall.openSection){
         const pose=entry.hall.pose(0,entry.x,entry);
         camera.position.copy(pose.position);camera.quaternion.copy(pose.quaternion);
         renderer.render(entry.hall.scene,camera);
@@ -266,18 +269,21 @@ export class World{
     if(!shared){
       const {path,frame}=run;
       const city=staged?.frame===frame&&staged.quality===quality&&staged.preview?.city;
-      const reuseGround=city?null:this.city.takeGround?.(this.camera.position);
-      this.bridge.dispose();this.rail.dispose();this.city.dispose();
+      const keepCity=!!this.kendall&&this.kendall.stationID!==run.stop?.id&&run.stop?.parentId==='place-knncl';
+      const reuseGround=city||keepCity?null:this.city.takeGround?.(this.camera.position);
+      const sharedStation=keepCity?this.rail.takeStation('place-knncl'):null;
+      this.bridge.dispose();this.rail.dispose();if(!keepCity)this.city.dispose();
       if(staged&&staged.frame===frame&&staged.quality===quality){
         staged.attach(scene);this.rail=staged;
       }else{
         staged?.preview?.dispose();staged?.dispose();this.rail=new RailScene(scene,path,frame,quality);
       }
       this.bridge=createBridgeTraffic({scene,path,frame,quality});
-      if(city){
+      if(keepCity){this.rail.adoptStation(run.stop,sharedStation)}
+      else if(city){
        city.attach(scene);this.city=city;staged.preview.city=null;
       }else{
-       try{this.city=transferCity({scene,data,path,frame,project,unproject,reuseGround},empty?run.d:null)}
+       try{this.city=transferCity({scene,data,path,frame,project,unproject,reuseGround},empty?run.d:null);if(this.kendall)this.city.useKendall?.(this.kendall.plan)}
        catch(error){reuseGround?.dispose();throw error}
       }
       this._rendered=false;
@@ -684,7 +690,7 @@ export class World{
   outsideDoor(time,hour,weather,calendar){
     const s=this.threshold,{renderer,camera,scene}=this;
     this.connection?.hide();
-    if(!s?.connection||!s.hall||s.hall.sourceGround||s.hall.openSection||s.hall.path?.span||s.hall.path?.apron||!this.walker.outside)return;
+    if(!s?.connection||!s.hall||s.physicalRoom||s.hall.sourceGround||s.hall.openSection||s.hall.path?.span||s.hall.path?.apron||!this.walker.outside)return;
     // The articulated stairs are built as the passenger approaches. When
     // far along a platform there is no need to draw the far end as well.
     const q=s.connection.start;
@@ -846,7 +852,7 @@ export class World{
     const s=this.passage??this.threshold;
     const seam=this.openOutdoorSection(s);
     const ground=this.attachOpenVisit(s?.hall?.sourceGround?s:null);
-    const mapped=ground??seam;
+    const mapped=s?.physicalRoom??ground??seam;
     const liveWalk=mapped&&this.passage===s?s:null;
     if(this.passage&&!background&&!liveWalk){
       if(!skipDraw&&this.passage.step<48&&!this.passage.street){
@@ -876,13 +882,19 @@ export class World{
         view:'platform',wet:weather==='rain'?1:0});
     }
     const pose=this.cameraPose();
+    if(this.siteState)this.kendall?.pose(pose);
     if(liveWalk)this.renderGroundPose(liveWalk,mapped,pose);
-    if(mapped){
+    if(mapped&&!mapped.root?.userData.physicalStationRoom){
       const s=mapped.state,dt=Math.max(0,time-(s.lookTime??time));s.lookTime=time;
       s.hall.update?.({dt,passage:s,eye:camera.position.clone().applyMatrix4(mapped.into),night,wet:weather==='rain'?1:0,
         calendar,weather,time,solar:solarPosition,reduced:this.reduced});
     }
-    const tunnel=tunnelAmount(run.path,pose.eyeD);
+    for(const mappedRoom of this.physicalRooms?.values()??[]){
+      const s=mappedRoom.state,dt=Math.max(0,time-(s.lookTime??time));s.lookTime=time;
+      mappedRoom.template.hall.update({dt,passage:s,eye:camera.position.clone().applyMatrix4(mappedRoom.into),
+        night,wet:0,calendar,weather,time,solar:solarPosition,reduced:this.reduced});
+    }
+    const tunnel=this.siteState?1-smooth(-3.00,.78,this.siteState.y):tunnelAmount(run.path,pose.eyeD);
     const eye=camera.position;
     const {wet}=atmo.update({...pose,eye,hour,weather,clock:time,tunnel,view:mode,solarPosition});
     if(this.lens)renderer.toneMappingExposure*=2**this.lens.ev;
@@ -936,7 +948,7 @@ export class World{
     const enclosed=Boolean(cover&&Math.min(pose.eyeD-cover.start,cover.end-pose.eyeD)>215);
     rail.update(focus,night,wet,time,!this._rendered,pose.eyeD,enclosed);
     this.bridge.update({d:focus,night,wet,time,occluded:enclosed});
-    city.update({position:eye,cameraPosition:eye,ordinal:calendar?.ordinal,trainD:presenting?.info.d??run.d,roadHold:!!a.cross?.door.street||activeDoorAtRoad(run,incoming),d:pose.eyeD,time,night,wet,quality:this.quality});
+    city.update({position:eye,cameraPosition:eye,streetView:!!this.siteState&&this.siteState.y>-3.6,ordinal:calendar?.ordinal,trainD:presenting?.info.d??run.d,roadHold:!!a.cross?.door.street||activeDoorAtRoad(run,incoming),d:pose.eyeD,time,night,wet,quality:this.quality});
     if(!this.departedDisposed)this.commuters.update({view:mode,night,time,door:run.door,station:run.stop,eye,reduced:this.reduced});
     const stop=platform?a.station:run.path.stops[nearestStop(run.path,pose.eyeD)];
     const near=stop&&Math.abs(pose.eyeD-stop.d)<stationHalfLength(run.path.route,stop)+91;
@@ -957,8 +969,9 @@ export class World{
         {automatic:true,commandOpen:active.phase==='boarding',speed:active.speed,dwell:active.remainingDwell,
           path:active.path,vehicle:active.vehicle,live:active.mode==='live',serviceTime:active.crowdTime}:run});
     const nearby=this.opposing.update(fleet,eye,night,mode,camera,{eyeD:pose.eyeD,time,speed:platform?0:run.speed,
-      source,scheduleNow,excludedIds:[run.vehicle.id,incoming?.info.vehicle.id,returning?.info.vehicle.id,oppositeId].filter(Boolean)});
+      source,scheduleNow,excludedIds:[run.vehicle.id,incoming?.info.vehicle.id,returning?.info.vehicle.id,oppositeId,this.kendall?.preview?.incoming?.info.vehicle.id].filter(Boolean)});
     this.eyeD=pose.eyeD;
+    this.kendall?.render({time,hour,night,weather,wet,eye,skipDraw});
     if(!skipDraw){
       // The shoreline pass must happen before binding the multisampled main
       // framebuffer. Never change targets mid-opaque-pass.
@@ -1020,9 +1033,14 @@ export class World{
       Object.assign(this.audioInfo,{trainDistance,trainPan:from.dot(V(1,0,0).applyQuaternion(camera.quaternion)),
         trainRadialVelocity:soundTrain?subject.speed*from.dot(V(0,0,1).applyQuaternion(soundFrame(d).quaternion)):0});
     }
+    if(this.siteState){
+      Object.assign(this.audioInfo,{surface:this.siteState.mode==='stairs'?'stair':this.siteState.mode==='street'?'concrete':'tile',
+       tunnel,walkSpeed:this.siteState.speed,stepDistance:this.siteState.distance});
+    }
     if(liveWalk){
       const shape=liveWalk.hall.profile.pieceAt(liveWalk.hall.profile.at(liveWalk.step));
       this.audioInfo.surface=shape.risers?'stair':'concrete';
+      if(liveWalk.physicalRoom)this.audioInfo.murmur=murmurField(liveWalk.hall.people,camera);
     }
     run.wet=this.audioInfo.wet;
     return this.audioInfo;
@@ -1032,7 +1050,7 @@ export class World{
     return {calls:r.render.calls,triangles:r.render.triangles,prepassCalls:this.prepassCalls,prepassTriangles:this.prepassTriangles,textures:r.memory.textures,geometries:r.memory.geometries,programs:r.programs?.length,tiles:this.city.stats?.()};
   }
   dispose(){
-    this.inputAbort.abort();this.releaseThreshold();this.releaseKeys?.();this.cabinet.dispose();
+    this.kendall?.dispose();this.inputAbort.abort();this.releaseThreshold();this.releaseKeys?.();this.cabinet.dispose();
     this.windowMirror.dispose();this.platformSigns.dispose();this.setIncoming(null);this.setReturning(null);this.platformPeople.dispose();
     this.bridge.dispose();this.commuters.dispose();this.rail.dispose();this.train.dispose();this.city.dispose();this.opposing.dispose();this.atmo.dispose();
     this.platformPrograms?.dispose();this.riderPrograms?.dispose();this.optics?.dispose();this.scene.clear();this.renderer.resetState();this.renderer.dispose();

@@ -74,7 +74,13 @@ function paving(k,m,a,b,y,width,guide=false){
 function stairwell(k,p,c){
  const {m,tube,box,wall,across,horizontal,beam}=k;
  const {hall,half:w,ceiling:h,surface,style,glx,old}=p,covered=!surface||glx;
- const first=p.pieces.slice(0,-1);
+ const first=p.pieces.slice(0,-1).flatMap(part=>{
+  if(!p.physicalRoom)return [part];
+  const cut=p.cutStart??0;
+  if(part.s1<=cut)return [];
+  if(part.s0>=cut)return [part];
+  return [{...part,s0:cut,y0:p.floor(cut)}];
+ });
  if(!p.connection)first.unshift({s0:-3.4,s1:0,y0:0,y1:0,risers:0});
  for(const part of first){
   const {s0:a,s1:b,y0:y,y1:z,risers}=part,L=b-a;
@@ -383,9 +389,9 @@ function backdropSkirt(k,p){
   box(d*(w-.082),t-.154,rear-.079,.163,.307,.16,m.step);
  }
 }
-export function createStationVisit({option:o,quality='medium',reduced=false,actorFactory=createPedestrian,data=null,skySource=null,skyEnv=null,renderer=null,readPlatform=null,connection=null,openSection=false}={}){
+export function createStationVisit({option:o,quality='medium',reduced=false,actorFactory=createPedestrian,data=null,skySource=null,skyEnv=null,renderer=null,readPlatform=null,connection=null,openSection=false,physicalRoom=false}={}){
  const plain=visitProfile(o,connection),p=connection?harvardWalk({...plain,connection},o):plain,scene=new T.Scene();
- p.openSection=openSection;
+ p.openSection=openSection;p.physicalRoom=physicalRoom;
  addLanding(o,p);
  scene.name=o.station+' / '+o.title+' · '+(p.paid?'paid concourse':'station walk');
  scene.background=new T.Color(0x252826);
@@ -432,6 +438,21 @@ export function createStationVisit({option:o,quality='medium',reduced=false,acto
  const light=new T.PointLight(section?.spec.light??(p.glass?0xdff9ff:0xffebc9),19*lightGain,9.1,1.76);
  light.position.set(.86,t+2.63,-gate+1.961);
  scene.add(sky,sun,light);
+ // The mounted hall has no separate ambient/sun contribution. Small,
+ // fixed practical pools are confined to each real fluorescent bay:
+ // the source platform must not relight just because the rider turns.
+ if(physicalRoom){
+  const fixture=(x,y,s,power,reach)=>{
+   const f=new T.PointLight(0xfff0e0,power,reach,2);
+   f.position.set(x,y,-s);scene.add(f);
+  };
+  const first=p.cutStart+.93;
+  for(let s=first;s<hall-.59;s+=3.05)fixture(0,2.54,s,16.2,4.30);
+  fixture(-w*.42,t+roomLampY(),hall+2.07,33.4,6.34);
+  fixture(w*.42,t+roomLampY(),hall+4.31,29.6,6.41);
+  fixture(0,t+roomLampY(),rear-1.82,27.1,5.71);
+  function roomLampY(){return Math.min(2.55,p.roomHeight-.49)}
+ }
  if(quality!=='low'){
   const fill=new T.PointLight(0xe3f8ff,11,8.32,1.7);
   fill.position.set(-1.36,t+2.451,-hall-1.22);

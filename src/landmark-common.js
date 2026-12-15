@@ -1,3 +1,4 @@
+import {streetBand,streetRect} from './street-navigation.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {rng} from './city-materials.js';
@@ -15,8 +16,62 @@ const floor=(x,z)=>{
  const i=Math.floor(u),j=Math.floor(v);
  return smooth(6,18,Math.hypot(x,z))*mix(mix(dem[j][i],dem[j][i+1],u-i),mix(dem[j+1][i],dem[j+1][i+1],u-i),v-j);
 };
+ const sidewalk=[[-33,55],[-4,34],[12,15],[27,-7],[12,-28],[-1,-44],[-18,-66],[-36,-88],[-54,-111],[-71,-130]];
+ const beacon=[[-226,-69],[-175,-87],[-162,-92],[-92,-120],[-60,-137],[-15,-161],[61,-195],[124,-183],[200,-158]];
+ const parkSide=[[45,-2],[-38,-107],[-60,-137]];
+ const tremont=[[-94,174],[-31,95],[-.35,54.44],[21.65,25.84],[45.25,-2.36],[58.45,-19.16],[103.45,-75.96],[177,-159]];
+ function soften(pts,trim,closed=false){
+  return pts.flatMap((p,i)=>{
+   if(!closed&&(i===0||i===pts.length-1))return[p];
+   const a=pts[(i-1+pts.length)%pts.length],b=pts[(i+1)%pts.length];
+   const slide=q=>{const f=Math.min(.34,trim/Math.hypot(p[0]-q[0],p[1]-q[1]));return p.map((v,j)=>mix(v,q[j],f))};
+   const u=slide(a),v=slide(b);
+   return Array.from({length:8},(_,j)=>{
+    const t=j/7;
+    return p.map((_,k)=>mix(mix(u[k],p[k],t),mix(p[k],v[k],t),t));
+   });
+  });
+ }
+ const plaza=soften([[-2,23],[9,20],[22,5],[30,-7],[22,-17],[15,-26],[5,-24],[-4,-19],[-10,-12],[-12,1],[-6,12],[-10,18]],4.1,true);
+
+const skip=new Set([32923,31558,32155,33423,33404,33387,33454,32638]);
+const bev=[[-220,-74],[-192,-84],[-169,-93],[-144,-101],[-127,-107],[-112,-112]];
+const spurFence=[[25.36,-18.0],[18.15,-27.2],[8.17,-39.8],[-2.8,-53.6],[-13.11,-66.7],[-25.54,-82.5],[-39.3,-99.8]];
+const lateSpurFence=[[-43.15,-104.9],[-58.8,-126.30]];
+const publicPaths=[
+ [[7,9],[2,21],[-8,35],[-17,54],[-26,66]],
+ [[4,-10],[-3,-18],[-14,-27],[-27,-39],[-45,-54],[-60,-73],[-76,-89],[-96,-102],[-111,-110]],
+ [[-100,-110],[-117,-103],[-133,-97],[-154,-88],[-177,-78]],
+ [[-30,-76],[-50,-68],[-68,-60],[-86,-51],[-110,-38],[-134,-24]],
+ [[-14,-56],[-30,-47],[-47,-36],[-62,-28],[-82,-13],[-97,1]]
+];
+const walkways=(points,w)=>[
+ ...points.slice(1).map((b,i)=>streetBand(points[i],b,w)),
+ // The rendered ribbon joins successive slabs. A pair of freestanding
+ // rectangles leaves wedge-shaped holes at every bend.
+ ...points.map(([x,z])=>Array.from({length:12},(_,i)=>[x+w*Math.cos(i*Math.PI/6),z+w*Math.sin(i*Math.PI/6)]))
+];
+const churchBlock=streetRect(-13.9,-16.9,13.9,17.9).map(([u,v])=>[48+.8*u+.6*v,-29-.6*u+.8*v]);
+const lawnEdge=[[-220,111],[-174,-87],[-114,-115],[-87,-107],[-61,-106],[-2,-29],[-9,15],[-15,58],[-51,111]];
+const nearBuildings=()=>buildings.flatMap(([raw,kind,style,id,rings])=>{
+ const p=rings[0],n=p.length,x=p.reduce((s,q)=>s+q[0]/n,0),z=p.reduce((s,q)=>s+q[1]/n,0);
+ return skip.has(id)||Math.hypot(x,z)<18||x<15&&z>0&&raw*.10<6?[]:[p];
+});
 export const district={
  id:'common',out:[-.22,-.975],route,width:1.66,floor,
+ navigation:()=>({
+  surfaces:[plaza,lawnEdge,...walkways(soften(sidewalk,3.2),2.9),
+   ...walkways(beacon.slice(0,5),7.1),...walkways(parkSide,6.2),
+   ...walkways(tremont.slice(2,6),6.3),...publicPaths.flatMap(g=>walkways(g,3.05)),
+   ...walkways(soften(route.slice(5),2.25),2.3),streetBand([11,-24],[7,-29],2.3),
+   streetBand([-4,2],[2,-7],2.2),streetBand([-71,-123],[-100,-110],3.85),
+   streetBand([39,-5],[46,-12],3.4),streetBand([-96,-111],[-104,-129],4.44)],
+  solids:[churchBlock,...nearBuildings()],
+  barriers:[bev,spurFence,lateSpurFence,
+   [[14,-64],[4,-76],[-9,-86],[-18,-99]],
+   [[33,-69],[56,-49],[71,-64],[88,-95],[89,-130],[50,-124],[30,-89]],
+   [[-147,-132],[-119,-142],[-108,-146]],[[-89,-152],[-68,-160],[-51,-167]]]
+ }),
  paths:[{points:[[0,0],[7,9],[2,21],[-8,35],[-17,54],[-26,66]],width:1.8},
  {points:[[4,-10],[-3,-18],[-14,-27],[-27,-39],[-45,-54],[-60,-73],[-76,-89],[-96,-102],[-111,-110]],width:2.5},
  {points:[[-100,-110],[-117,-103],[-133,-97],[-154,-88],[-177,-78]],width:2.1},
@@ -138,10 +193,6 @@ export function buildDistrict(k){
  function dense(pts,step=2){
   return pts.flatMap((a,i)=>{if(!i)return[a];let b=pts[i-1],n=Math.max(1,Math.ceil(Math.hypot(a[0]-b[0],a[1]-b[1])/step));return Array.from({length:n},(_,k)=>[mix(b[0],a[0],(k+1)/n),mix(b[1],a[1],(k+1)/n)])});
  }
- const sidewalk=[[-33,55],[-4,34],[12,15],[27,-7],[12,-28],[-1,-44],[-18,-66],[-36,-88],[-54,-111],[-71,-130]];
- const beacon=[[-226,-69],[-175,-87],[-162,-92],[-92,-120],[-60,-137],[-15,-161],[61,-195],[124,-183],[200,-158]];
- const parkSide=[[45,-2],[-38,-107],[-60,-137]];
- const tremont=[[-94,174],[-31,95],[-.35,54.44],[21.65,25.84],[45.25,-2.36],[58.45,-19.16],[103.45,-75.96],[177,-159]];
  // Fine triangulation at the station and hill; lower resolution behind city blocks.
  planeGrid(grass,-235,195,-282,124,3.38,-.074);
  for(const p of [[-460,-235,-450,440],[195,460,-450,440],[-235,195,-450,-282],[-235,195,124,440]])planeGrid(grass,...p,9.5,-.077);
@@ -213,21 +264,8 @@ export function buildDistrict(k){
  }
  // Current-condition geometry: a wide concrete apron, inset repair bays,
  // rounded lawn noses, and a single inlaid trail beside the street fence.
- function soften(pts,trim,closed=false){
-  return pts.flatMap((p,i)=>{
-   if(!closed&&(i===0||i===pts.length-1))return[p];
-   const a=pts[(i-1+pts.length)%pts.length],b=pts[(i+1)%pts.length];
-   const slide=q=>{const f=Math.min(.34,trim/Math.hypot(p[0]-q[0],p[1]-q[1]));return p.map((v,j)=>mix(v,q[j],f))};
-   const u=slide(a),v=slide(b);
-   return Array.from({length:8},(_,j)=>{
-    const t=j/7;
-    return p.map((_,k)=>mix(mix(u[k],p[k],t),mix(p[k],v[k],t),t));
-   });
-  });
- }
  const walk=soften(sidewalk,3.2);
  ribbon(pave,dense(walk,1.1),5.8,.071);
- const plaza=soften([[-2,23],[9,20],[22,5],[30,-7],[22,-17],[15,-26],[5,-24],[-4,-19],[-10,-12],[-12,1],[-6,12],[-10,18]],4.1,true);
  function pavetile(m,a,b,c,h){
   const len=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
   if(Math.max(len(a,b),len(a,c),len(b,c))>1.45){
@@ -759,7 +797,7 @@ export function buildDistrict(k){
   windowGrid('#806f65','#74878b',false)
  );
  const storefronts=[];
- const skip=new Set([32923,31558,32155,33423,33404,33387,33454,32638]);
+
  // One profile per mapped block, not one shop kit repeated up the hill.
  // 32166 is the Amory–Ticknor corner. The other small buildings match
  // the frontage rhythm of the Park Street historic district, not a cadastral
@@ -1067,14 +1105,10 @@ export function buildDistrict(k){
   }
  });
  // Granite posts and close-set pickets, broken at the walkways.
- const bev=[[-220,-74],[-192,-84],[-169,-93],[-144,-101],[-127,-107],[-112,-112]];
  fence(bev,1,1.0,.194);
- // Actual ornamental fence sits on the street side of the trail. Keep it
- // outside the walk capsule and leave the station apron & Beacon mouth open.
- const spurFence=[[25.36,-18.0],[18.15,-27.2],[8.17,-39.8],[-2.8,-53.6],[-13.11,-66.7],[-25.54,-82.5],[-39.3,-99.8]];
  fence(spurFence,3,.97,.203);
- fence([[-43.15,-104.9],[-58.8,-126.30]],3,.97,.203);
- for(const p of [spurFence,[[ -43.15,-104.9],[-58.8,-126.30]]]){
+ fence(lateSpurFence,3,.97,.203);
+ for(const p of [spurFence,lateSpurFence]){
   ribbon(granite,dense(p,.8),.277,.071);
   let idx=0;for(const [x,z] of dense(p,2.6)){
    if(idx++%2===0)stain(contactSoft,x,z,1.12,.21,.119,-.91);

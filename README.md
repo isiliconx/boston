@@ -4,7 +4,13 @@
 
 # Headway · Boston
 
-### Open Platforms 11.2.1 · in active development
+### Main Street · private station preview
+
+At **Kendall/MIT**, the Alewife and Boston-bound platforms have separate fare gates. Leave one side, walk across Main Street at either raised crossing, and come down the other side. No transfer picker. The street, station and trains share a scene.
+
+Try **Rides & walks → Walk Kendall/MIT**. The full route and its sources are in [Walk Kendall/MIT](docs/kendall-walk.md). Other stations are not yet rebuilt to the same extent.
+
+### Open Platforms 11.2.1 · published baseline
 
 **Step off the Orange Line at North Station.** Choose **Explore on foot → Forest Hills**. Look between the columns for the Green Line toward Copley. Walk across. Turn around before you reach the far edge and you might catch your Orange Line train pulling away.
 

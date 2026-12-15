@@ -353,7 +353,7 @@ function shell(c){
  }
 }
 
-export function openingArchitecture(b,q,p,inside,roof,quality,kit){
+export function openingArchitecture(b,q,p,inside,roof,quality,kit,physicalRoom=false){
  const {yaw}=openingAxis(q),w=q.width*.5,r=q.run,z=r.length,h=q.height,lead=r.lead,top=r.rise;
  const slope=top/(z-lead);
  const pos=(x,y,s)=>{
@@ -372,7 +372,7 @@ export function openingArchitecture(b,q,p,inside,roof,quality,kit){
  if(q.spanStyle){
   // Open, paid, on the same level: use a wayfinding sign and leave the
   // native platform floor intact. No gateposts, guardrails, risers or box.
- }else if(!q.face&&inside&&!r.n&&q.kind==='passage'&&q.label.line==='exit')rearLobby(c);
+ }else if(!q.face&&inside&&!r.n&&q.kind==='passage'&&q.label.line==='exit')rearLobby(c,physicalRoom);
  else shell(c);
  hangingDirections(c);
  b.practical?.(...pos(0,2.324,.026),.22,q.width,{axis:q.face?'cross':'long',warm:c.old,power:1.11});

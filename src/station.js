@@ -1,5 +1,7 @@
+import {kendallCuts,KENDALL} from './kendall-layout.js';
 import {mattapanCanopy,parkedBoardingLift,trolleyBoardingRamp} from './station-trolley.js';
 import {heathShelter,pccCanopy} from './station-loops.js';
+import {wantsPhysicalRoom} from './physical-station-rooms.js';
 import {openingArchitecture} from './station-thresholds.js';
 import {charlesPlatform} from './charles-platform.js';
 import {charlesLux} from './charles-layout.js';
@@ -489,7 +491,8 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
   const hl=platformHalfLength(route,stop),half=stationHalfLength(route,stop);
   const begin=d-hl,end=d+hl;
   const roof=Math.max(p.roof??5.65,inside?railY(route)+.13:0);
-  const voids=stationVoids(nav.portals,roof,inside);
+  const physical=stop.parentId===KENDALL&&route==='Red';
+  const voids=physical?kendallCuts(frame,stop,platforms,y):stationVoids(nav.portals,roof,inside);
   b.setVoids(voids);
   const bright=inside?.175:.036;
   const kit=signKit(route,stop,displayHead,p,frame.path);
@@ -510,7 +513,7 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
     platformFurnish(b,p,deck,begin,end,roof,y,inside,signs,bright,quality,park,dir,architecture);
   }
   b.setVoids([]);
-  for(const q of b.portals)if(q.leadKey===q.key)openingArchitecture(b,q,p,inside,roof,quality,kit);
+  for(const q of b.portals)if(q.leadKey===q.key)openingArchitecture(b,q,p,inside,roof,quality,kit,wantsPhysicalRoom(frame,q));
   b.setVoids(voids);
   for(const deck of platforms)addPlatformDeck(b,p,deck,stop,begin,end,y,inside,bright,quality,dir);
   if(inside){

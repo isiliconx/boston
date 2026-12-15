@@ -274,12 +274,39 @@ export function createFrame(path,terrain,alignment){
 // The bare-earth elevation is not top-of-rail. Keep the baseline at paved
 // running, bridges and viaducts; fit a shallow, constant grade through the
 // modeled berths of underground and separated surface stations.
+// The inherited Cambridge approaches put nominally parallel tracks at
+// different heights and left too little room for a descent from the span to
+// Kendall's shared platform. Use one designed vertical curve on the land-side
+// approach. Tie back into unchanged rail before its first mapped support
+// (x = -1546); this is not an as-built elevation survey.
+const kendallRail=-6.42,kendallLip=-2034,kendallJoin=-1575,kendallJoinHeight=9.145;
+const kendallEndGrade=-.008,kendallEaseIn=54,kendallEaseOut=75;
+const kendallRise=(kendallJoinHeight-kendallRail-kendallEndGrade*kendallEaseOut/2)/
+  (kendallJoin-kendallLip-(kendallEaseIn+kendallEaseOut)/2);
+const kendallEnd=-1558,kendallBlend=-1590;
+const kendallStation=path=>path.route==='Red'?path.stops.find(s=>s.parentId==='place-knncl'):null;
+const towardBridge=(path,d,k)=> (d-k.d)*(path.direction===0?1:-1);
+export function kendallBridgeApproach(path,d,x){
+  const k=kendallStation(path);
+  return !!k&&towardBridge(path,d,k)>65&&towardBridge(path,d,k)<560&&x<kendallEnd;
+}
+function kendallProfile(x){
+  const u=x-kendallLip,span=kendallJoin-kendallLip;
+  if(u<=0)return kendallRail;
+  if(u>=span)return kendallJoinHeight+kendallEndGrade*(u-span);
+  const integratedSmooth=t=>t*t*t*(1-.5*t);
+  if(u<kendallEaseIn)return kendallRail+kendallEaseIn*kendallRise*integratedSmooth(u/kendallEaseIn);
+  const v=u-(span-kendallEaseOut);
+  const straight=kendallRail+kendallRise*(u-kendallEaseIn/2);
+  return v<=0?straight:straight+kendallEaseOut*(kendallEndGrade-kendallRise)*integratedSmooth(v/kendallEaseOut);
+}
 function fitBerths(path,x,y,z,terrain,border,limit){
   const n=y.length,desired=y.slice(),delta=new Float64Array(n),weight=delta.slice(),core=delta.slice();
-  const lock=new Uint8Array(n),roof=delta.slice(),sharedCore=delta.slice().fill(NaN);
+  const lock=new Uint8Array(n),roof=delta.slice(),sharedCore=delta.slice().fill(NaN),kendallCore=new Uint8Array(n);
   const ceiling=lightRail(path)?.044:.041,cap=new Float64Array(n).fill(ceiling);
   const surveyed=type=>type==='bridge'||type==='street'||type==='viaduct';
   let sectionIndex=0;
+  const k=kendallStation(path);
   for(let i=0;i<n;i++){
     const d=i-border;
     while(sectionIndex<path.sections.length-1&&d>=path.sections[sectionIndex].end)sectionIndex++;
@@ -289,6 +316,7 @@ function fitBerths(path,x,y,z,terrain,border,limit){
     lock[i]=surveyed(type)||
       d-section.start<1&&surveyed(path.sections[sectionIndex-1]?.type)||
       section.end-d<1&&surveyed(path.sections[sectionIndex+1]?.type)?1:0;
+    if(k&&towardBridge(path,d,k)>=67&&towardBridge(path,d,k)<559)lock[i]=1;
     if(type==='tunnel')roof[i]=5.95;
   }
   const read=d=>{const u=clamp(d+border,0,n-1),i=Math.min(n-2,Math.floor(u));return mix(y[i],y[i+1],u-i)};
@@ -302,13 +330,15 @@ function fitBerths(path,x,y,z,terrain,border,limit){
     const hallRoof=hall?Math.max(5.37,stationProfile(path.route,stop,type,path.direction,path.headsign).roof??5.65)+.42:0;
     const redPark=type==='tunnel'&&parkRedBerth(path,stop);
     const sharedPark=redPark||type==='tunnel'&&parkGreenBerth(path,stop);
-    const fixedDeck=sharedPark||stack;
-    const grade=stack?0:sharedPark?(path.direction===0?-.005:.005):clamp((read(stop.d+half)-read(stop.d-half))/(2*half),-.005,.005);
+    const kendall=stop.parentId==='place-knncl'&&path.route==='Red'&&type==='tunnel';
+    const fixedDeck=sharedPark||stack||kendall;
+    const grade=stack||kendall?0:sharedPark?(path.direction===0?-.005:.005):clamp((read(stop.d+half)-read(stop.d-half))/(2*half),-.005,.005);
     // The adjoining upper and lower platforms differ by the reconstructed
     // 21 risers. Fit the platform elevations, not the heads of rail: Green
     // has a low platform and Red is level with an elevated car floor.
     const anchor=sharedPark?getTerrain(terrain,parkDatum.x,parkDatum.z)-13.0-
       (redPark?21*.174:0)-gaugeEnvelope(path.route).height:
+      kendall?kendallRail:
       harvard?getTerrain(terrain,harvardDatum.x,harvardDatum.z)-11.6-(harvard==='lower'?HARVARD_DECK_SEPARATION:0):
       porter?getTerrain(terrain,porterDatum.x,porterDatum.z)-PORTER_LOW_PLATFORM_DEPTH-gaugeEnvelope(path.route).height+
         (porter==='upper'?PORTER_DECK_SEPARATION:0):read(stop.d);
@@ -327,6 +357,7 @@ function fitBerths(path,x,y,z,terrain,border,limit){
         // Avoid washing out a station tangent with the neighboring ramp.
         delta[i]=(core[i]?delta[i]:0)+correction;core[i]++;
         if(fixedDeck)sharedCore[i]=anchor+d*grade;
+        if(kendall)kendallCore[i]=1;
       }else if(!core[i]){delta[i]+=correction*fade;weight[i]+=fade}
     }
   }
@@ -340,10 +371,11 @@ function fitBerths(path,x,y,z,terrain,border,limit){
     // Use the known ground mesh only as a ceiling. If the inherited rail
     // already lacks model roof cover near a portal, do not make it worse.
     upper[i]=!moved?y[i]:roof[i]?Math.max(y[i],getTerrain(terrain,x[i],z[i])-roof[i]):Infinity;
-    // Pin the shared deck on both sides of the fit while respecting cover.
-    // If a future terrain datum cannot fit that deck, the overlap proof will
-    // refuse the transfer instead of boarding at an unequal floor height.
-    if(Number.isFinite(sharedCore[i]))lower[i]=upper[i]=Math.min(sharedCore[i],upper[i]);
+    // Keep Kendall on the fixed physical-world datum at all four berths.
+    // Its platform cover is checked directly by the modeled-terrain audit;
+    // do not independently lower either track to satisfy a generic roof.
+    // At other paired decks, retain the existing cover constraint.
+    if(Number.isFinite(sharedCore[i]))lower[i]=upper[i]=kendallCore[i]?sharedCore[i]:Math.min(sharedCore[i],upper[i]);
   }
   const edge=cap.slice();
   for(let i=1;i<n;i++)edge[i]=Math.min(cap[i-1],cap[i]);
@@ -523,24 +555,30 @@ export function createMetricFrame(native,terrain,alignment,{fitStationGrades=tru
     angle[i]=a+tau*Math.round((angle[i]-a)/tau);
   }
   if(terrain&&fitStationGrades){
+    const k=kendallStation(path);
+    if(k)for(let i=0;i<count;i++){
+      const outward=towardBridge(path,i-border,k);
+      if(outward>=66&&outward<560&&x[i]<kendallEnd)y[i]=mix(kendallProfile(x[i]),y[i],smooth(kendallBlend,kendallEnd,x[i]));
+    }
     fitBerths(path,x,y,z,terrain,border,limit);
     if(fitIslandDecks)matchIslandDecks(path,x,y,z,terrain,border);
   }
   if(fitIslandDecks){
     for(const stop of path.stops){
-      const width=islandSpacing(path,stop,sectionAt(path,stop.d).type);
+      const kendall=path.route==='Red'&&stop.parentId==='place-knncl';
+      const width=kendall?(path.direction===0?[3.68,3.69,3.75,3.82,3.82]:[3.82,3.80,3.75,3.69,3.68]):islandSpacing(path,stop,sectionAt(path,stop.d).type);
       if(width===null)continue;
       // The active rails are already positioned. Fit only the rendered
       // companion track and platform edge locally to their measured gap.
       // Protect the approach, the other stations and each actual train path.
-      const taper=platformHalfLength(path.route,stop);
+      const taper=kendall?89:platformHalfLength(path.route,stop);
       for(let i=Math.max(0,Math.ceil(stop.d+border-taper));i<=Math.min(count-1,stop.d+border+taper);i++){
         const distance=Math.abs(i-border-stop.d);
         if(Array.isArray(width)){
-          const values=width[path.direction],j=clamp((i-border-stop.d+60)/(values.length===16?8:16),0,values.length-1);
+          const values=kendall?width:width[path.direction],j=clamp((i-border-stop.d+60)/(kendall?30:values.length===16?8:16),0,values.length-1);
           const k=Math.min(values.length-2,Math.floor(j));
           const measured=mix(values[k],values[k+1],j-k);
-          spacing[i]=mix(spacing[i],measured,1-smooth(stop.parentId==='place-bbsta'?59:42,taper,distance));
+          spacing[i]=mix(spacing[i],measured,kendall?1-smooth(60,89,distance):1-smooth(stop.parentId==='place-bbsta'?59:42,taper,distance));
         }else spacing[i]=mix(spacing[i],width,1-smooth(24,taper,distance));
       }
     }

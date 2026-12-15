@@ -1,4 +1,5 @@
 
+import {compileStreetNavigation} from './street-navigation.js';
 import {streetGraph,metres,segmentAt,clamp} from './landmark-paths.js';
 
 const lerp=(a,b,u)=>a+(b-a)*u;
@@ -35,9 +36,9 @@ const slots={
          ['side',0,0,3,.18,.85,.81,.36],['main',0,7,9,.18,.82,-.53,.14],
          ['main',0,11,14,.18,.86,.55,.33],['side',6,0,4,.08,.81,1.18,.22],
          ['side',6,1,3,.06,.78,-1.14,.27],['side',0,0,1,.37,.90,-.76,.61]],
-  views:[[xy(93.2,58.22),xy(51,45),'phone'],[xy(132.76,25.4),xy(131.4,23.5),'idle'],
+  views:[[xy(91.9,61.5),xy(51,45),'phone'],[xy(132.76,25.4),xy(131.4,23.5),'idle'],
          [xy(161.0,63.93),xy(178,64),'idle'],[xy(103.22,45.24),xy(103.22,47.70),'sit'],
-         [xy(89,52.48),xy(90.56,53),'idle',true],[xy(90.56,53),xy(89,52.48),'idle',true]],
+         [xy(87.0,56.2),xy(88.55,56.93),'idle',true],[xy(88.55,56.93),xy(87.0,56.2),'idle',true]],
  },
  wharf:{
   walks:[['main',0,3,7,.15,.84,-.50,.29],['side',0,1,6,.1,.81,.76,.83],
@@ -138,6 +139,50 @@ export function ambulant(district,graph,points,{offset=0,pace=1.22,breath=2.6,li
  return {sample,cycle,phase:cycle*phase,length,path,pace};
 }
 
+// Not guided-tour paths: a handful of ordinary short trips through the
+// forecourt/court/promenade rather than every pedestrian doubling back.
+// Each closed curve uses one of the actors already budgeted for this site.
+const circuits={
+ copley:{0:[112,72,7,3,.14,.17,1.19],2:[142,59,9,4,.24,.67,1.20]},
+ wharf:{0:[31,11,7,2,-.14,.38,1.21],2:[112,-19,14,5,-.21,.59,1.22]},
+ common:{2:[-41,-23,11,5,.4,.52,1.23],4:[-72,-55,13,7,.6,.76,1.16]},
+ state:{2:[8.3,-2.4,2.3,.76,-.11,.21,1.12]}
+};
+const navByDistrict=new WeakMap();
+function circuitNav(district){
+ if(!district.navigation)return null;
+ if(!navByDistrict.has(district))navByDistrict.set(district,compileStreetNavigation(district.navigation()));
+ return navByDistrict.get(district);
+}
+function districtCircuit(district,spec){
+ const nav=circuitNav(district);
+ if(!nav||!spec)return null;
+ const [x,z,w,h,a,start,pace]=spec,C=Math.cos(a),S=Math.sin(a);
+ const positions=[],knots=[0],n=120;
+ for(let i=0;i<=n;i++){
+  const t=(i%n)*TAU/n;
+  const u=w*Math.cos(t)+w*.026*Math.sin(t*2),v=h*Math.sin(t)*(1+.08*Math.sin(3*t));
+  const lx=x+C*u-S*v,lz=z+S*u+C*v,p=district.id==='copley'?xy(lx,lz):[lx,lz];
+  if(!nav.passable(p,.55))return null;
+  if(i)knots[i]=knots[i-1]+metres(p,positions[i-1]);
+  positions.push(p);
+ }
+ const length=knots[n],cycle=length/pace;
+ function at(d){
+  const x=((d%length)+length)%length;let a=0,b=n;
+  while(b-a>1){const m=(a+b)>>1;if(knots[m]<x)a=m;else b=m}
+  return segmentAt(positions[a],positions[b],(x-knots[a])/(knots[b]-knots[a]));
+ }
+ function sample(seconds){
+  const time=((seconds%cycle)+cycle)%cycle,v=time/cycle;
+  const travel=(v+.024*Math.sin(v*TAU)+.0067*Math.sin(v*TAU*2+.4)-.0067*Math.sin(.4))*length;
+  const speed=pace*(1+.024*TAU*Math.cos(v*TAU)+.0134*TAU*Math.cos(v*TAU*2+.4));
+  const x=at(travel);
+  return {at:x,y:district.floor?.(...x)??0,yaw:heading(at(travel-.38),at(travel+.38)),path:travel,speed,moving:true};
+ }
+ return {sample,cycle,phase:cycle*start,length,nav,pace};
+}
+
 export function sceneWalks(district,quality='medium'){
  const d=slots[district.id],graph=streetGraph(district),cast=[];
  if(!d)return {graph,cast};
@@ -147,7 +192,7 @@ export function sceneWalks(district,quality='medium'){
   const [kind,k,a,b,f0,f1,offset,phase]=d.walks[i];
   const row=district.paths?.[k], points=kind==='main'?district.route:row?.points??row;
   if(points?.length>1){
-   const x=ambulant(district,graph,subtrack(points,a,b,f0,f1),
+   const x=districtCircuit(district,circuits[district.id]?.[i])??ambulant(district,graph,subtrack(points,a,b,f0,f1),
     {offset,phase,pace:[1.17,1.09,1.36,1.24,1.29,1.13,1.35,1.22][i],breath:2.62+i*.57,linger:3.11+i*.46});
    if(x)cast.push({walk:x,id:i,visit:'walk'});
   }
@@ -160,7 +205,7 @@ export function sceneWalks(district,quality='medium'){
  }
  if(quality==='high'&&district.id==='copley'){
   // At the edge of a walking group and a second bench under the grove.
-  const watchers=[[86,57,87.6,56.9],[87.6,56.9,86,57],[117.2,59.3,135,47],[95.7,47.3,96,58]];
+  const watchers=[[94,66,95.7,66.3],[95.7,66.3,94,66],[117.2,59.3,135,47],[95.7,47.3,96,58]];
   for(const [j,[x,z,a,b]]of watchers.entries()){
    const at=xy(x,z),look=xy(a,b);
    cast.push({id:20+j,view:{at,look,activity:j===2?'phone':'idle',y:district.floor(...at)},visit:j===2?'phone':'idle'});

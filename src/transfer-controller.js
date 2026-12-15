@@ -1,3 +1,4 @@
+import {installPhysicalRoom,wantsPhysicalRoom} from './physical-station-rooms.js';
 import {mappedBroadway,broadwayPath,newtonExitPath} from './public-footpath.js';
 import {createPublicFootpathHall} from './public-footpath-hall.js';
 import {sectionAt} from './geometry.js';
@@ -35,6 +36,7 @@ const eta=s=>!Number.isFinite(s)?'':s<=0?'due':s<60?Math.ceil(s)+' sec':Math.cei
 export class TransferController{
  constructor(journey){
   this.j=journey;this.ui=new TransferUI();this.walk=null;
+  this.physicalRooms=journey.w.physicalRooms=new Map();
   journey.w.onOpening=q=>this.startAtSign(q);
  }
  get active(){return Boolean(this.walk)}
@@ -46,7 +48,7 @@ export class TransferController{
  }
  options(){
   const {g,island,a}=this.j;
-  if(!a.outside)return [];
+  if(!a.outside||a.station?.parentId==='place-knncl')return [];
   const {path,stop}=this.from(),key=[path.id,stop.id,a.side,!!island].join('/');
   if(this.cache?.key!==key)this.cache={key,list:this.optionsAt(a,path,stop,!!island)};
   return this.cache.list;
@@ -62,6 +64,26 @@ export class TransferController{
    }
    return list;
  }
+ ensurePhysicalRooms(nav,side,from,list){
+  const {w}=this.j;
+  const scope=from.path.id+'/'+from.stop.id+'/'+side+'/'+w.quality;
+  if(this.roomScope===scope)return;
+  this.dropPhysicalRooms();
+  this.roomScope=scope;
+  for(const q of nav.portals){
+   if(q.side!==side||!wantsPhysicalRoom(w.run.frame,q))continue;
+   const option=openingChoice(q,list);
+   if(!option)continue;
+   const entry=this.createWalk(option,q,false,{from,list,physicalRoom:true});
+   if(!entry?.hall)continue;
+   const room=installPhysicalRoom(w.scene,w.run.frame,entry);
+   entry.physicalRoom=room;this.physicalRooms.set(q.key,room);
+  }
+ }
+ dropPhysicalRooms(){
+  for(const room of this.physicalRooms.values())room.dispose();
+  this.physicalRooms.clear();this.roomScope=null;
+ }
  // Warm only the likely first entrance. The prepared walk owns geometry,
  // not authority to change platforms or keep a live train waiting. Its
  // service clock is created again at first use.
@@ -74,6 +96,7 @@ export class TransferController{
   const d=carCenter(w.train,run.d,w.carIndex);
   const person={station:stop,nav,side,d,outside:true};
   const list=this.optionsAt(person,path,stop,true);
+  this.ensurePhysicalRooms(nav,side,{path,route:path.route,stop},list);
   const matching=nav.portals.filter(q=>q.side===side)
    .sort((a,b)=>Math.abs(a.d-d)-Math.abs(b.d-d));
   const q=guided?.startsWith('landmark:')?matching.find(q=>landingOf(openingChoice(q,list))?.id===guided.slice(9)):
@@ -92,7 +115,7 @@ export class TransferController{
   if(this.ready){
    const state=this.ready;this.ready=null;
    this.j.w.releaseThreshold?.(state);
-   state.hall?.dispose();
+   if(!state.physicalRoom)state.hall?.dispose();
    state.stagedRail?.dispose();
   }
  }
@@ -145,7 +168,7 @@ export class TransferController{
  // looking through it, and the route planner is never consulted by movement.
  releasePreview(except=null){
   const p=this.peek;
-  if(p&&p!==except&&p!==this.j.w.stationSpan){p.hall?.dispose();p.stagedRail?.dispose();this.j.w.releaseThreshold?.(p)}
+  if(p&&p!==except&&p!==this.j.w.stationSpan){if(!p.physicalRoom)p.hall?.dispose();p.stagedRail?.dispose();this.j.w.releaseThreshold?.(p)}
   this.peek=null;
   if(this.j.w.threshold===p)this.j.w.threshold=null;
  }
@@ -178,6 +201,11 @@ export class TransferController{
  }
  createWalk(option,q=null,escalator=false,preflight=null){
   const j=this.j,{w,a,g}=j,from=preflight?.from??this.from(),visit=option.kind==='visit';
+  const room=q&&this.physicalRooms.get(q.key);
+  if(room&&room.frame===w.run.frame&&room.state.option.id===option.id){
+   const state={...room.template,physicalRoom:room,lookTime:room.state.lookTime};
+   room.state=state;return state;
+  }
   const deck=option.access==='along-platform';
   const input=g.platformInputs();
   const setup={...w.data,service:j.service,mode:j.live?'live':'schedule',now:input.now,scheduleNow:j.scheduleNow};
@@ -194,7 +222,7 @@ export class TransferController{
     newtonExitPath(w.run.frame,q,option,(x,z)=>getTerrain(w.data?.terrain,x,z))):null;
   const buildHall=ground?args=>createPublicFootpathHall({...args,route:ground}):visit?createStationVisit:createInterchangeHall;
   const hall=deck?null:buildHall({from,option,connection,quality:w.quality,reduced:w.reduced,data:w.data,skySource:w.atmo?.sky,skyEnv:w.atmo?.env,renderer:w.renderer,
-   readPlatform:()=>j.current,openSection:!ground&&visit&&q?.loose&&option.access==='public'});
+   readPlatform:()=>j.current,physicalRoom:preflight?.physicalRoom===true,openSection:!ground&&visit&&q?.loose&&option.access==='public'});
   const rampLane=hall?.profile?.ramps?.source;
   const state={option,arrival,from,connection,target,hall,deck,visit,step:0,x:rampLane?.x??0,rampLane,stage:'approach',
     sourceApron:q?.run?Math.hypot(q.run.length,q.run.rise)+.086:.15,
@@ -202,7 +230,7 @@ export class TransferController{
     sourceLimit:q?doorwayLimit(q):null,targetLimit:connection?.end?doorwayLimit(connection.end):null,
     escalator:Boolean(escalator&&visit&&hall?.profile.shaft),shaftClock:0,
     auto:true,back:false,turning:false};
-  if(hall&&!hall.sourceGround&&!hall.openSection&&canPrepare(w.renderer))state.warm=passageBatches(hall.scene);
+  if(hall&&!preflight?.physicalRoom&&!hall.sourceGround&&!hall.openSection&&canPrepare(w.renderer))state.warm=passageBatches(hall.scene);
   return state;
  }
  through(q,option=openingChoice(q,this.options())){
@@ -238,6 +266,7 @@ export class TransferController{
    this.dropSpan();return;
   }
   this.sharedIsland(dt);
+  this.ensurePhysicalRooms(a.nav,a.side,this.from(),this.options());
   let best=null,cost=Infinity;
   for(const q of a.nav.portals){
    if(q.side!==a.side||Math.abs(q.d-a.d)>13)continue;
@@ -486,7 +515,7 @@ export class TransferController{
    const path=pathToDoor(a.nav,a,s.origin,a.side)??(mismatch?routeAcross(j.island,a,j.island.selected):null);
    if(s.auto&&path?.length&&(mismatch||lengthOfWalk(a,path)>.58)){
     s.returningLength=s.hall.length;
-    w.releaseThreshold?.(s);s.hall.dispose();w.passage=null;w.threshold=null;s.hall=null;s.warm=null;s.stagedRail?.dispose();s.stagedRail=null;
+    w.releaseThreshold?.(s);if(!s.physicalRoom)s.hall.dispose();w.passage=null;w.threshold=null;s.hall=null;s.warm=null;s.stagedRail?.dispose();s.stagedRail=null;
     s.approach={path,length:lengthOfWalk(a,path),landing:{...path.at(-1),side:a.side}};
     s.stage='approach';s.rejoining=true;s.step=0;s.back=false;s.auto=true;s.atGate=false;
     a.cancel();j.clear();this.headTo(path,true);
@@ -494,7 +523,7 @@ export class TransferController{
    }
   }
   this.walk=null;w.passage=null;w.threshold=null;
-  w.releaseThreshold?.(s,arrived);s.hall?.dispose();
+  w.releaseThreshold?.(s,arrived);if(!s.physicalRoom)s.hall?.dispose();
   if(!arrived)s.stagedRail?.dispose();
   a.cancel();if(s.auto)j.clear();a.hold=.55;
   if(arrived&&s.deck){
@@ -587,11 +616,15 @@ export class TransferController{
   for(const id of ['onFoot','nextTrain','skipWait','lineEnd','guide'])show(id,false);
  }
  reset(){
-  this.releasePreview();this.dropSpan();this.deckPath=null;this.watch(null);this.list=null;this.ui.passage(null);this.ui.close();this.ui.button();
+  this.releasePreview();this.dropSpan();
+  const {a}=this.j;
+  if(a.outside&&a.nav)this.ensurePhysicalRooms(a.nav,a.side,this.from(),this.options());
+  else this.dropPhysicalRooms();
+  this.deckPath=null;this.watch(null);this.list=null;this.ui.passage(null);this.ui.close();this.ui.button();
  }
  dispose(){
   this.dropReady();this.releasePreview();this.dropSpan();this.j.w.onOpening=null;
-  if(this.walk){this.j.w.releaseThreshold?.(this.walk);this.walk.hall?.dispose();this.walk.stagedRail?.dispose();this.walk=null;this.j.w.passage=null}
-  this.ui.dispose();
+  if(this.walk){this.j.w.releaseThreshold?.(this.walk);if(!this.walk.physicalRoom)this.walk.hall?.dispose();this.walk.stagedRail?.dispose();this.walk=null;this.j.w.passage=null}
+  this.dropPhysicalRooms();this.ui.dispose();
  }
 }

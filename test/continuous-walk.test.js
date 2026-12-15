@@ -155,6 +155,13 @@ test('Every available gate and distinct remote boarding deck has a sign and a cl
   if(!path.primary&&!path.id.startsWith('Green-E-886'))continue;
   for(const entry of path.stops){
    const src=get(path,entry),{nav,stop}=src;
+   if(stop.parentId==='place-knncl'){
+     // Four gates are now native world-space banks. Separate physical
+     // bidirectional route tests exercise them, not detached room fixtures.
+     assert.equal(nav.portals.length,0);
+     assert.equal(nav.queueOpenings.length,2);
+     continue;
+   }
    for(const side of nav.sides){
     const id=stop.id+'/'+side;if(seen.has(id))continue;
     const person={outside:true,station:stop,nav,side,d:stop.d};
@@ -216,11 +223,11 @@ test('Every available gate and distinct remote boarding deck has a sign and a cl
  // 36 heavy-rail and 8 Medford service keys are now island crossings (22
  // physical pairs), audited in test/level-decks.test.js. They do not
  // need signing as invented passageways.
- assert.equal(halls,348);assert.equal(transfers+36+8,257);
+ assert.equal(halls,344);assert.equal(transfers+36+8,257);
  // The two East Somerville decks have only a crossing on the same island.
- assert.equal(seen.size,179);
+ assert.equal(seen.size,177);
  assert.equal(controls-banks,151,'these duplicate placements are now shared stairs or paths');
- assert.equal(controls+36+8,605,'keep every former exit or platform choice');
+ assert.equal(controls+36+8+4,605,'keep the previous station choices: four Kendall controls are actual native gates');
 });
 
 test('A doorway stays in view during the final stride including bob, then leaves the draw list behind the eye',()=>{

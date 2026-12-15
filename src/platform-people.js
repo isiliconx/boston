@@ -29,7 +29,7 @@ export function passengerSpans(nav,d,side,r=radius,margin=edgeMargin){
  // The portal's shell is in walkSpans; the open approach is intentionally
  // left walkable for players. Leave that landing unoccupied by platform
  // queues and through traffic, so a person emerging on foot has space.
- if(!v.opposite)for(const p of nav.portals??[]){
+ if(!v.opposite)for(const p of nav.queueOpenings??nav.portals??[]){
   const m=p.mouth,clearance=r*.58;
   if(!m||p.side!==v.side||d<m.minD-clearance||d>m.maxD+clearance)continue;
   const a=m.minX-clearance,b=m.maxX+clearance;

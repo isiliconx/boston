@@ -43,7 +43,7 @@ function portalBand(c,s,y,width,band,text){
 }
 const hex=n=>'#'+n.toString(16).padStart(6,'0');
 
-export function rearLobby(c){
+export function rearLobby(c,physicalRoom=false){
  const {q,w,z,h,box,rod,quality,steel,nickel,polish,dark,cove,concrete}=c;
  const loc=choice(q),k=levelKits[loc];
  const short=Math.min(h,2.64),cap=short+.015,back=z+6.51;
@@ -60,7 +60,7 @@ export function rearLobby(c){
  const segments=quality==='low'?8:12;
  // A continuous flat slab and shallow metal expansion joint at the lip.
  box(floor,0,-.059,(.447+z)*.5,2*w,.124,z-.447+.036);
- box(floor,0,-.059,(z+back)*.5,2*M,.124,back-z);
+ if(!physicalRoom)box(floor,0,-.059,(z+back)*.5,2*M,.124,back-z);
  box(nickel,0,.007,.456,2*w-.014,.009,.052);
  for(const side of sides){
   const x=side*(w+.06),near=side*(w-.009);
@@ -79,6 +79,7 @@ export function rearLobby(c){
   // Paint/stone turns into the entrance jamb, never projected beyond it.
   box(sidewall,x,cap*.5,.471,.124,cap,.135);
   box(polish,side*w,cap*.5,.401,.019,cap-.017,.042);
+  if(physicalRoom)continue;
   // Sidewall beyond the lip opens outward in square structural bays.
   box(sidewall,side*(M+.061),1.54,(z+back)*.5,.13,3.1,back-z+.07);
   if(!isCopley)box(stripe,side*(M-.011),highStripe,(z+back)*.5,.029,.13,back-z+.07);
@@ -102,6 +103,7 @@ export function rearLobby(c){
  box(head,0,cap+.067,(.62+z)*.5,2*w+.103,.137,z-.61);
  box(steel,0,cap-.012,.527,2*w+.099,.042,.309);
  ceilingCove(c,cap-.062,1.25,2*w-.19,head,true);
+ if(physicalRoom)return;
  // The next room is behind the optical join. This proxy remains visible
  // from afar, but its steel and glazed geometry lives BEYOND the plane
  // replaced by the active view. Leave both shoulders / the centre open.
