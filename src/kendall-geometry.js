@@ -5,31 +5,16 @@ import {canvas,surface} from './station-materials.js';
 import {kw,ke,XY,streetPatch} from './kendall-layout.js';
 import {bankLanes} from './kendall-motion.js';
 import {addKendallHeadhouses} from './kendall-headhouses.js';
+import {kendallPublicRealm,outsideKendall} from './kendall-public-realm.js';
+import {addKendallStreetFurniture} from './kendall-fixtures.js';
+import {addKendallFrontages} from './kendall-frontages.js';
 
-const rng=seed=>()=>{seed=(1664525*seed+1013904223)>>>0;return seed/4294967296};
-function streetTexture(kind){
- const [cv,g]=canvas(384,384),r=rng(1620+kind*819);const shade=[160,106,137][kind],cols=kind===0?3:kind===2?6:2;
- g.fillStyle='#9a9589';g.fillRect(0,0,384,384);
- if(kind!==1)for(let j=0;j<cols;j++)for(let i=0;i<cols+1;i++){
-   const z=j*384/cols,x=(i-(kind===2&&j%2?.5:0))*384/cols,u=384/cols,t=shade+Math.floor((r()-.5)*28);
-   g.fillStyle='rgb('+(t+8)+','+(t+4)+','+(t-3)+')';g.fillRect(x,z,u-1.2,u-1.1);
-   g.fillStyle='rgba(233,223,203,.34)';g.fillRect(x+.5,z+.5,u-1.6,1);g.fillRect(x+.5,z+.5,1,u-1.6);
- } else {g.fillStyle='#7b7770';g.fillRect(0,0,384,384);}
- const pixels=g.getImageData(0,0,384,384);
- for(let i=0;i<pixels.data.length;i+=4){
-   const n=(r()-.5)*(kind===1?49:17);for(let j=0;j<3;j++)pixels.data[i+j]+=n;
- }
- g.putImageData(pixels,0,0);
- for(let i=0;i<(kind===1?125:34);i++){
-   g.fillStyle=i%2?'rgba(87,81,74,.19)':'rgba(189,175,154,.18)';
-   g.fillRect(r()*384,r()*384,r()*2.9+.21,r()*3.3+.3);
- }
- const t=new T.CanvasTexture(cv);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;return t;
-}
-export function makeKendallGeometry(plan,quality='medium'){
+import {kendallGroundFinish} from './kendall-ground.js';
+
+export function makeKendallGeometry(plan,quality='medium',atmosphere=null){
  const root=new T.Group();root.name='Kendall/MIT • one physical station world';
  root.position.set(XY.x,0,XY.z);root.rotation.y=-XY.angle;
- const bag=new Map(),mats=new Map(),texs=new Set(),lifts=[],moving=[];
+ const bag=new Map(),mats=new Map(),texs=new Set(),halls=new Map(),lifts=[],moving=[];
  const unit=new T.BoxGeometry(),a=new T.Vector3(),b=new T.Vector3(),m4=new T.Matrix4(),q=new T.Quaternion(),up=new T.Vector3(0,1,0);
  function mat(name,color,roughness=.65,opts={}){
   if(!mats.has(name))mats.set(name,new T.MeshStandardMaterial({name,color,roughness,metalness:0,side:T.DoubleSide,...opts}));
@@ -62,17 +47,27 @@ export function makeKendallGeometry(plan,quality='medium'){
  function plate(name,x,y,z,w,h,m,yaw=0){
   obj(name,new T.PlaneGeometry(w,h).rotateY(yaw).translate(x,y,z),m);
  }
- function quad(name,p,r,s,t,m,scale=2.55,reverse=false){
+ function quad(name,p,r,s,t,m,scale=2.55,reverse=false,uv=null){
   const xyz=[p,r,s,t],g=new T.BufferGeometry(),vertical=[p,r,s,t].every(v=>Math.abs(p[0]-v[0])<.006),wall=[p,r,s,t].every(v=>Math.abs(p[2]-v[2])<.006);
   g.setAttribute('position',new T.Float32BufferAttribute(xyz.flat(),3));
-  g.setAttribute('uv',new T.Float32BufferAttribute(xyz.flatMap(([x,y,z])=>vertical?[z/scale,y/scale]:wall?[x/scale,y/scale]:[x/scale,z/scale]),2));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv??xyz.flatMap(([x,y,z])=>vertical?[z/scale,y/scale]:wall?[x/scale,y/scale]:[x/scale,z/scale]),2));
   g.setIndex(reverse?[0,1,2,0,2,3]:[0,2,1,0,3,2]);g.computeVertexNormals();obj(name,g,m);
  }
  const slab=(id,x0,x1,z0,z1,h,m,k=2.14,reverse=false)=>{
   const v=(x,z)=>[x,h(x,z),z];
   quad(id,v(x0,z0),v(x1,z0),v(x1,z1),v(x0,z1),m,k,reverse);
  };
- const baked=(n,type,color,lamp)=>surface(type,color,lamp,{name:'Kendall passenger spaces · '+n});
+  const surfaceLocal=(type,color,light,opts)=>{
+  const src=surface(type,color,light,opts);
+  if(!halls.has(src)){
+   const m=src.clone(),hook=src.onBeforeCompile,key=src.customProgramCacheKey.call(src);
+   m.onBeforeCompile=function(sh,renderer){hook.call(this,sh,renderer)};
+   m.customProgramCacheKey=()=>key;
+   halls.set(src,m);
+  }
+  return halls.get(src);
+ };
+ const baked=(n,type,color,lamp)=>surfaceLocal(type,color,lamp,{name:'Kendall passenger spaces · '+n});
  const wall=baked('beige glazed block','glaze','#c7bcae',.32),
  floor=baked('grey brown floor tile','kendallTile','#beb0a0',.22),
  soffit=baked('painted concrete ceiling','concrete','#bdb7aa',.28),
@@ -262,64 +257,99 @@ export function makeKendallGeometry(plan,quality='medium'){
    const leaves=[-1,1].map(s=>part(s*w*.22,H*.49,d*.475,w*.467,H-.06,.045,glass));
    lifts.push({l,car,leaves});
  }
- const tileM=[0,1,2].map((i)=>{
-   const tx=streetTexture(i);texs.add(tx);
-   return mat(['concrete panel sidewalk','aggregate asphalt','raised unit-paver intersection'][i],0xd1c9ba,.88,{map:tx,bumpMap:tx,bumpScale:i===1?.014:.008});
- });
- const stripe=mat('worn crossing paint',0xdfdcd0,.85),
- whiteGranite=mat('salt worn grey granite curb',0x9d978c,.89),
- blackened=mat('cast utility covers',0x545249,.7,{metalness:.32}),
- yellow=mat('ochre tactile warnings',0xc39d56,.89);
+ const groundFinish=kendallGroundFinish(mat),stripe=groundFinish.stripe;
+ const whiteGranite=mat('salt worn grey granite curb',0x83837d,.86);
+ const blackened=mat('cast utility covers',0x44413a,.82,{metalness:.23});
+ const yellow=mat('ochre tactile warning polymer',0xad773b,.88);
+ const gutter=mat('old curb seam',0x373833,.96);
  const yy=(x,z)=>plan.worldY(x,z)+.007,{west,east,north,south}=streetPatch;
  const rows=(a,b,n)=>new Set(Array.from({length:n+1},(_,i)=>a+(b-a)*i/n)),xs=rows(west,east,78),zs=rows(north,south,58);
  for(const h of plan.holes){xs.add(h.x0);xs.add(h.x1);zs.add(h.z0);zs.add(h.z1);}
  const x=[...xs].sort((a,b)=>a-b),z=[...zs].sort((a,b)=>a-b);
- const inCross=x=>Math.abs(x-(kw.w.x+ke.n.x)*.5)<16.3;
  for(let i=0;i<x.length-1;i++)for(let j=0;j<z.length-1;j++){
    const X=(x[i]+x[i+1])/2,Z=(z[j]+z[j+1])/2;
    if(plan.holes.some(h=>plan.bounds(X,Z,h)))continue;
-   const road=Z>plan.roadEdge(X,-1)&&Z<plan.roadEdge(X,1);
-   slab('fitted street surface',x[i],x[i+1],z[j],z[j+1],yy,tileM[road?inCross(X)?2:1:0],road?2.85:5.05);
+   slab('fitted street surface',x[i],x[i+1],z[j],z[j+1],yy,groundFinish.surface,3.10);
  }
- for(let x=west+.31;x<east-.55;x+=1.086)for(const side of [-1,1]){
-   const z=plan.roadEdge(x,side);
-   if([kw,ke].some(c=>Math.abs(x-(c.w.x+c.n.x)*.5)<1.89))continue;
-   box('chamfered granite curb',x,yy(x,z)+.027,z,1.083,.102,.137,whiteGranite);
+ const taper=(x,c)=>T.MathUtils.smoothstep(Math.abs(x-center(c)),1.81,3.26);
+ const center=c=>(c.w.x+c.n.x)*.5;
+ let ci=0;
+ for(let a=west+.30;a<east-.55;){
+   const len=.96+.21*Math.sin(ci*2.17)+.11*Math.cos(ci*4.81),b=Math.min(east-.55,a+len),x=(a+b)*.5;
+   for(const side of [-1,1]){
+     const B=(u,n)=>plan.roadEdge(u,side)+side*n;
+     const h=u=>.071*Math.min(taper(u,kw),taper(u,ke));
+     const sample=(u,n,y)=>[u,yy(u,B(u,n))+y,B(u,n)];
+     const aa=a+.006,bb=b-.006,ha=h(aa),hb=h(bb);
+     quad('curb set feathered crown',sample(aa,.005,ha),sample(bb,.005,hb),
+          sample(bb,.139,hb-.008),sample(aa,.139,ha-.008),whiteGranite);
+     quad('curb radius clips at marked opening',sample(aa,-.025,ha-.025),sample(bb,-.025,hb-.025),
+          sample(bb,.005,hb),sample(aa,.005,ha),whiteGranite);
+     quad('granite curb exposed road face',sample(aa,-.025,-.015),sample(bb,-.025,-.015),
+          sample(bb,-.025,hb-.025),sample(aa,-.025,ha-.025),whiteGranite);
+     if(h(x)>.04){
+      const y=yy(x,B(x,-.04));box('gutter bedding',x,y+.003,B(x,-.042),Math.max(.002,b-a),.004,.024,gutter);
+     }
+   }
+   a=b;ci++;
  }
+ // Existing stripe footprint and curb ramp coords stay tied to the survey.
+ // Short paint ribbons follow the grade rather than floating as cuboids.
  for(const {w:a,n:b}of [kw,ke]){
    const dx=b.x-a.x,dz=b.z-a.z;
    for(let i=1;i<=9;i++){
     const x=a.x+dx*i/10,z=a.z+dz*i/10;
-    box('Cambridge raised crossing stripe',x,yy(x,z)+.018,z,3.11,.012,.355,stripe,-Math.atan2(dx,dz));
+    const angle=-Math.atan2(dx,dz),sin=Math.sin(angle),cos=Math.cos(angle);
+    const at=(u,v)=>{const a=x+u*cos+v*sin,b=z+v*cos-u*sin;return [a,yy(a,b)+.0053,b]};
+    quad('Cambridge raised crossing stripe',at(-1.555,-.1775),at(1.555,-.1775),at(1.555,.1775),at(-1.555,.1775),stripe);
    }
    for(const {x,z}of [a,b]){
-     box('accessible curb pad',x,yy(x,z)+.020,z,2.65,.019,.60,yellow);
-     for(let i=-1.2;i<=1.201;i+=.146)for(let j=-.221;j<=.222;j+=.145)
-      box('tactile warning stud',x+i,yy(x+i,z+j)+.035,z+j,.054,.018,.046,yellow);
+     slab('detectable warning tile',x-1.325,x+1.325,z-.30,z+.30,(x,z)=>yy(x,z)+.006,yellow);
+     const dome=new T.CylinderGeometry(.013,.020,.008,quality==='high'?8:6);
+     for(let i=-1.25;i<=1.251;i+=.058)for(let j=-.252;j<=.252;j+=.058){
+      const a=x+i,b=z+j;
+      obj('truncated tactile dome',dome.clone().translate(a,yy(a,b)+.01,b),yellow);
+     }
+     dome.dispose();
+   }
+ }
+ // Cast metal grate openings sit beside the gutter, not under every lamp.
+ for(const [x,side] of [[-26,1],[4,1],[29,-1],[50,1],[76,-1],[111,1],[-24,-1]]){
+   const z=plan.roadEdge(x,side)-side*.34,y=yy(x,z);
+   box('cast iron drainage grate perimeter',x,y+.005,z,.445,.014,.362,blackened);
+   for(let j=-.147;j<=.152;j+=.044)
+    box('cast drainage slot',x+j,y+.014,z,.018,.004,.276,dark);
+ }
+ for(const [x,z,diam] of [[-20,-.91,.61],[4.6,3.4,.67],[17.11,-3.1,.48],[42.6,12.8,.62],[65.8,-2.2,.61],[98.8,4.2,.59],[-11.42,10.25,.54]]){
+   const y=yy(x,z),r=diam*.5;
+   obj('iron utility access lid',new T.CylinderGeometry(r,r,.012,20).translate(x,y+.005,z),blackened);
+   for(let j=-3;j<=3;j++)for(let k=-3;k<=3;k++){
+    if(j*j+k*k>11)continue;
+    box('raised cast utility grip',x+j*diam*.106,y+.014,z+k*diam*.108,.032,.004,.016,blackened,.36);
+   }
+ }
+ // Faded double yellow leading away from the raised crossing fields.
+ // Lines are cosmetic and their gaps keep the crosswalk footprints intact.
+ for(let x=west+5;x<east-5;x+=.73){
+   if([kw,ke].some(c=>Math.abs(x-center(c))<4.68))continue;
+   for(const off of [-.118,.118]){
+    const at=(a,v)=>{const z=plan.roadZ(a)+v;return [a,yy(a,z)+.004,z]};
+    quad('weathered double yellow grade marks',at(x,off-.032),at(x+.719,off-.032),
+      at(x+.719,off+.032),at(x,off+.032),groundFinish.stripeGold);
    }
  }
  for(const [x,z]of [[-26,8.5],[5,8.37],[25,-7.01],[56,6.8],[93,-8.05],[116,10.28],[-24,-7.7]]){
    const y=yy(x,z);
-   box('iron street cover',x,y+.012,z,.69,.017,.56,blackened);
-   for(let j=-.26;j<=.26;j+=.092)box('cast grating slot',x+j,y+.023,z,.023,.005,.46,dark);
    rod('grey LED post',x,y,z,x,y+6.0,z,.056,blackened);
    rod('luminaire bracket',x,y+5.91,z,x+.01,y+6.02,z+(z>0?-.83:.83),.034,blackened);
    box('thin LED head',x,y+6.035,z+(z>0?-.95:.95),.28,.088,.63,silver);
    box('downward warm LED glass',x,y+5.987,z+(z>0?-.95:.95),.174,.027,.41,white);
    plan.fixtures.push({x0:x-.06,x1:x+.06,z0:z-.06,z1:z+.06,y,h:6,name:'lamp standard'});
  }
- const storefront=mat('325 Main graphite curtainwall',0x444844,.53,{metalness:.46}),
-   blueGlass=mat('neighbouring shop glazing',0x586766,.25,{metalness:.51});
- for(const f of plan.facades){
-   const w=f.x1-f.x0,z=f.z1,y=yy((f.x0+f.x1)/2,z);
-   box('retained building podium',(f.x1+f.x0)/2,y+10.1,(f.z0+z)/2,w,20.45,z-f.z0,storefront);
-   for(let i=f.x0+.68;i<f.x1-.25;i+=1.29){
-     for(const Y of [1.93,5.96,10.01,14.05,18.03])box('dark green curtainwall panel',i,y+Y,z+.022,1.13,3.58,.045,blueGlass);
-     box('shadow mullion',i-.612,y+10.05,z+.10,.078,20.15,.18,silver);
-   }
- }
+ addKendallFrontages({plan,kit:{box,plate,label,mat,quad,surfaceLocal},quality});
  const fixtures=addKendallHeadhouses({root,plan,kit:{box,rod,plate,label,mat,quad},quality});
  if(fixtures?.length)plan.fixtures.push(...fixtures);
+ addKendallStreetFurniture(plan,{box,rod,plate,label,mat});
  for(const [m,group]of bag){
   for(let j=0;j<group.length;j+=1850){
    const part=group.slice(j,j+1850),g=part.length===1?part[0]:mergeGeometries(part,false);
@@ -328,11 +358,16 @@ export function makeKendallGeometry(plan,quality='medium'){
   }
  }
  unit.dispose();
+ const street=kendallPublicRealm(root,plan,quality,atmosphere);
  const walkers=createKendallWalkers(root,plan,quality);
  const work=new T.PointLight(0xffebd4,0,17,2),wash=new T.PointLight(0xe5eafa,0,14,2);
  root.add(work,wash);
- return {root,update(time,night,state,eye,wet,reduced){
-   walkers.update(eye,time,night,reduced,!!state&&state.y>-2.34);
+ return {root,street,get actors(){return walkers.ambient},outside(state,eye,pan,night,traffic){
+   return outsideKendall(plan,state,eye,pan,night,walkers.ambient,traffic);
+ },update(time,night,state,eye,wet,reduced,{calendar,solar,weather}={}){
+   const active=!!state&&state.y>-2.34;
+   street.update({calendar,solar,night,weather,time,active});
+   walkers.update(eye,time,night,reduced,active,street.light.directLight);
    for(const {f,mesh,mid,dz,sgn}of moving){
      for(let i=0;i<f.risers;i++){
       const t=((i+time*.53/dz)%f.risers)/f.risers;
@@ -345,14 +380,14 @@ export function makeKendallGeometry(plan,quality='medium'){
      car.position.set(l.x,l.floor,l.z);
      for(let i=0;i<2;i++)leaves[i].position.x=(i*2-1)*l.width*(.227+.44*l.door);
    }
-   for(const m of tileM)m.roughness=.88-.31*wet;
+   groundFinish.update(wet);
    if(state&&state.mode!=='street'){
      work.position.set(state.x+1.73,state.y+2.41,state.z+1.82);wash.position.set(state.x-1.22,state.y+2.27,state.z-1.8);
      work.intensity=14;wash.intensity=12;
    }else work.intensity=wash.intensity=0;
  },dispose(){
-   walkers.dispose();
+   walkers.dispose();groundFinish.dispose();
    root.traverse(o=>{if(o.isInstancedMesh)o.dispose();o.geometry?.dispose()});
-   texs.forEach(o=>o.dispose());mats.forEach(o=>o.dispose());root.removeFromParent();
+   texs.forEach(o=>o.dispose());mats.forEach(o=>o.dispose());halls.forEach(o=>o.dispose());root.removeFromParent();
  }};
 }

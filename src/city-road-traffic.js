@@ -363,6 +363,7 @@ export function genericRoadTraffic(group,rows,assets,options={}){
    for(const car of cars){
     car.drive=mod(car.phase*car.pitch+time*car.pace,car.pitch);
     car.roll=car.drive/car.model.wheel;car.current=poseAt(car);
+    car.speed=car.pace;
     // Delay a conflicting arrival instead of seeding two cars in the same
     // intersection. Release it once the reserved footprint is available.
     if(occupied(car,car.current))car.current.live=false;
@@ -378,7 +379,9 @@ export function genericRoadTraffic(group,rows,assets,options={}){
     const remaining=Math.max(0,limit-car.drive);
     const speed=Math.min(car.pace,Math.sqrt(remaining*5.15));
     const move=Math.min(remaining,dt*speed),proposed=poseAt(car,car.drive+move);
+    car.speed=0;
     if(!occupied(car,proposed)&&proposed.live){
+     car.speed=dt>0?move/dt:0;
      car.drive+=move;car.roll+=move/car.model.wheel;car.current=proposed;car.current.roll=car.roll;
     }else if(!car.current?.live){
      car.current=proposed;car.current.live=false;
@@ -404,6 +407,9 @@ export function genericRoadTraffic(group,rows,assets,options={}){
    const st=car.current??poseAt(car);
    st.viewDistance=eye?.isVector3?eye.distanceTo(st.world):0;return st;
   },null);
+ },sound(eye,tag){
+  return cars.flatMap((car,i)=>car.current?.live&&car.current.world?.distanceToSquared(eye)<67**2?
+    [{id:tag+'/'+i,x:car.current.world.x,z:car.current.world.z,speed:car.speed??0}]:[]);
  },dispose:batch.dispose};
 }
 

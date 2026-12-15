@@ -1,0 +1,9 @@
+# Kendall/MIT Main Street surface finish
+
+Reference photographs were examined, not redistributed or embedded in the game.
+
+- [Klopfer Martin Design Group, completed Kendall Square Main Street](https://www.klopfermartin.com/projects/kendall-square-main-street) (photography credited to Christian Phillips and Jared Steinmark): the overhead completed paving image distinguishes gray-black aggregate asphalt, dark burgundy unit masonry at a raised crossing, white road markings, light, nearly consistent concrete panels, and warmer Cambridge-brick furniture zones near the curb. The designer explicitly identifies its intentionally pixelated paving accents. That pattern belongs to the curb strip; it does not cover all sidewalks and the carriageway.
+- [Cambridge Redevelopment Authority, Kendall Headhouse project](https://www.cambridgeredevelopment.org/projects/kendall-headhouse), built-condition Main Street photos from April 2026: broad light gray slabs at the headhouse, thin joints, tree rows in the mixed brick strip, and granite curb. The photos date from the station reopening, not the concept rendering.
+- [Cambridge DPW, Main Street Reconstruction](https://www.cambridgema.gov/departments/publicworks/cityprojects/2011/mainstreet): reconstruction history distinguishes raised crosswalk and curb work. Later painted/safety designs may differ from this reconstruction.
+
+The striped rectangles retain the two established endpoints, 3.11 m stripe span and existing nine bars per modeled crossing; this update does not claim a survey of each stripe, unit paver, utility lid, or wear mark. The street finish shares the old ground triangles and measured walking/crossing world datum. New cast lids and drain positions are visual craft, not provenance claims. Mud, patching and weather response are simulated. No new images or textures are embedded; the asphalt may use an already packed CC0 scan.

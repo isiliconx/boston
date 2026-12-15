@@ -971,7 +971,7 @@ export class World{
     const nearby=this.opposing.update(fleet,eye,night,mode,camera,{eyeD:pose.eyeD,time,speed:platform?0:run.speed,
       source,scheduleNow,excludedIds:[run.vehicle.id,incoming?.info.vehicle.id,returning?.info.vehicle.id,oppositeId,this.kendall?.preview?.incoming?.info.vehicle.id].filter(Boolean)});
     this.eyeD=pose.eyeD;
-    this.kendall?.render({time,hour,night,weather,wet,eye,skipDraw});
+    this.kendall?.render({time,hour,night,weather,wet,eye,calendar,solar:solarPosition,skipDraw});
     if(!skipDraw){
       // The shoreline pass must happen before binding the multisampled main
       // framebuffer. Never change targets mid-opaque-pass.
@@ -1035,7 +1035,8 @@ export class World{
     }
     if(this.siteState){
       Object.assign(this.audioInfo,{surface:this.siteState.mode==='stairs'?'stair':this.siteState.mode==='street'?'concrete':'tile',
-       tunnel,walkSpeed:this.siteState.speed,stepDistance:this.siteState.distance});
+       tunnel,walkSpeed:this.siteState.speed,stepDistance:this.siteState.distance,weather,
+       street:this.kendall?.geometry.outside(this.siteState,eye,this.pan,night,this.city.streetSound?.(eye))});
     }
     if(liveWalk){
       const shape=liveWalk.hall.profile.pieceAt(liveWalk.hall.profile.at(liveWalk.step));

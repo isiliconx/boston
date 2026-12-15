@@ -109,6 +109,20 @@ try{
  await move('west curb approach',-8.694,7.343);
  await page.evaluate(()=>lookTo(-8.793,-6.241));await mark('06-cross-main-street');
  await move('walk crosswalk',-8.793,-6.241);await mark('07-north-sidewalk');
+ if(process.argv.includes('--plaza')){
+  const before=await page.evaluate(()=>probe());
+  await move('north pavement past former false wall',11.8,-9.30);
+  await move('open plaza near planter',15.65,-13.87);
+  await page.evaluate(()=>lookTo(29,-35));
+  const plaza=await mark('07A-walkable-kendall-square-plaza');
+  assert.equal(plaza.p.mode,'street');assert.equal(plaza.p.gates,before.p.gates);
+  await move('plaza interior',15.25,-29.6);
+  await page.evaluate(()=>lookTo(28,-18));
+  await mark('07B-inside-kendall-square-plaza');
+  await move('return from plaza',15.65,-13.87);
+  await move('return along public sidewalk',11.8,-9.30);
+  await move('rejoin original north approach',-8.793,-6.241);
+ }
  await move('north approach bend',-6.2,-11.2);await move('main outbound headhouse',-3.146,-16.95);
  await move('lower roof landing',-3.146,-24.38);await mark('08-north-upper-flight');
  await move('lower stair throat',-5.16,-24.38);await move('bottom north stairs',-5.16,-16.01);

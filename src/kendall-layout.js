@@ -139,14 +139,35 @@ export function makeKendallPlan({frame,stop,nav,target,terrain,tiles,tileSize=38
  for(const l of lifts)holes.push({x0:l.cell.x0-.055,x1:l.cell.x1+.055,z0:l.cell.z0-.055,z1:l.cell.z1+.055,name:'lift-'+l.id,face:l.face});
  // Two intersecting branched stairs at 325 Main have separate finished runs.
  // Split the approaches into independent lanes so neither is a blocked drawn door.
- const buildings=[];
+ const buildings=[],roofs=[];
  for(let i=-7;i<=-5;i++)for(let j=-3;j<=-2;j++)for(const [h,s,k,id,packed] of tiles?.[i+','+j]?.b??[]){
-   if(KENDALL_FACADE_OVERRIDES.has(id))continue;
    const r=unpack(packed,scale).map(r=>r.map(([x,z])=>siteLocal(x+i*tileSize,z+j*tileSize)).map(p=>[p.x,p.z]));
-   if(r.length)buildings.push(r);
+   if(!r.length)continue;
+   if(!KENDALL_FACADE_OVERRIDES.has(id))buildings.push(r);
+   if(h/scale>3.6&&r[0].some(([x,z])=>x>-130&&x<230&&z>-185&&z<195)){
+     const edge=r[0],x=edge.reduce((a,p)=>a+p[0],0)/edge.length,z=edge.reduce((a,p)=>a+p[1],0)/edge.length;
+     const w=siteWorld(x,z);roofs.push({id,rings:r,top:getTerrain(terrain,w.x,w.z)+h/scale});
+   }
  }
- const paints=[{x0:-36,x1:-10.4,z0:-43,z1:-13.97},{x0:2.48,x1:31.5,z0:-43,z1:-14.03},{x0:-10.4,x1:2.48,z0:-43,z1:-35.82}];
- for(const v of paints)fixtures.push({...v,y:-1,h:30,name:'325 Main storefront'});
+ // The grass-and-bench plaza sits east of the north headhouse. Do not
+ // fill it with the old synthetic podium, which hid the surveyed trees
+ // and created a wall on a documented public walk. The real neighboring
+ // building starts at x≈36m; the fallback mesh on its face is not solid in
+ // its own right. Collision keeps the MassGIS polygon for that block.
+ const paints=[
+   {x0:-36,x1:-10.4,z0:-43,z1:-13.97,kind:0,solid:true},
+   {x0:36.03,x1:84.0,z0:-19.2,z1:-13.23,kind:1,solid:false},
+   {x0:-10.4,x1:2.48,z0:-43,z1:-35.82,kind:2,solid:true}];
+ for(const v of paints.filter(f=>f.solid))fixtures.push({...v,y:-1,h:30,name:'325 Main storefront'});
+ // One surveyed planted island, screened by trees in the public square.
+ // 5cm of rise close to the border eases normal foot motion, rather than
+ // hiding a curb-high discontinuity beneath the painted grass.
+ const plazaGreen=(x,z)=>{
+   const u=x-14.34,v=z+19.37,U=.943*u+.332*v,V=-.332*u+.943*v;
+   return clamp(1-(U/10.22)**2-(V/6.40)**2,0,1);
+ };
+ const grade=(x,z)=>worldY(x,z)+plazaGreen(x,z)**.71*.189;
+ const baseY=worldY;
  const lateralStreet=(x,z)=>Math.min(Math.abs(z-roadEdge(x,-1)),Math.abs(z-roadEdge(x,1)));
  const bounds=(x,z,p)=>x>=p.x0&&x<=p.x1&&z>=p.z0&&z<=p.z1;
  function streetSolid(x,z,r=.17){
@@ -170,6 +191,6 @@ export function makeKendallPlan({frame,stop,nav,target,terrain,tiles,tileSize=38
  };
  const deckY=lower;
  const facades=paints;
- return {stop,decks,rooms,streetPatch,deckY,lower,roadZ,roadEdge,lateralStreet,worldY,holes,gates:g,lifts,fixtures,buildings,
+ return {stop,decks,rooms,streetPatch,deckY,lower,roadZ,roadEdge,lateralStreet,worldY:grade,baseY,plazaGreen,holes,gates:g,lifts,fixtures,buildings,roofs,
    platformFor,bounds,streetSolid,fitStreet,facades,other:companionStop(stop)};
 }

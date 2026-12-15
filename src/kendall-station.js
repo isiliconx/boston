@@ -28,7 +28,7 @@ export class KendallStation{
   if(!target)throw new Error('Missing Kendall/MIT platform fit');
   this.target=target;
   this.plan=makeKendallPlan({frame:run.frame,stop:a.station,nav:a.nav,target,...w.data});
-  this.geometry=makeKendallGeometry(this.plan,w.quality);
+  this.geometry=makeKendallGeometry(this.plan,w.quality,w.atmo);
 
   w.scene.add(this.geometry.root);
   // Both arrivals remain active before, during, and after leaving the fare
@@ -84,7 +84,7 @@ export class KendallStation{
   if(camera.fov!==71*w.zoom){camera.fov=71*w.zoom;camera.updateProjectionMatrix()}
   return pose;
  }
- render({time,night,weather,wet,eye}){
+ render({time,night,weather,wet,eye,calendar,solar}){
   const {j,plan}=this,{w}=j;
   const other=this.preview;
   if(other){
@@ -105,7 +105,7 @@ export class KendallStation{
       for(const car of other.incoming.train.cars)if(car.group.parent!==w.scene)w.scene.add(car.group);
     }
   }
-  this.geometry.update(time,night,this.state,eye,wet,w.reduced);
+  this.geometry.update(time,night,this.state,eye,wet,w.reduced,{calendar,solar,weather});
  }
  leave(deck){
   const {j}=this,{w,g,a}=j,s=this.state;
