@@ -630,6 +630,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
     trees=trees.filter(([x,z])=>!rows.some(c=>(c.x-x)**2+(c.z-z)**2<16));
    }
   }
+  if(kendall)trees=trees.filter(([x,z])=>!kendallArea(x+ix*size,z+iz*size));
   if(trees.length){
    const howFar=Math.hypot((ix+.5)*size-ox,(iz+.5)*size-oz);
    forest.add(g,trees,detailed&&howFar<(lod==='high'?390:270)?'near':level==='terrain'?'far':'mid',detailed&&lod!=='low'&&howFar<220);
@@ -762,7 +763,12 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   // first block is still being built. The source can cover these frames.
   if(staging&&wi<Math.min(4,queue.length))world.visible=false;
  }
- return {update,attach,useKendall,canDraw:()=>world.visible,takeGround(position){return ground.takeGround(position??{x:ox,z:oz})},prepass(renderer,camera){
+ return {update,attach,useKendall,streetSound(eye){
+  if(!kendall||!world.visible||!eye)return [];
+  return [...roots.entries()].flatMap(([key,o])=>o.traffic?.sound?.(eye,key)??[]).map(({id,x,z,speed})=>{
+    const p=siteLocal(x,z);return {id,point:[p.x,p.z],speed};
+  });
+ },canDraw:()=>world.visible,takeGround(position){return ground.takeGround(position??{x:ox,z:oz})},prepass(renderer,camera){
   if(world.visible){camera.updateMatrixWorld(true);reflection.before(renderer,scene,camera)}
  },stats(){return {tiles:roots.size,wanted:queue.length,remaining:Math.max(0,queue.length-wi),heightMatchedSkyline:heights,authoredSkyline,riverTowerCount:riverTowers.count,riverfrontTriangles:riverfront.group.visible?riverfront.triangles:0,assemblyBlocks,tourBuildings,tourScenery:tourDetail.visible,handoffDetailed,visible:world.visible,streetWalkers:pedestrians.stats(),surveyLights:[...roots.values()].reduce((n,v)=>n+v.actualLights,0),vergeTufts:[...roots.values()].reduce((n,v)=>n+(v.understory??0),0),...reflection.stats(),...ground.stats()}},
  dispose(){

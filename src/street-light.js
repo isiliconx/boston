@@ -28,7 +28,14 @@ const bounce=`
  vec3 stNormal=streetRotation*(normal*mat3(viewMatrix));
  vec2 stUv=streetField(stPosition.xz+stNormal.xz*1.65);
  vec3 skySlices=texture2D(accessField,stUv).rgb;
+ vec2 contactUV=(stPosition.xz-footRegion.xy)*footRegion.zw;
+ vec2 footBase=texture2D(footField,contactUV).rg;
+ float rise=stPosition.y-(footBase.g*31.875-4.);
  float edgeWeight=inDistrict(stUv);
+ #ifdef WALKABLE_RAIL_CITY
+ float streetPart=smoothstep(-.23,.02,rise);
+ edgeWeight*=streetPart;
+ #endif
  float skyPart=mix(skySlices.r,skySlices.g,clamp((stPosition.y-1.4)/14.6,0.,1.));
  skyPart=mix(skyPart,skySlices.b,clamp((stPosition.y-16.)/39.,0.,1.));
  skyPart=mix(skyPart,1.,smoothstep(55.,134.,stPosition.y));
@@ -39,10 +46,10 @@ const bounce=`
      smoothstep(-.8,.49,stNormal.y)*(1.-cityWeather.x));
  reflectedLight.indirectDiffuse*=indirect;
  reflectedLight.indirectSpecular*=mix(vec3(1.),indirect,.67);
- vec2 contactUV=(stPosition.xz-footRegion.xy)*footRegion.zw;
- vec2 footBase=texture2D(footField,contactUV).rg;
- float rise=stPosition.y-(footBase.g*31.875-4.);
  float foot=footBase.r*(1.-smoothstep(.021,.91,abs(rise)))*inDistrict(contactUV);
+ #ifdef WALKABLE_RAIL_CITY
+ foot*=streetPart;
+ #endif
  // Indirect contact persists under a cloud; a beam hitting the same
  // exposed slab retains nearly all of its direct light.
  reflectedLight.indirectDiffuse*=1.-foot*.84;
@@ -50,6 +57,11 @@ const bounce=`
  reflectedLight.directDiffuse*=1.-foot*.33;
  float stDistance=length(vViewPosition);
  float largeShadow=max(cityWeather.z,smoothstep(47.,64.,stDistance));
+ #ifdef WALKABLE_RAIL_CITY
+ // The open station has no separate outdoor sun or cast-shadow camera.
+ // Apply the surveyed towers even on frames close to the stairs.
+ largeShadow=.91;
+ #endif
  if(largeShadow>.0 && localSolar.y>.0){
   float h=texture2D(solarField,streetField(stPosition.xz+stNormal.xz*1.10)).r*255.;
   float occluded=smoothstep(1.1,4.9,h-stPosition.y)*largeShadow*edgeWeight;
@@ -73,6 +85,9 @@ vec2 stoneSample(vec3 at,vec3 n){
 const textureLight=`
  vec2 grainField=stoneSample(stPosition,stNormal);
  float density=1.+clamp(grainField.x*.99+(grainField.y-.5)*.69,-.28,.28);
+ #ifdef WALKABLE_RAIL_CITY
+ density=mix(1.,density,streetPart*.31);
+ #endif
  float exposedPaving=smoothstep(.82,.994,stNormal.y)*(1.-shelter*.65);
  density*=1.-cityWeather.y*(.1+.26*exposedPaving);
  reflectedLight.indirectDiffuse*=density;
@@ -162,31 +177,33 @@ const glassLight=`
   reflectedLight.directDiffuse*=1.-cut*.48;
  }
 `;
-function install(m,uniforms,texture,quality){
- const old=m.onBeforeCompile,signature=m.customProgramCacheKey();
+function install(m,uniforms,texture,quality,walkCity){
+ const old=m.onBeforeCompile,oldKey=m.customProgramCacheKey,signature=oldKey.call(m);
  const raw=m.userData.cityGlazing,panes=Array.isArray(raw);
  const glass=!!raw&&quality!=='low';
  const finish=texture&&!raw&&!m.transparent&&m.roughness>.51&&m.metalness<.18&&!m.alphaTest;
- const key='/street-10-'+(glass?panes?'tower':'pane':'wall')+(finish?'-grain':'');
+ const key='/street-10-'+(glass?panes?'tower':'pane':'wall')+(finish?'-grain':'')+(walkCity?'-physical-rail':'');
  m.customProgramCacheKey=()=>signature+key;
  m.onBeforeCompile=function(sh,renderer){
   old.call(this,sh,renderer);
   Object.assign(sh.uniforms,uniforms);
   if(glass)sh.uniforms.windowCut={value:new T.Vector4(...(panes?raw:[0,0,64,64]))};
   if(glass&&panes)sh.defines.STREET_PANES=1;
+  if(walkCity){sh.defines??={};sh.defines.WALKABLE_RAIL_CITY=1;}
   const tag='#include <aomap_fragment>';
   sh.fragmentShader=declarations+(finish?weathering:'')+(glass?cityGlass:'')+
    sh.fragmentShader.replace(tag,tag+bounce+(finish?textureLight:'')+(glass?glassLight:''));
  };
+ return ()=>{m.onBeforeCompile=old;m.customProgramCacheKey=oldKey;m.needsUpdate=true};
 }
 function dataTexture(bytes,n,format,height=n){
  const t=new T.DataTexture(bytes,n,height,format,T.UnsignedByteType);
  t.magFilter=t.minFilter=T.LinearFilter;t.generateMipmaps=false;t.needsUpdate=true;
  return t;
 }
-export function streetLight(group,id,quality,atmosphere,floor){
+export function streetLight(group,id,quality,atmosphere,floor,{opaqueRoofs=[]}={}){
  const contacts=streetContact(id,floor);
- const survey=roofSurvey(group,id,contacts),{n,left,back,step}=survey;
+ const survey=roofSurvey(group,id,contacts,opaqueRoofs),{n,left,back,step}=survey;
  const field=contacts.finish(),base=dataTexture(field.data,field.w,T.RGFormat,field.h);
  const sky=dataTexture(skyAccess(survey),n,T.RGBAFormat);
  const shadow=dataTexture(new Uint8Array(n*n),n,T.RedFormat);
@@ -200,12 +217,12 @@ export function streetLight(group,id,quality,atmosphere,floor){
   streetRotation:{value:rotation},streetOrigin:{value:origin},localSolar:{value:azimuth},
   cityWeather:{value:climate},stoneGrain:{value:grain},streetDome:{value:atmosphere?.panorama},streetHaze:{value:haze}
  };
- const seen=new Set();
+ const seen=new Map();
  group.traverse(o=>{
   if(!o.isMesh||o.isSkinnedMesh)return;
   for(const m of [].concat(o.material||[])){
    if(!m?.isMeshStandardMaterial||seen.has(m))continue;
-   seen.add(m);install(m,fields,grain,quality);
+   seen.set(m,install(m,fields,grain,quality,id==='kendall'));
   }
  });
  return {
@@ -231,6 +248,6 @@ export function streetLight(group,id,quality,atmosphere,floor){
     shadow.needsUpdate=true;former.copy(sun);
    }
   },
-  dispose(){sky.dispose();base.dispose();shadow.dispose();seen.clear()}
+  dispose(){for(const restore of seen.values())restore();seen.clear();sky.dispose();base.dispose();shadow.dispose()}
  };
 }

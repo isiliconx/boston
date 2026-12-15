@@ -11,7 +11,7 @@ const json=name=>JSON.parse(readFileSync(resolve(root,'data',name+'.json'),'utf8
 const {createMetricFrame,sectionAt}=await src('geometry');
 const {platformNavigation}=await src('station-navigation');
 const {makeKendallPlan,doors,kw,ke}=await src('kendall-layout');
-const {checkSiteEnter,moveKendall,bankLanes,callKendallLift,stepKendallLifts}=await src('kendall-motion');
+const {checkSiteEnter,startSiteWalk,moveKendall,bankLanes,callKendallLift,stepKendallLifts}=await src('kendall-motion');
 const net=json('network'),terrain=json('city-terrain'),alignment=json('transit-rail'),world=json('city-world');
 function platform(dir){
  const frame=createMetricFrame(net.paths.find(p=>p.id==='Red-3-'+dir),terrain,alignment);
@@ -117,4 +117,14 @@ test('lift car carries its own floor; outside cannot call it from another bay',(
   assert.equal(lift.phase,'open');assert.equal(lift.door,1);
   assert(Math.abs(s.y-lift.hi)<.013);
  }
+});
+
+test('official Kendall Square plaza can be crossed on foot east of the north headhouse',()=>{
+ const p=make(),s=startSiteWalk(p,null,12,-10,p.worldY(12,-10));
+ const route=[[12,-13.2],[15.8,-17.6],[16.0,-23.0],[15.7,-31.72],[23.44,-37.95],[30.7,-38.26]];
+ assert(route.every(([x,z])=>!p.streetSolid(x,z)));
+ assert.equal(s.mode,'street');
+ const r=walk(p,s,route);
+ assert.equal(s.mode,'street');assert.equal(s.gates,0);assert(r.max<.081);
+ assert(p.streetSolid(42,-17),'the real building east of the plaza is still solid');
 });

@@ -9,9 +9,9 @@ const M=new T.Matrix4(),base=new T.Matrix4(),inv=new T.Matrix4(),batch=new T.Mat
 const lo=Math.min,hi=Math.max;
 const regions={
  state:[0,0,448,1], common:[-48,-64,384,1.5],
- copley:[92,0,416,1.5], wharf:[149,-11,416,1.75]
+ copley:[92,0,416,1.5], wharf:[149,-11,416,1.75], kendall:[41,9,240,.95]
 };
-export function roofSurvey(group,id,contact=null){
+export function roofSurvey(group,id,contact=null,opaqueRoofs=[]){
  const [cx,cz,n,step]=regions[id];
  const left=cx-step*n/2,back=cz-step*n/2;
  // Padding lets the hemispherical integrator read every staggered arc
@@ -81,6 +81,15 @@ export function roofSurvey(group,id,contact=null){
    projected(g,M);
   }
  });
+ // City tiles stream asynchronously and some roofs live under a separate
+ // scene root. Use their published footprints, not temporary proxy meshes.
+ for(const {rings,top} of opaqueRoofs){
+  const [outer,...holes]=rings.map(r=>r.map(([x,z])=>new T.Vector2(x,z)));
+  if(!outer||outer.length<3)continue;
+  const triangles=T.ShapeUtils.triangulateShape(outer,holes);
+  const points=outer.concat(...holes).map(({x,y})=>new T.Vector3(x,top,y));
+  for(const [i,j,k] of triangles)raster(points[i],points[j],points[k]);
+ }
  return {roof,n,row,pad,step,left,back,count};
 }
 

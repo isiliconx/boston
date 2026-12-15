@@ -10,9 +10,10 @@ const roads={
  common:[[[21,-58],[60,112],5.2],[[55,-65],[-97,-132],6.2],[[-132,-118],[-220,-74],8]],
  copley:[[rotate(-70,-7),rotate(254,-7),4.4],[rotate(68,14),rotate(68,131),6.5],[rotate(55,86),rotate(230,86),7.5]],
  state:[[[-54,-5],[8,-6],5.2],[[18,-42],[16.5,57],7.4],[[-53,20],[12,19],6.3]],
- wharf:[[[-12,-145],[-29,94],6.4]]
+ wharf:[[[-12,-145],[-29,94],6.4]],
+ kendall:[[[-39,.68],[127,-.23],5.3],[[30,-8],[30,-44],7.5]]
 };
-const birds={common:[[3,-16],[-32,-47],[-56,-93],[-84,-105],[-119,-94],[-58,-58],[-42,21]],copley:[rotate(36,2),rotate(90,58),rotate(105,64),rotate(150,62)],state:[[-21,-4],[20,5],[17,22]]};
+const birds={common:[[3,-16],[-32,-47],[-56,-93],[-84,-105],[-119,-94],[-58,-58],[-42,21]],copley:[rotate(36,2),rotate(90,58),rotate(105,64),rotate(150,62)],state:[[-21,-4],[20,5],[17,22]],kendall:[[-24.597,-8.567],[-14.333,7.806],[22.912,9.273],[42.228,-9.538],[18.395,-18.412]]};
 // Exclude the in-car-only phrases about seats, next stops and moving over.
 const outdoorPairs=voices.pairs.filter((_,i)=>![1,2,14,22,26].includes(i));
 const quickPardon=voices.solos.slice(0,2);
@@ -241,7 +242,7 @@ export function createLandmarkSound(c,{destination,steps=destination,load,seed=4
  }
  function nudge(field,time){
   const {id,position:p,use,wind,rain,night}=field;
-  const isWater=id==='wharf',green=id==='common',city=id==='state'||id==='copley';
+  const isWater=id==='wharf',green=id==='common',city=id==='state'||id==='copley'||id==='kendall';
   const breeze=.92+.058*Math.sin(time*.741)+.029*Math.sin(time*2.11)+.016*Math.sin(time*4.2);
   const edge=closestRoad(field),streetDist=edge?.d??190;
   // Wind's stereo component is two air paths, not a strongly panned mono
@@ -287,7 +288,7 @@ export function createLandmarkSound(c,{destination,steps=destination,load,seed=4
    nextTime('sparrow',time,green?4.5:12,green?12:29,1+2.8*night+.79*rain);
   }
   if(time>=next.traffic){
-   if((!actualTraffic||!['copley','state'].includes(field.id))&&random()>.41*night)carPass(time,edge);
+   if((!actualTraffic||!['copley','state','kendall'].includes(field.id))&&random()>.41*night)carPass(time,edge);
    nextTime('traffic',time,edge?.weight??6,green?11:8.6,1+night*2.25+clamp((streetDist-21)/100)*2.21);
   }
   if(time>=next.speech){

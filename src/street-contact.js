@@ -6,7 +6,8 @@ const bounds={
  common:[-174,-180,1152,1152,.214],
  copley:[-40,-96,1280,896,.211],
  state:[-54,-42,896,736,.127],
- wharf:[-42,-95,1824,944,.208]
+ wharf:[-42,-95,1824,944,.208],
+ kendall:[-44,-52,768,560,.25]
 };
 const max=Math.max,min=Math.min;
 function filter(src,dst,w,h,step,radius){
@@ -27,7 +28,7 @@ function filter(src,dst,w,h,step,radius){
 }
 export function streetContact(id,height){
  const [x0,z0,w,h,s]=bounds[id],mask=new Uint8Array(w*h),floor=new Uint8Array(w*h);
- const hill=id==='common'&&height;
+ const hill=(id==='common'||id==='kendall')&&height;
  if(hill){
   // Sample the authored hill every four texels and interpolate before
   // the shader receives it. Keep the same floor level as the walker.
