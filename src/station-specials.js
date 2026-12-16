@@ -534,7 +534,7 @@ export function surfaceFeatures(b,route,stop,type,p,decks,begin,end,y,kit) {
       for(let d=begin+1.9;d<end-1.9;d+=3.3){
         const s=b.frameAt(d).spacing??4.35, wide=w(d,s);
         const e=deck.edge(d,s),a=e+deck.side*.33,z=deck.back(d,s)-deck.side*.27;
-        if(Math.abs(d-d0)<L*(p.canopy??.55)*.5){
+        if(!p.ballSquare&&Math.abs(d-d0)<L*(p.canopy??.55)*.5){
           const yy=p.roof-.161;
           const leg=(d,s)=> center(d,s)+deck.side*.41;
           const x=leg(d,s);
@@ -591,4 +591,73 @@ export function surfaceFeatures(b,route,stop,type,p,decks,begin,end,y,kit) {
       }
     }
   }
+}
+
+// The first-service outbound photo shows white corrugated pan decking on
+// broad flared steel headers. Two long lines of warm strips and the utility
+// conduit are attached to the roof, not to the franchise station branding.
+export function ballSquareCanopy(b,deck,begin,end,p,y,quality){
+ const ceil=p.roof,side=deck.side,low=quality==='low',high=quality==='high';
+ const panel=surface('steel','#b9b8b3',.134,{...ds,roughness:.76,metalness:.19,patina:'paint',userData:{stationRoofCaster:high}});
+ const rib=surface('steel','#a7a7a2',.147,{...ds,roughness:.68,metalness:.29,patina:'paint'});
+ const beam=surface('steel','#a2a3a0',.11,{...ds,roughness:.66,metalness:.27,patina:'paint'});
+ const trim=surface('steel','#777a77',.086,{...ds,roughness:.72,metalness:.34});
+ const grout=surface('deckcast','#aaa597',.086,{...ds,patina:'mineral'});
+ const conduit=surface('steel','#949691',.097,{roughness:.55,metalness:.31});
+ const oxide=surface('steel','#8c342a',.172,{roughness:.52,metalness:.37});
+ const light=glow('#ffda9d',1.39);
+ const s=d=>b.frameAt(d).spacing??4.35,
+  edges=(d,sp=s(d))=>[deck.edge(d,sp)+side*.07,deck.back(d,sp)-side*.07],
+  at=(d,u,sp=s(d))=>lerp(...edges(d,sp),u),
+  h=u=>ceil+.41*(u-.45),row=(u,drop=0)=>(d,sp)=>[at(d,u,sp),h(u)-drop];
+ const n=low?7:high?33:22;
+ const corrugation=[];
+ for(let i=0;i<n;i++)for(const [k,offset] of [[0,0],[.18,.027],[.65,.027],[.83,0]])corrugation.push(row((i+k)/n,offset));
+ corrugation.push(row(1));
+ b.strip(begin,end,corrugation,panel,{step:1.24,tileU:3.4,tileD:5.2});
+ for(const u of [0,.16,.42,.64,.84,1])
+  b.strip(begin,end,[row(u,.016),row(u,.075),row(Math.min(1.013,u+.011),.075)],u===0||u===1?trim:rib,{step:1.32});
+ for(let d=begin+1.7;d<end-1.1;d+=7.6){
+  const w=Math.abs(deck.back(d,s(d))-deck.edge(d,s(d)));
+  const x=deck.inside?at(d,.5):at(d,.5)+side*Math.min(1.24,(w-.42)*.32);
+  // Match support centres laid out by deckFixtures(). The visible 18 mm
+  // plate lip stays within its existing walker clearance footprint.
+  b.box(grout,x,y+.189,d,.475,.371,.489);
+  b.box(trim,x,y+.376,d,.284,.022,.299);
+  b.box(beam,x,(y+.382+ceil-.535)*.5,d,.208,ceil-.917-y,.238);
+  for(const f of [-1,1])b.box(rib,x+f*.086,(y+.382+ceil-.535)*.5,d,.047,ceil-.917-y,.273);
+  b.box(trim,x,ceil-.58,d,.286,.061,.382);
+  const [a,z]=edges(d),center=(x-a)/(z-a);
+  const u0=Math.max(.12,Math.min(.81,center-.13)),u1=Math.min(.89,Math.max(.20,center+.13));
+  for(const dz of [-.069,.069]){
+   const u=[0,u0,u1,1],underside=[h(0)-.135,ceil-.58,ceil-.58,h(1)-.149];
+   for(let j=0;j<3;j++){
+    const [lo,hi]=[u[j],u[j+1]],lx=at(d,lo),rx=at(d,hi);
+    b.plate(d+dz,[[lx,underside[j]],[rx,underside[j+1]],[rx,h(hi)-.052],[lx,h(lo)-.052]],null,beam);
+   }
+   if(!low)b.rod(rib,[a,h(0)-.13,d+dz],[at(d,u0),ceil-.58,d+dz],.039);
+  }
+  if(!low){
+   const yy=ceil-.68;
+   b.box(conduit,x,yy,d-.137,.187,.144,.095);
+   for(const k of [-1,1]){
+    const j=k*.079, conduitPath=[[x+j,yy,d-.15],[x+j,yy+.25,d-.15],
+      [x+j+k*.121,yy+.361,d-.15],[x+j+k*.52,yy+.448,d-.15],[x+j+k*.60,yy+.571,d-.17]];
+    for(let i=1;i<conduitPath.length;i++)b.rod(conduit,conduitPath[i-1],conduitPath[i],.027);
+   }
+   const yc=h(.12)-.32;
+   b.rod(conduit,[at(d,.12),yc,d],[at(d,.12),yc-.17,d],.034);
+   b.cyl(panel,at(d,.12),yc-.185,d,.103,.073);
+   b.orb(trim,at(d,.12),yc-.224,d,.094,.076,.094);
+  }
+ }
+ for(let d=begin+.91,i=0;d<end-1.04;d+=2.62,i++){
+  for(const u of [.058,.382,.618,.94]){
+   if(low&&u>.11&&u<.89)continue;
+   const x=at(d,u),sy=h(u)-.209;
+   b.box(trim,x,sy,d,.126,.087,2.198);
+   b.box(light,x,sy-.046,d,.078,.017,2.041);
+   if(!low&&i%3===1&&u===.382)b.box(oxide,x+side*.106,sy-.004,d+.41,.105,.128,.182);
+  }
+ }
 }

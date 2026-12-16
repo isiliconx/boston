@@ -37,5 +37,5 @@ export function streetFleet(group,cars,label,quality='medium'){
   for(const batch of groups)batch.update(current,camera?.position,true);
  }
  function dispose(){for(const batch of groups)batch.dispose();assets.dispose()}
- return {set,update,dispose};
+ return {set,hide(i){if(items[i])items[i].live=false;},update,dispose};
 }

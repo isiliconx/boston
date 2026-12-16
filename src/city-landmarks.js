@@ -332,7 +332,7 @@ export function landmarks(world,project,terrain){
   }
   merge(p);
  }
- return {update(t,night,wet=0,eye){
+ return {setKenmoreStreet(enabled){cit.visible=!enabled;},update(t,night,wet=0,eye){
   boats.visible=night<.59&&wet<.57&&(!eye||Math.hypot(boats.position.x-eye.x,boats.position.z-eye.z)<3950);
   if(boats.visible){
    washMaterial.uniforms.clock.value=t%3701;

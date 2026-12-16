@@ -1,8 +1,10 @@
 import dataset from '../data/crowding.json' with {type:'json'};
+import gates from '../data/crowding-gates.json' with {type:'json'};
 
 export const CROWDING_MAX_AGE=45;
 export const CROWD_HISTORY=Object.freeze(dataset.source);
-const zone=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hourCycle:'h23',hour:'2-digit',weekday:'short'});
+export const FARE_TIMING_HISTORY=Object.freeze(gates.source);
+const zone=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hourCycle:'h23',hour:'2-digit',minute:'2-digit',weekday:'short'});
 const named={
  EMPTY:0,MANY_SEATS_AVAILABLE:.19,FEW_SEATS_AVAILABLE:.43,STANDING_ROOM_ONLY:.65,CRUSHED_STANDING_ROOM_ONLY:.91,FULL:1,
 };
@@ -67,19 +69,36 @@ export function freshCrowding(vehicle,now=Date.now()/1000){
 }
 
 function bostonTime(unix){
- if(!Number.isFinite(unix))return {hour:16,day:'w'};
+ if(!Number.isFinite(unix))return {hour:16,minute:0,day:'w'};
  const minute=Math.floor(unix/60);
  if(boundaries.has(minute))return boundaries.get(minute);
  const parts=Object.fromEntries(zone.formatToParts(unix*1000).map(x=>[x.type,x.value]));
  const hour=Number(parts.hour);
  // The ride after midnight is still part of the preceding operating day.
  const weekday=hour<3?zone.formatToParts((unix-6*3600)*1000).find(x=>x.type==='weekday').value:parts.weekday;
- const result={hour,day:weekday==='Sat'?'a':weekday==='Sun'?'u':'w'};
+ const result={hour,minute:Number(parts.minute),day:weekday==='Sat'?'a':weekday==='Sun'?'u':'w'};
  if(boundaries.size>=48)boundaries.delete(boundaries.keys().next().value);
  boundaries.set(minute,result);
  return result;
 }
 
+export function farePulseMultiplier(secondFraction,minutes) {
+ if(!validPart(secondFraction,1)||!validPart(minutes,60))return 1;
+ // A continuous within-hour redistribution whose mean is exactly 1.
+ // The first/second half integrals express the measured ratio, and
+ // both endpoints are unity, avoiding a hard switch at :00 or :30.
+ return 1+(1-2*clamp(secondFraction,.29,.71))*(Math.PI/2)*Math.sin(Math.PI*2*minutes/60);
+}
+export function fareTiming({path,stop,unix}={}) {
+ if(!path||!id(stop)||!Number.isFinite(unix))return null;
+ const {hour,minute,day}=bostonTime(unix),kind=type(path.route);
+ const row=gates.profiles[kind+'/'+id(stop)+'/'+day]?.[hour];
+ if(!row)return null;
+ const [secondFraction,sampleDays,hourMedian]=row;
+ const serviceMinute=minute+((unix%60+60)%60)/60;
+ return {source:'history-gate-timing',hour,day,minute,secondFraction,sampleDays,hourMedian,
+  multiplier:farePulseMultiplier(secondFraction,serviceMinute),representsLiveFlow:false};
+}
 export function historicalCrowding({path,stop,unix}={}){
  if(!path||!stop||!id(stop))return null;
  const route=path.route,line=type(route),dir=(direction[route]??(green(route)?['WB','EB']:[]))[path.direction];
@@ -124,6 +143,7 @@ function modeledCrowding({path,stop,unix}){
 export function estimateCrowding({path,stop,vehicle,now=Date.now()/1000,serviceTime,live=false}={}){
  const unix=live?now:Number.isFinite(serviceTime)?serviceTime:Number.isFinite(vehicle?.sampledAt)?vehicle.sampledAt:undefined;
  const historical=historicalCrowding({path,stop,unix}),base=historical??modeledCrowding({path,stop,unix});
+ const boardingTiming=historical?fareTiming({path,stop,unix}):null;
  const sample=live?freshCrowding(vehicle,now):null;
  const reported=sample?.cars.filter(c=>c?.measurement)??[];
  const count=sample?.cars.length??0;
@@ -135,13 +155,14 @@ export function estimateCrowding({path,stop,vehicle,now=Date.now()/1000,serviceT
  const terminal=path?.stops?.at(-1)?.id&&path.stops.at(-1).id===stop?.id;
  const origin=path?.stops?.[0]?.id&&path.stops[0].id===stop?.id;
  const capacity=nominal[type(path?.route)]??300;
- // A weight sample informs space, not passenger flow. Keep the historical
- // split, constrained by the reported number of occupied/free places.
+ // A weight sample informs space, not passenger flow. Timing changes
+ // boarding propensity only, within the reported space when available.
  const leaves=sample?Math.min(capacity*fraction,base.alight*clamp(fraction/Math.max(.08,base.fraction),0,2)):base.alight;
- const boarding=sample?Math.min(base.board,capacity*(1-fraction)+leaves):base.board;
+ const targetBoardings=base.board*(boardingTiming?.multiplier??1);
+ const boarding=sample?Math.min(targetBoardings,capacity*(1-fraction)+leaves):targetBoardings;
  return {source,whole:sample?.whole??null,label:source==='live'?'MBTA live load estimate':source==='mixed'?'Partial MBTA load reports':
   source==='history'?'Typical load · MBTA Fall 2025':base.baseline?'Modeled load · MBTA 2025 baseline':'Modeled load · no MBTA sample',
-  fraction,cars,historical,flowSource:historical?'history':'model',board:terminal?0:boarding,alight:origin?0:leaves,
+  fraction,cars,historical,boardingTiming,flowSource:historical?'history':'model',board:terminal?0:boarding,alight:origin?0:leaves,
   departureFraction:base.departureFraction,terminal:Boolean(terminal),origin:Boolean(origin)};
 }
 

@@ -1,6 +1,7 @@
 // Physical scene coordinates. Public reproducibility and fit limits: docs/kendall-walk.md.
 import {clamp,project,unproject} from './geometry.js';
 import {getTerrain} from './city-terrain.js';
+import {PLAZA_RETROFIT_IDS,plazaMasses} from './kendall-plaza-massing.js';
 import {pointIn,roadDist2,unpack} from './city-geometry.js';
 export const KENDALL='place-knncl';
 export const XY={x:-2150,z:-715,angle:.104};
@@ -144,19 +145,20 @@ export function makeKendallPlan({frame,stop,nav,target,terrain,tiles,tileSize=38
    const r=unpack(packed,scale).map(r=>r.map(([x,z])=>siteLocal(x+i*tileSize,z+j*tileSize)).map(p=>[p.x,p.z]));
    if(!r.length)continue;
    if(!KENDALL_FACADE_OVERRIDES.has(id))buildings.push(r);
-   if(h/scale>3.6&&r[0].some(([x,z])=>x>-130&&x<230&&z>-185&&z<195)){
+   if(!PLAZA_RETROFIT_IDS.has(id)&&h/scale>3.6&&r[0].some(([x,z])=>x>-130&&x<230&&z>-185&&z<195)){
      const edge=r[0],x=edge.reduce((a,p)=>a+p[0],0)/edge.length,z=edge.reduce((a,p)=>a+p[1],0)/edge.length;
      const w=siteWorld(x,z);roofs.push({id,rings:r,top:getTerrain(terrain,w.x,w.z)+h/scale});
    }
  }
- // The grass-and-bench plaza sits east of the north headhouse. Do not
- // fill it with the old synthetic podium, which hid the surveyed trees
- // and created a wall on a documented public walk. The real neighboring
- // building starts at x≈36m; the fallback mesh on its face is not solid in
- // its own right. Collision keeps the MassGIS polygon for that block.
+ // Both plaza buildings keep their original navigation polygons. Roof
+ // shadows use the visible architectural tiers, not the tall roof outline
+ // that used to cover the full low retail wing.
+ for(const m of plazaMasses){
+   const c=m.id===91015501?siteWorld(16,-53):siteWorld(55,-14);
+   roofs.push({id:m.id,rings:[m.ring],top:getTerrain(terrain,c.x,c.z)+m.top});
+ }
  const paints=[
    {x0:-36,x1:-10.4,z0:-43,z1:-13.97,kind:0,solid:true},
-   {x0:36.03,x1:84.0,z0:-19.2,z1:-13.23,kind:1,solid:false},
    {x0:-10.4,x1:2.48,z0:-43,z1:-35.82,kind:2,solid:true}];
  for(const v of paints.filter(f=>f.solid))fixtures.push({...v,y:-1,h:30,name:'325 Main storefront'});
  // One surveyed planted island, screened by trees in the public square.

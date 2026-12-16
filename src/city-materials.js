@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {createStreetFinish} from './city-pavement.js';
 import {bostonSky} from './sky-light.js';
 import {photoLayer} from './materials.js';
 import {brickJpeg} from '../assets/city/brick-data.js';
@@ -309,7 +310,7 @@ function shopfront(){
  return material;
 }
 export function materials() {
- const mat={};
+ const mat={},streetFinish=createStreetFinish();
  const facadeNight={value:0};
  const brickScan=new Promise(resolve=>{
   const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>resolve(null);
@@ -322,9 +323,11 @@ export function materials() {
  const asphalt=photoLayer('asphalt');
  if(asphalt){
   const scan=asphalt.clone();scan.colorSpace=T.SRGBColorSpace;scan.needsUpdate=true;
-  mat.road=new T.MeshStandardMaterial({map:scan,bumpMap:scan,roughness:.86,color:0x767673,bumpScale:.029,vertexColors:true});
+  const relief=streetFinish.enabled?asphalt.clone():scan;
+  if(relief!==scan){relief.colorSpace=T.NoColorSpace;relief.needsUpdate=true;}
+  mat.road=new T.MeshStandardMaterial({map:scan,bumpMap:relief,roughness:.86,color:0x767673,bumpScale:.029,vertexColors:true});
  }else mat.road=surface(1,{roughness:.88,bumpScale:.05});
- mat.road.onBeforeCompile=s=>{
+ if(!streetFinish.enabled)mat.road.onBeforeCompile=s=>{
   s.vertexShader='varying vec2 asphaltCoord;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nasphaltCoord=(modelMatrix*vec4(position,1.)).xz;');
   s.fragmentShader='varying vec2 asphaltCoord;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
    vec2 r=asphaltCoord;
@@ -345,6 +348,9 @@ export function materials() {
  mat.grass=surface(4,{bumpScale:.071,roughness:.98,envMapIntensity:.37});
  mat.paint=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.79});
  mat.trim=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.8});
+ streetFinish.apply(mat.road,'asphalt');
+ streetFinish.apply(mat.paving,'concrete');
+ streetFinish.apply(mat.paint,'marking');
  const stone=photoLayer('concrete');
  mat.bank=surface(0,{roughness:.90,bumpScale:.036,color:0xffffff});
  if(stone){
@@ -418,10 +424,17 @@ export function materials() {
    float q5=citySurfaceDetail>.5?cos(dot(pp,vec2(10.3,5.44))+4.0*t+drift):0.;
    float q6=citySurfaceDetail>.5?sin(dot(pp,vec2(-6.46,11.71))-3.31*t+drift*.83):0.;
    float chop=q3*.47+q4*.53;
+   // The ripples that break the sun path are much smaller than the swell.
+   // Phase modulation bends nearby crests and prevents uninterrupted bars.
+   float facetPhase=dot(pp,vec2(5.18,6.72))-3.52*t+1.47*q2+1.28*q1+drift;
+   float facetCross=dot(pp,vec2(-5.65,4.09))+2.29*t+.84*q0+drift*.42;
+   float facetWave=sin(facetPhase),facetOther=cos(facetCross);
+   float dayRipples=(1.-cityNight)*(1.-smoothstep(.13,1.03,footprint));
+   vec2 fineSlope=(vec2(.61,.79)*facetWave*.054+vec2(-.81,.59)*facetOther*.023)*dayRipples;
    vec2 swell=.075*(swellCell.rg-.5);
    vec2 slope=(vec2(.52*q0,q0)*.025+vec2(-.36*q1,q1)*.010+vec2(q2,q2*.31)*.013+swell)*waveLo;
    slope+=(vec2(q3,q4)*.015+vec2(q4,-q3)*.004+(shortCell.rg-.5)*.062)*waveMd+vec2(q5,q6)*.0093*waveHi;
-   slope*=wind*(1.-.38*cityNight);
+   slope=(slope+fineSlope)*wind*(1.-.38*cityNight);
    vec3 n1=normalize(vec3(slope.x,1.,slope.y));
    normal=normalize(mat3(viewMatrix)*n1);
    vec3 waterView=normalize(cameraPosition-cityPos);
@@ -475,15 +488,33 @@ export function materials() {
    float weight=clamp(.15+.72*waterFresnel,0.,.88);
    outgoingLight=mix(outgoingLight*(1.-.56*cityNight),reflectColor,weight);
    float sunAngle=max(dot(rr,citySun),0.),warmth=1.-.76*cityWeather;
-   float sunlight=pow(sunAngle,78.)*.122+pow(sunAngle,355.)*.34+pow(sunAngle,1135.)*.72;
-   float feather=.18+.82*riverVariation;
-   outgoingLight+=citySunTint*sunlight*citySunPower*feather*warmth*(1.-.96*cityNight);
+   float nightGlow=pow(sunAngle,78.)*.122+pow(sunAngle,355.)*.34+pow(sunAngle,1135.)*.72;
+   // A surface facet must face the view/sun half-angle. The longer lobe
+   // along the sun track only carries energy where a crest faces that
+   // angle; near-silver highlights are not a flat color sweep.
+   vec3 halfSun=normalize(waterView+citySun+vec3(0.,.00001,0.));
+   vec2 sunForward=citySun.xz/max(length(citySun.xz),.0001);
+   vec2 sunAcross=vec2(-sunForward.y,sunForward.x);
+   vec2 tilt=halfSun.xz/max(halfSun.y,.19)-slope;
+   vec2 excess=vec2(dot(tilt,sunAcross),dot(tilt,sunForward));
+   float anti=smoothstep(.10,1.05,footprint);
+   vec2 local=excess/(vec2(.053,.076)+anti*vec2(.028,.046));
+   vec2 broad=excess/vec2(.108,.165);
+   float crest=.18+.82*smoothstep(-.36,.73,.62*facetWave+.38*facetOther);
+   crest=mix(crest,.72,anti);
+   float glint=exp(-dot(local,local)*.89)*crest*(1.-.37*anti)
+      *smoothstep(.018,.053,abs(waterView.y));
+   float veil=exp(-dot(broad,broad)*.90);
+   float sunlight=veil*.044+glint*(.67+.59*waterFresnel);
+   vec3 silver=mix(citySunTint,vec3(1.0,.985,.950),.67);
+   outgoingLight+=mix(silver*sunlight,citySunTint*nightGlow*(.18+.82*riverVariation),cityNight)
+     *citySunPower*warmth*(1.-.96*cityNight);
    #include <opaque_fragment>
   `);
  };
- return {mat,wave,waterNight,facadeNight,waterProbe,dispose(){
+ return {mat,wave,waterNight,facadeNight,waterProbe,streetFinish,dispose(){
   const textures=new Set();
   Object.values(mat).flat().forEach(m=>{for(const k of ['map','bumpMap','roughnessMap','metalnessMap','emissiveMap'])if(m[k])textures.add(m[k]);m.dispose()});
-  textures.forEach(t=>t.dispose());windMap.dispose();
+  textures.forEach(t=>t.dispose());windMap.dispose();streetFinish.dispose();
  }};
 }

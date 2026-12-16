@@ -1,0 +1,43 @@
+{
+ "study": "State original Washington Street Tunnel geometry",
+ "coordinatePolicy": "Historic BTC engineering stationing and scaled paper sections only; not modern surveyed rail, absolute NAVD88, track geometry or finished rooms.",
+ "sources": {
+  "report1906": "https://upload.wikimedia.org/wikipedia/commons/9/90/First%28-Twenty-Fourth_and_Final%29_Report_of_the_Boston_Transit_Commission_%28IA_firsttwentyfourt1906bost%29.pdf",
+  "report1908": "https://upload.wikimedia.org/wikipedia/commons/0/0e/Annual_report_of_the_Boston_Transit_Commission%2C_for_the_year_ending_.._%28IA_annualreportofbo14bost%29.pdf",
+  "oldHouseReport": "https://npshistory.com/publications/bost/hsr-old-state-house.pdf"
+ },
+ "scaledSections": [
+  {
+   "id": "milk-section-5",
+   "title": "52 feet south of Milk Street",
+   "stationFeet": 3291,
+   "source": "report1906",
+   "page": 153,
+   "scale": {"feet": 12, "pixelX": [236, 406]},
+   "pixelY": {"streetCrown": 237, "northRail": 836, "southRail": 663, "southPlatform": 612, "northBoreCrown": 631, "outerArchIntrados": 378, "datum100": 816},
+   "toleranceFeet": 1.5,
+   "stack": "northbound-track-under-southbound-platform"
+  },
+  {
+   "id": "ames-section-7",
+   "title": "50 feet north of Court Street at the Ames Building",
+   "stationFeet": 4190,
+   "source": "report1906",
+   "page": 167,
+   "scale": {"feet": 30, "pixelX": [115, 502]},
+   "pixelY": {"streetCrown": 107, "northRail": 601, "southRail": 632, "northPlatform": 559, "northBoreCrown": 421, "datum100": 532},
+   "toleranceFeet": 1.5,
+   "stack": "side-by-side-northbound-rail-higher"
+  }
+ ],
+ "printedMeasurements": {
+  "schoolRailDepth": {"source": "report1906", "page": 31, "northTrackFeet": 41, "southTrackFeet": 26, "datum": "original street surface", "quality": "approximate"},
+  "originalMilkPlatform": {"source": "report1906", "page": 54, "maximumNorthRailBelowSouthRailFeet": 15, "platformBasicWidthFeet": 14, "platformWidenedWidthFeet": 30, "widenedLengthFeet": 100, "quality": "approximate in the engineering narrative"},
+  "stateSection6": {"source": "report1906", "page": 165, "archInnerWidthFeet": 35, "archCrownAboveNorthRailFeet": 32, "invertBottomBelowStreetFeet": 46, "quality": "historic designed structural shell, not modern finished geometry"},
+  "amesSection7": {"source": "report1906", "page": 166, "masonryBottomBelowSidewalkFeet": 48, "quality": "historic design; not the depth to running rail"}
+ },
+ "circulation": [
+  {"id": "paid-milk-state-high-level", "source": "report1908", "page": 35, "start": "east-boston-tunnel", "end": "washington-southbound", "over": "washington-northbound", "built": "original-passage-not-current-layout"},
+  {"id": "old-house-t-t", "source": "oldHouseReport", "page": 117, "start": "old-state-house-basement-section", "end": "east-boston-tunnel", "over": "stairs-and-separate-passage", "built": "original-section-not-current-layout"}
+ ]
+}

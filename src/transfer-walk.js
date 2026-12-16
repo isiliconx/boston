@@ -80,10 +80,10 @@ export function waitingMark({nav,landing,run,stop}){
 // A platform isn't a train. Run is the track frame and route plan used by
 // the existing station renderer; no vehicle is observed, displayed or made
 // boardable here. All arrivals come independently from PlatformService.
-export function planArrival(option,{terrain,alignment,service,mode,now,scheduleNow}){
+export function planArrival(option,{terrain,alignment,service,mode,now,scheduleNow,fitCopley=false,fitKenmore=false,fitParkGreen=false}){
  const {path,index}=option;
  if(!path||path.stops[index]?.id!==option.platformKey||index>=path.stops.length-1)return null;
- const frame=createMetricFrame(path,terrain,alignment);
+ const frame=createMetricFrame(path,terrain,alignment,{fitCopley,fitKenmore,fitParkGreen});
  const v={...scenario(path,index),id:'platform/'+option.platformKey};
  const run=new Run(path,frame,v,'ride');
  const stop=run.path.stops[index];

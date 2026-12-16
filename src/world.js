@@ -1,3 +1,4 @@
+import {parkGreenPlatformNav} from './park-green-platform-nav.js';
 import {spanCameras,drawPaidPlatform} from './paid-platform.js';
 import {outdoorSeam,drawOutdoorSeam} from './public-outdoor-seam.js';
 import {installOutdoorVisit} from './station-public-world.js';
@@ -70,6 +71,7 @@ export class World{
     this._rendered=false;this.setView(run.mode==='drive'?'cab':'passenger');
     this.resolution=this.quality==='low'?.84:1;this.resize();this.bindInputs();
   }
+  get site(){return this.kendall??this.copley??this.kenmore??this.parkGreen}
   get driver(){return this.cabinet.driver}
   preparePrograms(scene=this.scene,root=scene){
     return queuePrograms(this.renderer,scene,this.camera,this.optics?.linearTarget??null,root);
@@ -168,7 +170,7 @@ export class World{
     if(!stop)return null;
     if(!this.stopNav.has(stop)){
       const {frame,path}=this.run;
-      const nav=platformNavigation({route:path.route,stop,type:sectionAt(path,stop.d).type,frame});
+      const nav=parkGreenPlatformNav({frame,stop,terrain:this.data.terrain})??platformNavigation({route:path.route,stop,type:sectionAt(path,stop.d).type,frame});
       this.stopNav.set(stop,nav);
     }
     return this.stopNav.get(stop);
@@ -269,9 +271,10 @@ export class World{
     if(!shared){
       const {path,frame}=run;
       const city=staged?.frame===frame&&staged.quality===quality&&staged.preview?.city;
-      const keepCity=!!this.kendall&&this.kendall.stationID!==run.stop?.id&&run.stop?.parentId==='place-knncl';
+      const localStation=this.kendall?'place-knncl':this.copley?'place-coecl':this.kenmore?'place-kencl':this.parkGreen?'place-pktrm':null;
+      const keepCity=!!localStation&&this.site.stationID!==run.stop?.id&&run.stop?.parentId===localStation;
       const reuseGround=city||keepCity?null:this.city.takeGround?.(this.camera.position);
-      const sharedStation=keepCity?this.rail.takeStation('place-knncl'):null;
+      const sharedStation=keepCity?this.rail.takeStation(localStation):null;
       this.bridge.dispose();this.rail.dispose();if(!keepCity)this.city.dispose();
       if(staged&&staged.frame===frame&&staged.quality===quality){
         staged.attach(scene);this.rail=staged;
@@ -283,7 +286,7 @@ export class World{
       else if(city){
        city.attach(scene);this.city=city;staged.preview.city=null;
       }else{
-       try{this.city=transferCity({scene,data,path,frame,project,unproject,reuseGround},empty?run.d:null);if(this.kendall)this.city.useKendall?.(this.kendall.plan)}
+       try{this.city=transferCity({scene,data,path,frame,project,unproject,reuseGround},empty?run.d:null);if(this.kendall)this.city.useKendall?.(this.kendall.plan);if(this.copley)this.city.useCopley?.(true);if(this.kenmore)this.city.useKenmore?.(true)}
        catch(error){reuseGround?.dispose();throw error}
       }
       this._rendered=false;
@@ -307,8 +310,9 @@ export class World{
   travelerPose(point){
     const {run}=this,frame=run.frame;
     if(point.place==='platform'){
-      const {d,x,y}=point;
-      return {position:frame.point(d,x,y+1.61),quaternion:offset.clone().setFromEuler(rot.set(0,frame.yaw(d),0,'YXZ')),d};
+      const {d,x,y}=point,f=this.walker?.platformFrame??frame;
+      const eyeD=f===frame?d:run.stop.d;
+      return {position:f.point(d,x,y+1.61),quaternion:offset.clone().setFromEuler(rot.set(0,f.yaw(d),0,'YXZ')),d:eyeD};
     }
     const {train,x,z}=point,car=train.cars[point.car],g=car.group;
     const position=V(x,(point.y??walkingFloor(car.profile,z))+1.61,z),quaternion=g.quaternion.clone();
@@ -882,7 +886,7 @@ export class World{
         view:'platform',wet:weather==='rain'?1:0});
     }
     const pose=this.cameraPose();
-    if(this.siteState)this.kendall?.pose(pose);
+    if(this.siteState)this.site?.pose(pose);
     if(liveWalk)this.renderGroundPose(liveWalk,mapped,pose);
     if(mapped&&!mapped.root?.userData.physicalStationRoom){
       const s=mapped.state,dt=Math.max(0,time-(s.lookTime??time));s.lookTime=time;
@@ -969,9 +973,9 @@ export class World{
         {automatic:true,commandOpen:active.phase==='boarding',speed:active.speed,dwell:active.remainingDwell,
           path:active.path,vehicle:active.vehicle,live:active.mode==='live',serviceTime:active.crowdTime}:run});
     const nearby=this.opposing.update(fleet,eye,night,mode,camera,{eyeD:pose.eyeD,time,speed:platform?0:run.speed,
-      source,scheduleNow,excludedIds:[run.vehicle.id,incoming?.info.vehicle.id,returning?.info.vehicle.id,oppositeId,this.kendall?.preview?.incoming?.info.vehicle.id].filter(Boolean)});
+      source,scheduleNow,excludedIds:[run.vehicle.id,incoming?.info.vehicle.id,returning?.info.vehicle.id,oppositeId,this.site?.preview?.incoming?.info.vehicle.id,...(this.parkGreen?.excludedIds??[])].filter(Boolean)});
     this.eyeD=pose.eyeD;
-    this.kendall?.render({time,hour,night,weather,wet,eye,calendar,solar:solarPosition,skipDraw});
+    this.site?.render({time,hour,night,weather,wet,eye,calendar,solar:solarPosition,reduced:this.reduced,skipDraw});
     if(!skipDraw){
       // The shoreline pass must happen before binding the multisampled main
       // framebuffer. Never change targets mid-opaque-pass.
@@ -1036,7 +1040,7 @@ export class World{
     if(this.siteState){
       Object.assign(this.audioInfo,{surface:this.siteState.mode==='stairs'?'stair':this.siteState.mode==='street'?'concrete':'tile',
        tunnel,walkSpeed:this.siteState.speed,stepDistance:this.siteState.distance,weather,
-       street:this.kendall?.geometry.outside(this.siteState,eye,this.pan,night,this.city.streetSound?.(eye))});
+       street:this.kendall?.geometry.outside(this.siteState,eye,this.pan,night,this.city.streetSound?.(eye))??this.copley?.sound(camera,night)??this.kenmore?.sound(camera,night)});
     }
     if(liveWalk){
       const shape=liveWalk.hall.profile.pieceAt(liveWalk.hall.profile.at(liveWalk.step));
@@ -1051,7 +1055,7 @@ export class World{
     return {calls:r.render.calls,triangles:r.render.triangles,prepassCalls:this.prepassCalls,prepassTriangles:this.prepassTriangles,textures:r.memory.textures,geometries:r.memory.geometries,programs:r.programs?.length,tiles:this.city.stats?.()};
   }
   dispose(){
-    this.kendall?.dispose();this.inputAbort.abort();this.releaseThreshold();this.releaseKeys?.();this.cabinet.dispose();
+    this.site?.dispose();this.inputAbort.abort();this.releaseThreshold();this.releaseKeys?.();this.cabinet.dispose();
     this.windowMirror.dispose();this.platformSigns.dispose();this.setIncoming(null);this.setReturning(null);this.platformPeople.dispose();
     this.bridge.dispose();this.commuters.dispose();this.rail.dispose();this.train.dispose();this.city.dispose();this.opposing.dispose();this.atmo.dispose();
     this.platformPrograms?.dispose();this.riderPrograms?.dispose();this.optics?.dispose();this.scene.clear();this.renderer.resetState();this.renderer.dispose();

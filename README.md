@@ -4,7 +4,13 @@
 
 # Headway · Boston
 
-### Main Street · private station preview
+### Network Reality · current release
+
+Lighting is tied to modeled fixtures in underground stations, outdoor roads and sidewalks respond to rain, and the finishes differ across all 11 train variants. Ball Square, Union Square, Mattapan and other photographed stops have individual visual refinements.
+
+At **Park Street**, choose **Explore on foot → Government Center (Green)**. Follow the stairs under the tracks and come back up at Tracks 1 and 2 without leaving the paid area. Then wait for the train you want, rather than moving the original train across the station. [Coverage and reference notes](docs/network-reality.md).
+
+### Main Street · published station walk
 
 At **Kendall/MIT**, the Alewife and Boston-bound platforms have separate fare gates. Leave one side, walk across Main Street at either raised crossing, and come down the other side. No transfer picker. The street, station and trains share a scene.
 

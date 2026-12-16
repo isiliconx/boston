@@ -99,7 +99,7 @@ export class Experience{
   setText('loadingLine',line+'  /  '+(custom.stationStart?'On foot':mode==='ride'?'Passenger':'Operator'));
   setText('loadingText',custom.stationStart?closest.name:'To '+path.headsign);
   setText('loadingStation',custom.stationStart?'Platform for '+path.headsign:(stop?'At ':'Near ')+closest.name);
-  setText('loadingTip',custom.guidedExit?.startsWith('landmark:')?'Follow the walk to '+custom.name+'. Move to take over or turn back to the train at any time.':custom.guidedExit==='ramps'?'Follow both ramps from the Alewife platform to the inbound trains. Start walking to take over.':custom.guidedExit==='escalator'?'You’ll step off and walk to the escalator. Ride up, then take the stairs or ride back down.':custom.stationStart?'You’ll step off through the open doors. Follow the signs or tap one to walk there.':'The first ride on this device may take a minute while the lights and reflections load.');
+  setText('loadingTip',custom.guidedExit?.startsWith('landmark:')?'Follow the walk to '+custom.name+'. Move to take over or turn back to the train at any time.':custom.guidedExit==='ramps'?'Follow both ramps from the Alewife platform to the inbound trains. Start walking to take over.':custom.guidedExit==='escalator'?'You’ll step off and walk to the escalator. Ride up, then take the stairs or ride back down.':custom.kenmorePreview?'Both Green Line directions share the paid lobby. Use the signed stairs or elevators.':custom.physicalCopley?'Use the library and Old South entrances. To change directions, walk outside and cross Boylston Street.':custom.stationStart?'You’ll step off through the open doors. Follow the signs or tap one to walk there.':'The first ride on this device may take a minute while the lights and reflections load.');
   setText('loadingDetail',custom.stationStart?'Preparing the platform':'Preparing '+vehicleTag(vehicle));
   show('loading');show('guide',false);show('toast',false);show('ride');show('hud');show('unhide',false);show('home',false);
   this.audio=createAudio();this.audio.volume(this.settings.volume);
@@ -113,7 +113,8 @@ export class Experience{
    if(serial!==this.generation)return;
    setText('loadingDetail','Building the route · '+path.stops.length+' stops');
    await nextPaint();if(serial!==this.generation)return;
-   const frame=createMetricFrame(path,terrain,alignment);
+   const frame=createMetricFrame(path,terrain,alignment,{fitCopley:path.route.startsWith('Green-')&&path.stops.some(s=>s.parentId==='place-coecl'),
+    fitKenmore:custom.kenmorePreview===true,fitParkGreen:custom.parkGreen===true||new URLSearchParams(location.search).has('parkGreen')});
    const run=this.run=new Run(path,frame,vehicle,mode,event=>this.event(event));
    this.frame=frame;this.isLiveFollow=run.live;
    this.lastLoadKey=null;

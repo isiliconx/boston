@@ -1,13 +1,17 @@
+import * as TH from 'three';
 import {dressedStone} from './street-fabric.js';
 
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {masonry,print,stateNoise} from './landmark-state-materials.js';
 export const angle=Math.asin(.07),east=Math.cos(angle),south=Math.sin(angle);
 export const at=(u,v)=>[east*u+south*v,-south*u+east*v];
-export function buildStateHouse(k){
+export const STATE_HOUSE_SOUTH_DOOR=Object.freeze({name:'Devonshire Street',station:'door-state-devonshire',u:.36,v:11.94,width:2.62,height:2.77});
+export const STATE_HOUSE_OUTLINE=Object.freeze([at(-31.9,0),at(2.48,0),at(2.48,11.94),at(-31.9,11.94)].map(Object.freeze));
+export function buildStateHouse(k,{physicalApproach=false,northLevel=0,southLevel=0}={}){
  const {THREE:T,group,mat}=k;
  const rand=stateNoise(83), Y=9.18, u1=2.48,u0=-31.9, D=11.94;
  const brick=dressedStone('meetinghouse',1.82,1.7)??masonry(T),stone=masonry(T,{muted:true,kind:'stone'}),slate=masonry(T,{kind:'slate'});
+ if(physicalApproach){brick.color.multiplyScalar(.76);brick.roughness=.91;}
  const stoneEdge=mat(0xaea496,.91),plinth=mat(0x66605a,.98),ivory=mat(0xddd4b8,.74),chalk=mat(0xe8e2d6,.7),
  blueBlack=mat(0x202826,.5),black=mat(0x1c1a17,.81),lintel=mat(0x85412d,.9),drip=mat(0x43352b,.95),
  gold=mat(0xbd8c35,.36,.57),paleGold=mat(0xe0b95c,.42,.41),bronze=mat(0x514434,.69,.35),
@@ -78,9 +82,91 @@ export function buildStateHouse(k){
  function sash(q,face){
   const {u,w,y,h,n=3,row=4}=q, a=face==='n'||face==='s',sgn=face==='n'||face==='w'?-1:1;
   const p=face==='n'?0:face==='s'?D:face==='e'?u1:u0;
-  const x=(u,y,dep,w,h,t,m)=>a?b(u,y,p+sgn*dep,w,h,t,m):b(p+sgn*dep,y,u,t,h,w,m);
+  const foot=physicalApproach&&q.door==='south-subway'?southLevel:physicalApproach&&q.door==='subway'?northLevel:0;
+  const x=(u,y,dep,w,h,t,m)=>a?b(u,y+foot,p+sgn*dep,w,h,t,m):b(p+sgn*dep,y+foot,u,t,h,w,m);
+  if(q.door==='south-subway'){
+   const steel=mat(0x303538,.72,.37),aged=mat(0x87644b,.77),grip=mat(0x818278,.40,.54);
+   const warmLamp=new T.MeshStandardMaterial({color:0xcab486,emissive:0xebbe71,emissiveIntensity:.66,roughness:.55});
+   const map=print(T,384,608,(p,w,h)=>{
+    p.fillStyle='#c6bf9e';p.fillRect(0,0,w,h);
+    p.fillStyle='#202423';p.font='bold 38px Arial';p.fillText('STATE',25,44);
+    for(const [i,color] of ['#1d66a4','#b67a39'].entries()){
+     p.fillStyle=color;p.fillRect(28,65+i*9,w-56,5);
+    }
+    for(let i=0;i<12;i++){
+     const a=16+Math.floor(rand()*34),b=22+Math.floor(rand()*25),u=w-2*b;
+     p.fillStyle=i%3?'#786f57':'#9b6957';p.fillRect(b,116+i*34,u-a,Math.max(1,i%4===0?3:1));
+    }
+    p.strokeStyle='#827c5b';p.strokeRect(14,14,w-28,h-28);
+   });
+   for(const side of [-1,1])x(u+side*(w*.5-.021),h*.491,-.43,.075,h*.982,.896,steel);
+   x(u,h+.018,-.54,w+.055,.115,1.11,lintel);
+   for(let i=0;i<29;i++)x(u-w*.5+(i+.5)*w/29,h+.097,.073,w/29-.005,.230,.161,i%7===2?mat(0x864835,.94):lintel);
+   x(u,h+.235,.071,w+.164,.032,.206,lintel);
+   if(!physicalApproach)x(u,.016,-.36,w+.085,.036,1.12,stoneEdge);
+   if(!physicalApproach)x(u,.020,.717,w+.31,.042,1.03,stoneEdge);
+   if(!physicalApproach)x(u,1.41,-1.38,w+.025,2.82,.138,blueBlack);
+   for(const side of [-1,1]){
+    const q0=u+side*.584;
+    if(physicalApproach){
+     // Two actual 0.86 m hinged timber leaves, with glazed cutouts,
+     // narrow steel stiles and copper kickboards. They slant back into
+     // the entrance, preserving a clear lane on the right in the reference.
+     const hing=u+side*(side<0?w*.444:.274),v=D-.106;
+     const yaw=side<0?1.25:-1.39,ux=Math.cos(yaw),uz=-Math.sin(yaw),len=.86;
+     const L=(a,y,d,w0,h,t,m)=>b(hing+ux*a+Math.sin(yaw)*d,foot+y,v+uz*a+Math.cos(yaw)*d,w0,h,t,m,yaw);
+     const mid=side<0?.43:-.43,sign=Math.sign(mid);
+     for(const d of [-.036,.036]){
+      L(mid,.205,d,len,.404,.030,aged);
+      L(mid,1.971,d,len,.689,.033,steel);
+      L(mid,1.199,d,.339,1.41,.052,steel);
+      L(mid+sign*.389,1.195,d,.068,1.47,.077,steel);
+      L(mid-sign*.395,1.195,d,.063,1.47,.077,steel);
+     }
+     L(mid+sign*.232,1.169,0,.278,1.20,.020,new TH.MeshPhysicalMaterial({color:0x564e43,roughness:.27,transparent:true,opacity:.52,depthWrite:false}));
+     L(mid-sign*.192,1.035,.064,.064,.319,.100,grip);
+     if(side>0){
+      const label=print(T,128,128,(g,w,h)=>{g.clearRect(0,0,w,h);g.fillStyle='#dad6cb';g.beginPath();g.arc(w*.5,h*.5,w*.44,0,7);g.fill();g.fillStyle='#232524';g.font='900 90px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText('T',w*.5,h*.54);});
+      label.side=T.FrontSide;
+      const badge=new T.Mesh(new T.PlaneGeometry(.125,.125),label);
+      const a=mid+sign*.23,lp=at(hing+ux*a+Math.sin(yaw)*.027,v+uz*a+Math.cos(yaw)*.027);
+      badge.position.set(lp[0],foot+1.641,lp[1]);badge.rotation.y=angle+yaw;group.add(badge);
+     }
+     continue;
+    }
+    x(q0,1.165,-.076,.957,2.325,.111,steel);
+    x(q0,1.402,.005,.303,1.53,.028,glass[2]);
+    x(q0,.193,.008,.925,.349,.040,aged);
+    for(const l of [-1,1])x(q0+l*.355,1.188,.016,.026,2.287,.043,aged);
+    x(q0+side*.273,1.03,.074,.046,.334,.074,grip);
+   }
+   x(u+w*.39,2.363,-.49,.097,.083,.624,warmLamp);
+   const placard=new T.Mesh(new T.PlaneGeometry(.70,1.16),map);
+   const pp=at(u+w*.43,D-.486);placard.position.set(pp[0],foot+1.704,pp[1]);placard.rotation.y=angle-Math.PI/2;group.add(placard);
+   if(!physicalApproach){const logo=print(T,128,128,(p,w,h)=>{
+    p.clearRect(0,0,w,h);p.fillStyle='#e6e3d8';p.beginPath();p.arc(w/2,h/2,w*.448,0,2*Math.PI);p.fill();
+    p.fillStyle='#141717';p.font='900 91px Arial';p.textAlign='center';p.textBaseline='middle';p.fillText('T',w/2,h*.55);
+   });
+   const seal=new T.Mesh(new T.PlaneGeometry(.134,.134),logo),atSeal=at(u+.602,D+.034);
+   seal.position.set(atSeal[0],foot+1.694,atSeal[1]);seal.rotation.y=angle;group.add(seal);}
+   const boll=at(u+w*.95,D+1.79);
+   k.cyl(boll[0],.51,boll[1],.104,.151,1.03,plinth,12);
+   k.cyl(boll[0],1.047,boll[1],.052,.103,.064,stoneEdge,12);
+   return;
+  }
   if(q.door){
    const main=q.door==='subway',m=main?chalk:ivory;
+   if(main&&physicalApproach){
+    const metal=mat(0x2a2925,.63,.24);
+    for(const side of [-1,1])x(u+side*(w/2-.024),h*.5,-.15,.048,h,.292,metal);
+    x(u,h-.033,-.12,w,.066,.29,metal);
+    for(let i=0;i<18;i++)x(u-w*.5+(i+.5)*w/18,h+.086,.172,w/18-.006,.238,.125,i%5?lintel:mat(0x714237,.92));
+    x(u+w*.44,h*.46,-.32,.096,h*.92,.711,blueBlack);
+    x(u+w*.428,h*.095,-.30,.031,.259,.586,mat(0x895c42,.73,.18));
+    x(u+w*.432,1.23,-.362,.067,.537,.054,mat(0x84827b,.48,.46));
+    x(u+w*.426,1.77,-.346,.016,.625,.263,glass[2]);
+    return;
+   }
    // The station shell is genuinely open; the public connector renders the tunnel.
    for(const i of [-1,1]){
     x(u+i*(w/2+.086),y+h*.5,.185,.17,h+.12,.17,main?stoneEdge:m);
@@ -113,29 +199,43 @@ export function buildStateHouse(k){
   // Slightly arched rowlock course. Individual wedges and understated mortar.
   for(let j=0;j<9;j++){
    const r=(j-4)/4;
-   x(u+r*w*.515,y+h+.099+(1-r*r)*.086,.173,w*.128,.178,.121,j%3?lintel:drip)
+   const column=physicalApproach?(j%3?lintel:mat(0x704237,.94)):j%3?lintel:drip;
+   x(u+r*w*.515,y+h+.069+(1-r*r)*.049,.132,w*.128,.127,.088,column)
   }
  }
- const north=[{u:0,w:2.3,y:0,h:2.57,door:'subway'}],southH=[{u:-26.6,w:1.73,y:.04,h:2.35,door:'museum'}];
+ const ofs=STATE_HOUSE_SOUTH_DOOR;
+ const northW=physicalApproach?1.53:2.3;
+ const north=[{u:0,w:northW,y:0,h:physicalApproach?2.29:2.57,door:'subway'}],southH=[{u:-26.6,w:1.73,y:.04,h:2.35,door:'museum'},
+  {u:ofs.u,w:ofs.width,y:physicalApproach?southLevel:0,h:ofs.height,door:'south-subway'}];
  for(const a of [-28.9,-24.12,-19.45,-14.7,-10.02,-5.33,-.55]){
   if(a< -2)north.push({u:a,w:1.38,h:2.02,y:1.48,row:4});
-  if(a!==-28.9)southH.push({u:a,w:1.37,h:2.02,y:1.48,row:4});
+  if(a!==-28.9){
+   const low=a===-5.33;
+   if(a===-.55)southH.push({u:.25,w:1.30,h:2.01,y:3.53,row:4});
+   else southH.push({u:low?-2.79:a,w:low?1.36:1.37,h:low?.72:2.02,y:low?.51:1.48,row:4});
+  }
   north.push({u:a,w:1.43,h:2.38,y:5.52,row:6});southH.push({u:a,w:1.43,h:2.38,y:5.52,row:6});
  }
+ if(physicalApproach)north.push({u:-1.76,w:1.11,h:.66,y:.61,n:3,row:2});
  const ends=(phase)=>[1.86,5.94,10.09].flatMap((v,i)=>[
   i===1?{u:v,w:1.31,h:2.71,y:.07,door:'museum'}:{u:v,w:1.40,h:2.32,y:1.17,row:4},
   {u:v,w:i===1?(phase?1.37:1.49):1.41,h:i===1?2.94:2.36,y:i===1?4.28:5.05,row:6}
  ]);
  const faces=[['n',u0,u1,0,'u',north],['s',u0,u1,D,'u',southH],['e',0,D,u1,'v',ends(0)],['w',0,D,u0,'v',ends(1)]];
  for(const [f,a,b0,p,axis,holes] of faces){
-  split(a,b0,-.05,1.0,p,axis,holes,stone);
+  if(physicalApproach&&(f==='n'||f==='s'))split(a,b0,-.78,1.0,p,axis,holes,brick);
+  else split(a,b0,-.05,1.0,p,axis,holes,stone);
   split(a,b0,1,Y,p,axis,holes,brick);
   for(const h of holes)sash(h,f);
   const x=(u,y,dep,w,h,t,m)=>axis==='u'?b(u,y,p+dep,w,h,t,m):b(p+dep,y,u,t,h,w,m);
   for(const [ht,cc,th,d] of [[1.017,stoneEdge,.128,.33],[4.51,lintel,.112,.36],[8.91,lintel,.19,.4],[9.08,ivory,.11,.51],[9.22,chalk,.13,.65]]){
    const direction=f==='n'||f==='w'?-1:1;
-   if(f==='n'&&ht<2.57){x((u0-1.27)/2,ht,direction*.13,-1.27-u0,th,d,cc);x((u1+1.27)/2,ht,direction*.13,u1-1.27,th,d,cc)}
-   else if(f==='s'&&ht<2.39){x((u0-27.55)/2,ht,direction*.13,-27.55-u0,th,d,cc);x((u1-25.65)/2,ht,direction*.13,u1+25.65,th,d,cc)}
+   if(physicalApproach&&(f==='n'||f==='s')&&ht<1.04)continue;
+   if(f==='n'&&ht<2.57){const rim=northW*.5+.12;x((u0-rim)/2,ht,direction*.13,-rim-u0,th,d,cc);x((u1+rim)/2,ht,direction*.13,u1-rim,th,d,cc)}
+   else if(f==='s'&&ht<2.39){
+    for(const [left,right] of [[u0,-27.55],[-25.65,ofs.u-ofs.width*.5-.05],[ofs.u+ofs.width*.5+.05,u1]])
+     x((left+right)*.5,ht,direction*.13,right-left,th,d,cc);
+   }
    else if(axis==='v'&&ht<2.78){x(2.55,ht,direction*.13,5.30,th,d,cc);x(9.45,ht,direction*.13,5.3,th,d,cc)}
    else x((a+b0)/2,ht,direction*.13,b0-a+.22,th,d,cc);
   }

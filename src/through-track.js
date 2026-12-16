@@ -67,7 +67,10 @@ export function sharedMetricFrame(native,link,base){
    .filter(s=>s.end>.001&&s.start<length-.001)
    .map(s=>({...s,start:Math.max(0,s.start),end:Math.min(length,s.end)}));
  sections[0].start=0;sections.at(-1).end=length;
- const path={...native,length,sections,stops:native.stops.map(s=>({...s,d:fromNative(s.d),nativeD:s.d}))};
+ const path={...native,length,sections,stops:native.stops.map(s=>{
+   const fitted=base.kenmoreFitted&&s.parentId==='place-kencl'&&base.path.stops.find(q=>q.id===s.id);
+   return {...s,d:fitted?fitted.d-origin:fromNative(s.d),nativeD:s.d};
+ })};
  const frame=d=>base(d+origin);
  for(const k of ['point','spacing','yaw','pitch','curve'])frame[k]=(d,...args)=>base[k](d+origin,...args);
  // These limits are for staging approaching/departing trains only. The

@@ -1,3 +1,4 @@
+import {installRailSheetFinish} from './train-body-response.js';
 import {fitBodyImage} from './body-image.js';
 import {electronicSigns} from './saloon.js';
 import * as T from 'three';
@@ -135,6 +136,7 @@ function makeTemplate(p,serial,headsign,branch,role,detail,path,linkedFront,link
   }
   const running=buildRunningGear(root,p,m,low);
   if(!low)fitBodyImage(m,p);
+  installRailSheetFinish(m,p,detail);
   root.name=p.series+' / '+serial;
   return {root,doorNames,m,at,pockets,running,refs:0,serial};
 }

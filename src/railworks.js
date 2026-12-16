@@ -1,3 +1,11 @@
+import {makeParkGreenStationArt} from './park-green-station-art.js';
+import {disposeDistrict} from './landmark-kit.js';
+import {parkRailLocal,parkRailWorld} from './park-green-fit.js';
+import {PARK_GREEN_RAIL} from './park-green-layout.js';
+import {makeKenmoreFloors} from './kenmore-floors.js';
+import {makeKenmorePlatforms} from './kenmore-platform-art.js';
+import {kenmoreRailZone,kenmoreStationZone,stationTracks} from './kenmore-rail-build.js';
+import {copleyShellLimits} from './copley-platform.js';
 import {gravelPockets,pitch as tiePitch} from './gravel.js';
 import {groveDeck,yardSpan} from './riverside-bridge.js';
 import {bridgeTower} from './bridge-tower.js';
@@ -345,11 +353,11 @@ function underTrackServices(b,m,path,f,start,end,ss,downtown){
     stepped(a+.1,z-.1,3.21,d=>b.box(m.iron,x(d)-.265,-.355,d,.138,.047,.068),phase);
   }
 }
-function buildTrack(path,f,start,end,quality,shafts){
+function buildTrack(path,f,start,end,quality,shafts,solo=false){
   const b=new Batch(f,shafts),m=palette(),light=lightRail(path),low=quality==='low';
   // The return leg of a loop or a yard turn is not a double-track
   // railway bending away in parallel. Only build the surveyed lead.
-  const single=f.terminalSingle&&end<=f.terminalJoin+.001||start>=f.terminalExitStart-.001;
+  const single=solo||f.terminalSingle&&end<=f.terminalJoin+.001||start>=f.terminalExitStart-.001;
   const ss=sectionAt(path,(start+end)*.5),tunnel=ss.type==='tunnel',paved=ss.grade===3&&ss.type==='street'||path.turnback?.stopId==='70260'&&ss.single;
   const onDeck=ss.type==='bridge'||ss.type==='viaduct';
   const longfellow=ss.type==='bridge'&&path.route==='Red'&&ss.end-ss.start>325;
@@ -505,7 +513,7 @@ function buildTrack(path,f,start,end,quality,shafts){
   if(wired)stepped(start,end,tunnel?14:streetSpan?39.4:27,d=>{
     const s=f.spacing(d),h=path.route==='Mattapan'?4.69:4.73;
     if(tunnel){
-      for(const x of [0,-s])b.box(m.iron,x,h+.25,d,.04,.49,.05);
+      for(const x of solo?[0]:[0,-s])b.box(m.iron,x,h+.25,d,.04,.49,.05);
     }else if(single){
       // A single pole and cantilever keep the support out of the
       // articulated body's overhang on these much tighter curves.
@@ -995,11 +1003,26 @@ export class RailScene{
     this.scene=scene;this.frame=frame;this.path=path;this.quality=quality;
     this.chunks=[];this.active=new Set();
     const stationZones=[],shaftCache=new Map();
+    const parkStop=frame?.parkGreenTrack?path.stops.find(s=>s.parentId==='place-pktrm'):null;
+    function parkLimit(s){
+      let lo=parkStop.d-140,hi=parkStop.d+140;
+      const point=d=>{const p=frame.point(d);return parkRailLocal(p.x,p.z)[1];};
+      const direction=Math.sign(point(hi)-point(lo));
+      for(let i=0;i<32;i++){
+        const m=(lo+hi)*.5;
+        if(direction*(point(m)-s)>0)hi=m;else lo=m;
+      }
+      return (lo+hi)*.5;
+    }
+    const parkZone=parkStop?[parkLimit(PARK_GREEN_RAIL.first),parkLimit(PARK_GREEN_RAIL.last)].sort((a,b)=>a-b):null;
+    const kenmoreStop=frame?.kenmoreFitted?path.stops.find(s=>s.parentId==='place-kencl'):null;
+    const kr=kenmoreRailZone(frame,kenmoreStop),ks=kenmoreStationZone(frame,kenmoreStop);
+    const krTracks=kr?stationTracks(frame,kenmoreStop):[];
     // Compute lazily only for station zones actually being drawn. The
     // navigable placement is exactly the same as createStation's: never
     // reserve an assumed tunnel gap beneath a timetable stop marker.
     const shaftsFrom=(start,end)=>path.stops.flatMap(stop=>{
-      if(Math.abs(stop.d-(start+end)*.5)>(end-start)*.5+platformHalfLength(path.route,stop)+.6)return [];
+      if(stop===kenmoreStop||stop===parkStop||Math.abs(stop.d-(start+end)*.5)>(end-start)*.5+platformHalfLength(path.route,stop)+.6)return [];
       if(!shaftCache.has(stop)){
         const type=sectionAt(path,stop.d).type;
         shaftCache.set(stop,platformShafts(path,frame,stop,type));
@@ -1017,8 +1040,25 @@ export class RailScene{
     };
     for(const stop of path.stops){
       const h=stationHalfLength(path.route,stop),type=sectionAt(path,stop.d).type;
-      if(type==='tunnel')stationZones.push([stop.d-h,stop.d+h]);
-      push('station',stop.d-h,stop.d+h,()=>createStation({route:path.route,stop,type,frame,quality,headsign:path.headsign,direction:path.direction}));
+      const [lo,hi]=stop===parkStop?parkZone:stop===kenmoreStop?ks:copleyShellLimits(frame,stop,h);
+      if(type==='tunnel')stationZones.push([lo,hi]);
+      if(stop===parkStop){
+        push('station',lo,hi,()=>{
+          const model=makeParkGreenStationArt({quality,game:true});
+          const group=model.root,[x,z]=parkRailWorld(0,0),[u,v]=parkRailWorld(0,1);
+          group.position.set(x,frame.point(stop.d).y+.34,z);group.rotation.y=Math.atan2(u-x,v-z);
+          group.userData.station={parentId:stop.parentId,id:stop.id,d:stop.d,direction:path.direction,route:path.route,name:stop.name};
+          group.userData.parkGreen=true;
+          return {group,dispose(){disposeDistrict(group);}};
+        });
+      }else if(stop===kenmoreStop){
+        const make=()=>{
+          const e=makeKenmorePlatforms(makeKenmoreFloors(),{quality,activeStop:stop.id});
+          e.group.userData.station={parentId:stop.parentId,id:stop.id,d:stop.d,direction:path.direction,route:path.route,name:stop.name};
+          return e;
+        };
+        push('station',lo,hi,make);
+      }else push('station',lo,hi,()=>createStation({route:path.route,stop,type,frame,quality,headsign:path.headsign,direction:path.direction}));
     }
     // A train clearing a short-turn stop can extend beyond the end of
     // the trip. Keep the real continuation, including the C portal behind
@@ -1032,7 +1072,13 @@ export class RailScene{
       const b=i===track.sections.length-1?last:Math.min(last,s.end);
       if(b<=a)continue;
       const rail=(lo,hi)=>split('rail',lo,hi,80,(d0,d1)=>buildTrack(track,frame,d0,d1,quality,shaftsFrom(d0,d1)));
-      if(frame.terminalSingle&&a<frame.terminalJoin&&b>frame.terminalJoin){
+      if(s.type==='tunnel'&&kr&&kr[0]<b&&kr[1]>a){
+        rail(a,Math.max(a,kr[0]));rail(Math.min(b,kr[1]),b);
+        for(const lane of krTracks)split('rail',Math.max(a,kr[0]),Math.min(b,kr[1]),52,(d0,d1)=>
+          buildTrack(track,lane.frame,d0,d1,quality,[],true));
+      }else if(s.type==='tunnel'&&parkZone&&parkZone[0]<b&&parkZone[1]>a){
+        rail(a,Math.max(a,parkZone[0]));rail(Math.min(b,parkZone[1]),b);
+      }else if(frame.terminalSingle&&a<frame.terminalJoin&&b>frame.terminalJoin){
         rail(a,frame.terminalJoin);rail(frame.terminalJoin,b);
       }else if(a<frame.terminalExitStart&&b>frame.terminalExitStart){
         rail(a,frame.terminalExitStart);rail(frame.terminalExitStart,b);
@@ -1137,7 +1183,7 @@ export class RailScene{
     const from=p.direction;
     p.id=stop.id;p.d=stop.d;p.direction=this.path.direction;
     const update=entity.update;
-    entity.update=state=>update({...state,d:delta+(from===this.path.direction?1:-1)*((state.d??stop.d)-stop.d)});
+    if(update)entity.update=state=>update({...state,d:delta+(from===this.path.direction?1:-1)*((state.d??stop.d)-stop.d)});
     c.entity=entity;this.scene.add(entity.group);this.active.add(c);
     return true;
   }

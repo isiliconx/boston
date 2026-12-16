@@ -235,8 +235,8 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   // At a stopped train, people gather at its actual measured door/deck
   // matches. The published station marker alone can be metres from a
   // car's current open threshold.
-  const drawn=docked?berthDoors({train:actual,trainD,run,station:state.station,nav,platformPosition:passengerLocation,anchor,maxDistance:36})
-   .filter(g=>canQueue(g.d,g.width*.5)).map(g=>({d:g.d,i:g.index,z:g.z})):null;
+  const drawn=docked?berthDoors({train:actual,trainD,run,station:state.station,nav,platformPosition:passengerLocation,anchor,maxDistance:34.5})
+   .filter(g=>canQueue(g.d,g.width*.5)).map(g=>({d:g.d,i:g.index,z:g.z,edge:g.wx})):null;
   const queue=drawn?.length?drawn:facade;
   const isPrimary=f=>playerDoor?.consist===actual&&f.i===playerDoor?.car&&Math.abs(f.z-playerDoor.z)<.55;
   queue.sort((a,b)=>Number(isPrimary(a))-Number(isPrimary(b))||Math.abs(a.d-anchor)-Math.abs(b.d-anchor));
@@ -244,7 +244,16 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
   for(const f of queue){
    if(reserved.length>=Math.min(q===2?5:q===1?4:3,waiting))break;
    if(reserved.some(d=>Math.abs(d-f.d)<3.7))continue;
-   const a=spawn(state,berth(f.d+(rand()-.5)*.42,s,.97+rand()*.23,.54),{role:'waiting'});
+   const initial=(rand()-.5)*.42,depth=.97+rand()*.23;
+   let pos=null;
+   const lane=f.edge===undefined?null:{d:f.d,x:f.edge+s*.42};
+   for(const delta of [initial,-initial,-.43,.43,-.76,.76,-1.03,1.03]){
+    const cand=berth(f.d+delta,s,depth,.54);
+    if(!cand||Math.abs(cand.d-f.d)>1.17)continue;
+    if(lane&&!pathFree(nav,s,lane,cand,people,.345,.29))continue;
+    pos=cand;break;
+   }
+   const a=spawn(state,pos,{role:'waiting'});
    if(a)reserved.push(a.d);
   }
   for(let i=0;people.length<cap&&i<cap*5;i++){
@@ -431,7 +440,7 @@ export function createPlatformPeople({scene,run,train,quality='medium',commuters
    const now=Date.now()/1000,serviceTime=source.serviceTime??crowdTime??run.serviceTime;
    const latest=source.observation?.crowding??source.vehicle?.crowding;
    const crowdKey=[path.id,stop.id,source.vehicle?.id,source.observation?.updated??latest?.updated,
-    live&&latest&&now-latest.updated<CROWDING_MAX_AGE,Math.floor((live?now:serviceTime??0)/3600)].join('/');
+    live&&latest&&now-latest.updated<CROWDING_MAX_AGE,Math.floor((live?now:serviceTime??0)/180)].join('/');
    if(state.crowdKey!==crowdKey){
     state.crowdKey=crowdKey;state.crowding=crowdingForRun(source,{path,stop,live,now,serviceTime,vehicle:source.vehicle??run.vehicle});
     state.flowPlan=exchangeTargets(state.crowding,quality);

@@ -250,3 +250,21 @@ test('A live approach carried out of a preview does not snap to a fresh stopped 
  h.update([v],{time:2.46,wallNow:wall+2.46,excludedIds:[v.id]});
  assert.deepEqual(h.disposed,[v.id]);assert.equal(h.traffic.active.size,0);
 });
+
+test('ordinary Copley Green service renders an opposing multi-branch train on its own fitted rail',async()=>{
+ const {default:terrain}=await import('../data/city-terrain.json',{with:{type:'json'}});
+ const [B,C]=['Green-B','Green-C'];
+ const path=net.paths.find(p=>p.route===B&&p.stops.some(s=>s.id==='70154'));
+ const other=net.paths.find(p=>p.route===C&&p.stops.some(s=>s.id==='70155'));
+ assert(path&&other);
+ const frame=createMetricFrame(path,terrain,alignment,{fitCopley:true});
+ const a=frame.path.stops.find(s=>s.id==='70154'),b=other.stops.find(s=>s.id==='70155');
+ const run={path:frame.path,frame};
+ const observer=new Opposing(new Scene(),run,net,alignment,{terrain});
+ assert(observer.stacked(other,a.d,b.d));
+ const mine=observer.stackFrame({other,d:a.d,nativeMark:b.d});
+ assert.equal(mine.copleyPhysical,true);
+ const stop=mine.path.stops.find(s=>s.id==='70155');
+ assert(Math.abs(mine.point(stop.d).y+6.14)<.014);
+ assert.equal(observer.stackFrame({other,d:a.d,nativeMark:b.d}),mine);
+});

@@ -1,6 +1,5 @@
 // Photo-referenced geometry only. References in docs/kendall-frontages.md.
-// Visual panels on the west podium and eastern GIS building include a
-// genuine public plaza between them. Real footprint navigation is separate.
+// Visual panels on the west podium. Real footprint navigation is separate.
 import {surface} from './station-materials.js';
 export const frontageKind=(i)=>['325 Main','Kendall Center','UP Porch'][i];
 const roll=n=>{const v=Math.sin(n*83.253+14.14)*28741.143;return v-Math.floor(v)};
@@ -45,7 +44,6 @@ export function addKendallFrontages({plan,kit,quality='medium'}){
     {metalness:.24,envMapIntensity:.68}));
  const warmLight=mat('325 Main • interior occupied upper-floor aperture',0xa99572,.72,{emissive:0xf1aa64,emissiveIntensity:.45});
  const brushed=mat('325 Main • satin stainless entrance furniture',0x838787,.43,{metalness:.53});
- const easternBrick=surfaceLocal('brick','#8d584b',.033,{name:'Kendall Center • iron-rich red brick and recessed joints',bumpScale:.021});
  const signs=[
   label('355 + 325 MAIN STREET',{bgcolor:'#3d4243',color:'#f7f5ee'}),
  ];
@@ -91,7 +89,7 @@ export function addKendallFrontages({plan,kit,quality='medium'}){
   const apron=z-.072;
   const doorStart= i===0?start+3.31: start+5.46;
   const doorEnd=doorStart+(i===0?5.32:4.72),doorMid=(doorStart+doorEnd)*.5;
-  const segments=i===2?[[start,end,'office']]: i===1?[[start,start+w*.22,'lobby'],[start+w*.22,end,'office']]:
+  const segments=i===2?[[start,end,'office']]:
    [[start,doorStart,'cases'],[doorStart,doorEnd,'lobby'],[doorEnd,end,'cases']];
   for(const [a,b,kind] of segments){
    if(b-a<1)continue;
@@ -146,31 +144,12 @@ export function addKendallFrontages({plan,kit,quality='medium'}){
   }
   shopBays(f,i,y,z);
   const floors=[[4.34,7.62],[7.82,11.25],[11.43,14.94],[15.18,18.65],[18.86,20.34]];
-  const cols=Math.max(1,Math.round(w/(i===0?1.46:i===1?2.54:1.35)));
+  const cols=Math.max(1,Math.round(w/(i===0?1.46:1.35)));
   for(const [j,[bottom,top]] of floors.entries()){
    const height=top-bottom;
    for(let k=0;k<cols;k++){
     const lo=f.x0+w*k/cols,hi=f.x0+w*(k+1)/cols,px=(lo+hi)*.5,dx=hi-lo;
     const r=roll(i*108+j*29+k),material=glassTones[Math.min(5,Math.floor(r*6))];
-    if(i===1&&j>=1){
-      // In the built pavilion view the right-hand block is the older red
-      // brick room facade, unlike the curtain-wall frontage on the left.
-      // Use true recess depth between vertical brick piers, not a brick atlas
-      // stamped onto the glass pane.
-      const wb=dx*.72,edge=(dx-wb)*.5;
-      const bot=bottom+.79,head=top-.48,wh=head-bot,by=y+(bot+head)*.5;
-      pl('Kendall Center full masonry bottom',lo,hi,z+.003,y+(bot+bottom)*.5,bot-bottom+.025,easternBrick);
-      pl('Kendall Center full masonry top',lo,hi,z+.003,y+(top+head)*.5,top-head+.025,easternBrick);
-      pl('Kendall Center brick pier',lo,lo+edge,z+.006,by,wh+.061,easternBrick);
-      pl('Kendall Center brick pier',hi-edge,hi,z+.006,by,wh+.061,easternBrick);
-      box('Brick wall side reveal',px-wb*.5,by,z-.099,.033,wh,.218,easternBrick);
-      box('Brick wall side reveal',px+wb*.5,by,z-.099,.033,wh,.218,easternBrick);
-      box('Sloping precast sill',px,y+bot-.018,z-.007,wb+.095,.085,.263,c);
-      pl('Characteristic punched window',px-wb*.5+.015,px+wb*.5-.015,z-.203,by,wh,material);
-      box('Kendall Center painted vertical sash',px,by,z-.184,.058,wh,.045,anodize);
-      if(k%4===1)box('Kendall Center short upper transom',px,by+wh*.314,z-.171,wb-.04,.025,.035,anodize);
-      continue;
-    }
     const seen=j===0&&((k+1)%5===0||(k+2)%7===0);
     if(seen){
      box('Recess above storefront, occupied',px,y+bottom+height*.5,z-.39,dx-.08,height,.092,warmLight);

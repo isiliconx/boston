@@ -2,6 +2,7 @@ import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {createMetricFrame,sectionAt} from '../../src/geometry.js';
 import {Run,scenario} from '../../src/service.js';
+import {scheduledPlatformCalls} from '../../src/transit.js';
 import {createTrain} from '../../src/train.js';
 import {createStation,platformNavigation} from '../../src/station.js';
 import {createCommuters} from '../../src/commuters.js';
@@ -30,12 +31,18 @@ function animateTrain(train,frame,d,{time,night,view,speed,side,door}){
  }
  train.update({time,night,view,speed,side,door,articulation:art});
 }
-window.stationSetup=({path='Orange-3-0',name='Forest Hills',view='platform',variant,qu='high',lead=false,sideOffset=0,atD=0,other=false}={})=>{
+window.stationSetup=({path='Orange-3-0',name='Forest Hills',view='platform',variant,qu='high',lead=false,sideOffset=0,atD=0,other=false,crowdTime,publishedDwell=false}={})=>{
  if(S){S.crowd.dispose();S.c?.dispose();S.train.dispose();S.st.group.removeFromParent();}
  const native=network.paths.find(p=>p.id===path);
  const index=native.stops.findIndex(s=>s.name===name);
  if(index<0)throw new Error('Unknown station '+name+' '+path);
  const frame=createMetricFrame(native,terrain,rail),run=new Run(native,frame,scenario(native,index));
+ if(publishedDwell){
+  const call=scheduledPlatformCalls(window.stationTimetable,[{path:native,stop:native.stops[index],index}],crowdTime-6,{lookAhead:950,limit:12})
+   .find(d=>d.closeAt-d.arrival>14);
+  if(!call)throw Error('No published dwell >14s at '+name);
+  run.dwell=call.closeAt-call.arrival;
+ }
  const p=run.path,stop=p.stops[index],type=sectionAt(p,stop.d).type;
  const scene=new T.Scene();scene.environment=env;scene.environmentIntensity=.66;
  const train=createTrain({route:p.route,headsign:p.headsign,variant});
@@ -54,8 +61,8 @@ window.stationSetup=({path='Orange-3-0',name='Forest Hills',view='platform',vari
  scene.add(new T.HemisphereLight(outdoors?0xd4e4ff:0xebf1fc,0x6e6257,outdoors?1.7:.99));
  if(outdoors){const sun=new T.DirectionalLight(0xfff1d6,1.58);sun.position.set(3,7,-8);scene.add(sun);}
  const camera=new T.PerspectiveCamera(55,innerWidth/innerHeight,.055,850);
- S={run,p,scene,train,c,frame,crowd,nav,stop,st,camera,time:0,view,type,lead,sideOffset,atD};
- return {d:stop.d,length:nav.length,side:stop.side,name,route:p.route,type};
+ S={run,publishedDwell:publishedDwell?run.dwell:null,p,scene,train,c,frame,crowd,nav,stop,st,camera,time:0,view,type,lead,sideOffset,atD,crowdTime};
+ return {d:stop.d,publishedDwell:S.publishedDwell,length:nav.length,side:stop.side,name,route:p.route,type};
 };
 function pointCam(s,view=s.view){
  const {frame,stop,nav,lead,train,camera}=s;
@@ -81,7 +88,7 @@ window.stationAdvance=({to,manualClose=-1,reduced=false,view,render=true,gone=fa
   pointCam(S,v);
   c?.update({time:t,view:v,door:run.door,eye:camera.position,reduced});
   crowd.update({time:t,door:run.door,station:stop,navigation:nav,reduced,view:v,
-    eye:camera.position,consist:gone?null:train,trainD:run.d,trainState:run});
+    eye:camera.position,consist:gone?null:train,trainD:run.d,trainState:run,crowdTime:S.crowdTime});
  }
  S.time=to;
  if(render)renderer.render(scene,camera);

@@ -51,3 +51,9 @@ test-results/
 !/qa/city/realism/*.js
 !/qa/city/realism/*.py
 !/qa/city/realism/*-scenes.json
+
+# State public walking study source
+!/qa/state-plaza/
+!/qa/state-plaza/preview.js
+!/qa/state-plaza/gates-view.js
+!/qa/state-plaza/flight-view.js

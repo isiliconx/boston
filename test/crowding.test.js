@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {
-  CROWD_HISTORY,crowdingForRun,estimateCrowding,exchangeTargets,freshCrowding,historicalCrowding,readOccupancy,visibleRiderTarget,
+  CROWD_HISTORY,FARE_TIMING_HISTORY,fareTiming,farePulseMultiplier,crowdingForRun,estimateCrowding,exchangeTargets,freshCrowding,historicalCrowding,readOccupancy,visibleRiderTarget,
 } from '../src/crowding.js';
 import {decodeFleet,distanceMeters} from '../src/transit.js';
 
@@ -152,4 +152,29 @@ test('the same train degrades from fully measured to partial to historic and exp
  assert.equal(crowdingForRun(run).source,'history');
  run.advance(3);
  assert.equal(run.commandOpen,false);assert.equal(run.door,0);
+});
+
+test('the official fare dataset shapes State boarding time without treating taps as a head count or dropoffs',()=>{
+ const p=path('Orange-3-1'),s=stop(p,'place-state'),a0=sec('2026-12-15T22:00:00Z'),earlier=a0+15*60,later=a0+45*60;
+ assert.deepEqual(FARE_TIMING_HISTORY.dates,['2026-09-01','2026-10-31']);
+ assert.equal(FARE_TIMING_HISTORY.zipMemberCRC32,'c3ada6fb');
+ const a=fareTiming({path:p,stop:s,unix:earlier});
+ assert.deepEqual([a.hour,a.minute,a.day,a.secondFraction,a.sampleDays,a.representsLiveFlow],[17,15,'w',.3799,42,false]);
+ const x=estimateCrowding({path:p,stop:s,serviceTime:earlier}),y=estimateCrowding({path:p,stop:s,serviceTime:later});
+ assert.equal(x.source,'history');assert.equal(y.source,'history');
+ assert.equal(x.fraction,y.fraction);assert.equal(x.alight,y.alight);assert(x.board>y.board*2);
+ assert.deepEqual([exchangeTargets(x).board,exchangeTargets(y).board],[4,3]);
+ const no=fareTiming({path:p,stop:s,unix:sec('2026-12-16T08:07:00Z')});assert.equal(no,null);
+ const live=estimateCrowding({path:p,stop:s,now:earlier,live:true,vehicle:measured({occupancy_percentage:72},earlier)});
+ assert.equal(live.fraction,.72);assert.equal(live.source,'live');assert.equal(live.flowSource,'history');
+ assert.equal(live.boardingTiming.representsLiveFlow,false);
+});
+test('within-hour pulses conserve the original hour and recover the aggregated half-hour split',()=>{
+ for(const f of [.29,.3799,.5,.61,.71]){
+  const step=.005, integral=(a,b)=>Array.from({length:Math.round((b-a)/step)},(_,i)=>farePulseMultiplier(f,a+(i+.5)*step)).reduce((u,v)=>u+v)*step;
+  assert(Math.abs(integral(0,60)-60)<.000001);
+  assert(Math.abs(integral(30,60)/60-f)<.000001);
+  assert.equal(farePulseMultiplier(f,0),1);
+  assert(Math.abs(farePulseMultiplier(f,60)-1)<1e-12);
+ }
 });

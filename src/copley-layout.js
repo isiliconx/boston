@@ -2,10 +2,9 @@ import {project} from './geometry.js';
 import {compileStreetNavigation,streetRect,streetBand} from './street-navigation.js';
 import {district} from './landmark-copley.js';
 
-export const COPLEY='place-coecl';
+import {COPLEY_DECK} from './copley-datum.js';
+export {COPLEY,COPLEY_RAIL,COPLEY_DECK} from './copley-datum.js';
 export const COPLEY_EAST='70154',COPLEY_WEST='70155';
-export const COPLEY_RAIL=-6.14;
-export const COPLEY_DECK=COPLEY_RAIL+.34;
 export const COPLEY_STREET=1.07;
 const anchor=project(-71.078026,42.349799);
 export const COPLEY_YAW=23.2*Math.PI/180;
@@ -102,21 +101,21 @@ export function makeCopleyPlan(){
  }
  const bEast=copleyBanks.eastbound,bWest=copleyBanks.westbound;
  const [eu,ev]=bEast.anchor,[wu,wv]=bWest.anchor;
- const eastMouth=run('east-deck',[eu,-4.25],[eu,ev+.52],3.85,COPLEY_DECK,COPLEY_DECK,{kind:'deck',side:COPLEY_EAST});
- const bplPaid=run('east-paid',[eu,ev+.62],[eu,ev+.01],3.55,COPLEY_DECK,COPLEY_DECK,{side:COPLEY_EAST,paid:true});
- const bplUnpaid=run('east-unpaid',[eu,ev],[eu,ev-2.35],3.55,COPLEY_DECK,COPLEY_DECK,{side:COPLEY_EAST});
+ const eastMouth=run('east-deck',[eu,-6.24],[eu,ev-.41],3.85,COPLEY_DECK,COPLEY_DECK,{kind:'deck',side:COPLEY_EAST});
+ const bplPaid=run('east-paid',[eu,ev-.53],[eu,ev+.01],3.55,COPLEY_DECK,COPLEY_DECK,{side:COPLEY_EAST,paid:true});
+ const bplUnpaid=run('east-unpaid',[eu,ev],[eu,ev+2.35],3.55,COPLEY_DECK,COPLEY_DECK,{side:COPLEY_EAST});
  connect(eastMouth.id,bplPaid.id);
  connect(bplPaid.id,bplUnpaid.id,{bank:bEast});
  // The library stairs wrap at two visible landings. The shaft is not the
  // official common curb node: it is the separate glass lift west of ironwork.
  const bplFoot=[-2.27,-.13];
- let [first,last]=hall('east-stair-hall',[[eu,ev-2.34],[-.30,-5.40],[-.62,-1.73],bplFoot],2.45,COPLEY_EAST);
+ let [first,last]=hall('east-stair-hall',[[eu,ev+2.34],[-.45,-1.95],[-.79,-.57],bplFoot],2.45,COPLEY_EAST);
  connect(bplUnpaid.id,first);
  const bplTop=stair('bpl','bpl',bplFoot,[[[-2.35,4.17],14],[[2.02,5.63],15],[null,15]],2.16,COPLEY_EAST,last);
  // The westbound platform is geographically offset; its deck opening and
  // fare controls do not share geometry or payable state with eastbound.
- const westDeck=run('west-deck',[wu,-12.55],[wu,-13.72],4.15,COPLEY_DECK,COPLEY_DECK,{kind:'deck',side:COPLEY_WEST});
- const westPaid=run('west-paid',[wu,-13.65],[wu,wv],4.12,COPLEY_DECK,COPLEY_DECK,{side:COPLEY_WEST,paid:true});
+ const westDeck=run('west-deck',[wu,-14.05],[wu,-15.18],4.15,COPLEY_DECK,COPLEY_DECK,{kind:'deck',side:COPLEY_WEST});
+ const westPaid=run('west-paid',[wu,-15.11],[wu,wv],4.12,COPLEY_DECK,COPLEY_DECK,{side:COPLEY_WEST,paid:true});
  const westUnpaid=run('west-unpaid',[wu,wv],[wu,wv-4.0],4.12,COPLEY_DECK,COPLEY_DECK,{side:COPLEY_WEST});
  connect(westDeck.id,westPaid.id);connect(westPaid.id,westUnpaid.id,{bank:bWest});
  const junction=[60.58,-39.45];
@@ -149,7 +148,7 @@ export function makeCopleyPlan(){
   connect(b,p.id,{lift:true});lifts.push(p);
   return p.id;
  }
- const bplLift=lift('bpl-lift',COPLEY_EAST,bplUnpaid.id,[[eu,ev-2.34],[-5.12,-6.50],[-7.75,-.14]]);
+ const bplLift=lift('bpl-lift',COPLEY_EAST,bplUnpaid.id,[[eu,ev+2.34],[-5.12,-2.46],[-7.75,-.14]]);
  const churchLift=lift('church-lift',COPLEY_WEST,churchBase.id,[churchFoot,[55.14,-44.7]]);
  const outside=[[bplTop,'bpl'],[bplLift,'bpl-lift'],[churchTop,'church'],[escLanding.id,'church'],[churchLift,'church-lift'],[eastTop,'east']];
  // Actual street movement follows the already drawn pavement and crossings.

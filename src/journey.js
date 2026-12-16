@@ -1,5 +1,8 @@
+import {ParkGreenStation} from './park-green-station.js';
+import {KenmoreStation,isKenmore} from './kenmore-station.js';
 import {PlatformPA} from './platform-pa.js';
 import {KendallStation,isKendall} from './kendall-station.js';
+import {CopleyStation,isCopley} from './copley-station.js';
 import {stationStart} from './station-entry.js';
 import {doorways} from './walking.js';
 import {isBowdoinRelease,bowdoinDoorState,stepBowdoinDoors} from './bowdoin-doors.js';
@@ -37,7 +40,7 @@ export class Journey{
  get atStation(){return this.a.station}
  get outside(){return this.a.outside}
  get boardable(){return this.a.canCross}
- get current(){return this.island?.selected?this.island.info:this.info}
+ get current(){return this.w.parkGreen?.current??(this.island?.selected?this.island.info:this.info)}
  get allowSkip(){return this.outside&&!this.w.siteState&&!this.transfers.active&&!this.live&&this.current?.eta>Math.max(41,(this.current?.shuntLead||0)+4)&&!this.a.cross&&!this.a.target&&!this.g.paused}
  get running(){return this.a.active}
  get original(){
@@ -50,7 +53,7 @@ export class Journey{
   for(const name of ['control','views','pause','rate'])show(name);
   for(const name of ['movePad','onFoot','nextTrain'])show(name,false);
  }
- dispose(){this.w.kendall?.dispose();this.transfers.dispose();this.abort.abort();this.clear();this.resetHUD();this.wait=null}
+ dispose(){this.w.site?.dispose();this.transfers.dispose();this.abort.abort();this.clear();this.resetHUD();this.wait=null}
  clear(){
   this.buttons.clear();this.joy={right:0,forward:0};this.pointer=null;
   $('moveKnob').style.transform='';
@@ -112,6 +115,7 @@ export class Journey{
   if(!a.active)return;
   a.ownCar=w.train.cars[a.car];
   if(this.transfers.active||w.siteState){a.sync(null);return}
+  if(w.parkGreen?.sync())return;
   if(this.outside&&this.island){
    const island=this.island;
    if(!a.cross&&!a.target?.alight){
@@ -145,7 +149,7 @@ export class Journey{
  }
  interact(){
   if(this.g.paused){toast('Resume to move.');return}
-  if(this.w.siteState){this.w.kendall?.interact();return}
+  if(this.w.siteState){this.w.site?.interact();return}
   if(!this.a.active)this.stand();
   if(this.a.target?.platformWalk&&this.a.canCross)this.a.cancel();
   if(this.a.rest){this.chooseSeat(true);return}
@@ -176,7 +180,8 @@ export class Journey{
   g.guideDismissed=true;g.dirty=true;
  }
  action(name,button){
-  if(name==='kendallAction'){this.w.kendall?.interact();this.g.dirty=true;return true}
+  if(name==='kendallAction'||name==='siteAction'){this.w.site?.interact();this.g.dirty=true;return true}
+  if(this.w.kenmore&&['transfers','transferSelect','transferCancel','transferAuto'].includes(name))return true;
   if(this.transfers.action(name,button)){this.g.dirty=true;return true}
   const {g,a}=this;
   if(name==='walk'){
@@ -194,7 +199,8 @@ export class Journey{
   const k=e.key.toLowerCase(),{g,w,a}=this;
   if(w.siteState&&k==='e'){e.preventDefault();if(!e.repeat)this.interact();return true}
   if(w.siteState&&['t','r','v','g','i'].includes(k)){e.preventDefault();return true}
-  if(this.transfers.key(e))return true;
+  if((w.kenmore||w.parkGreen)&&['t','v'].includes(k)){e.preventDefault();return true;}
+  if(!w.kenmore&&!w.parkGreen&&this.transfers.key(e))return true;
   if(!a.active){
    if(!g.run.automatic||w.view!=='passenger'||!['w','arrowup','g','e'].includes(k))return false;
    if(k==='e'&&!(g.run.docked&&g.run.commandOpen))return false;
@@ -228,11 +234,18 @@ export class Journey{
   const live=r.live,input=g.platformInputs();
   this.wait=this.service.wait({run:r,stop:this.atStation,mode:live?'live':'schedule',
     departedId:r.vehicle.id,now:input.now,scheduleNow:this.scheduleNow});
-  this.transfers.reset();this.prepareIsland(input);
+  this.transfers.reset();
+  if(w.run.frame.parkGreenTrack&&a.station.parentId==='place-pktrm'){
+   w.parkGreen=new ParkGreenStation(this);this.island=null;
+  }else this.prepareIsland(input);
   if(isKendall(a.station)){
     if(!w.kendall){
       w.kendall=new KendallStation(this);w.city.useKendall?.(w.kendall.plan);
     }
+  }else if(isCopley(a.station,w.run.frame)&&!w.copley){
+    w.copley=new CopleyStation(this);w.city.useCopley?.(true);
+  }else if(isKenmore(a.station,w.run.frame)&&!w.kenmore){
+    w.kenmore=new KenmoreStation(this);w.city.useKenmore?.(true);
   }
   this.terminalClear=null;
   this.gone=false;this.mutedOld=false;this.exitedAt=this.elapsed;
@@ -259,6 +272,10 @@ export class Journey{
  }
  board(event){
   const {w,a,g}=this;
+  if(event.state.parkSlot&&w.parkGreen){
+   if(!w.parkGreen.board(event)){this.clear();toast(hint.missed);this.refresh();}
+   return;
+  }
   const incoming=event.state.source==='incoming';
   if(incoming){
    const now=g.platformInputs().now;
@@ -266,7 +283,7 @@ export class Journey{
    const t=(reverse?reverse.wait:this.wait).board({now,scheduleNow:this.scheduleNow});
    if(!t){this.clear();toast(hint.missed);this.refresh();return}
    const data=w.data,frame=reverse&&reverse.path.id===t.path.id?reverse.frame:
-    g.run.path.id===t.path.id?g.run.frame:createMetricFrame(t.path,data.terrain,data.alignment);
+    g.run.path.id===t.path.id?g.run.frame:createMetricFrame(t.path,data.terrain,data.alignment,{fitCopley:w.run.frame.copleyPhysical===true,fitKenmore:w.run.frame.kenmoreFitted===true,fitParkGreen:!!w.run.frame.parkGreenTrack});
    if(reverse){
     const from=g.run.frame.yaw(event.door.d),to=frame.yaw(frame.path.stops[t.index].d+event.door.native.d-reverse.stop.d);
     const angle=w.pan+from-to;w.pan=Math.atan2(Math.sin(angle),Math.cos(angle));
@@ -290,7 +307,7 @@ export class Journey{
       Math.abs(r.d-this.atStation.d)>r.tolerance||r.terminal||w.departedDisposed||
       this.live&&r.liveReportAge>=LIVE_BOARDING_MAX_AGE){toast(hint.missed);return}
   }
-  this.clear();a.accept(event);w.carIndex=a.car;w.kendall?.dispose();w.city.useKendall?.(null);this.transfers.reset();
+  this.clear();a.accept(event);w.carIndex=a.car;w.site?.dispose();w.city.useKendall?.(null);w.city.useCopley?.(false);w.city.useKenmore?.(false);this.transfers.reset();
   w.setReturning(null);this.island=null;this.wait=null;this.info=null;this.terminalClear=null;this.gone=false;this.mutedOld=false;
   g.guideDismissed=true;g.lastChange=g.run.clock;g.windowSide=w.windowDrop=0;w.zoom=1;
   this.refresh();g.renderStatic();
@@ -298,7 +315,7 @@ export class Journey{
  serviceStep(dt,input,seek=0){
   const {w,g,wait}=this,r=g.run;
   if(!wait)return;
-  w.kendall?.inputs(dt,input);
+  w.site?.inputs(dt,input);
   let terminal=this.terminalClear;
   if(terminal?.run!==r)terminal=null;
   if(!terminal&&!this.gone&&!this.live&&this.outside&&!this.a.cross&&!w.departedDisposed){
@@ -359,7 +376,7 @@ export class Journey{
     if(f===1)this.turnAt=null;
    }
   }
-  if(w.kendall?.motion(dt,input,this.buttons.has('shift')))return;
+  if(w.site?.motion(dt,input,this.buttons.has('shift')))return;
   if(this.transfers.active){this.transfers.motion(dt,input);return}
   if(a.rest){
    if(a.rest.phase==='seated'&&Math.hypot(input.forward,input.right)>.2&&!rise(w)){this.clear();toast('Wait for the aisle to clear.')}
@@ -372,10 +389,11 @@ export class Journey{
    return;
   }
   const before=a.outside?{x:a.x,d:a.d}:null;
+  if(before&&(w.copley?.tryEnter(input,dt,this.buttons.has('shift'))||w.kenmore?.tryEnter(input,dt,this.buttons.has('shift'))||w.parkGreen?.tryEnter(input,dt,this.buttons.has('shift'))))return;
   const {pan,outcome}=a.go(dt,{...input,pan:w.pan,brisk:this.buttons.has('shift')});w.pan=pan;
   if(!outcome&&before&&w.kendall?.tryEnter(input))return;
-  if(!outcome&&before&&this.transfers.walkIn(before,input))return;
-  if(before)this.transfers.seeOpening(dt);
+  if(!w.kenmore&&!w.parkGreen&&!outcome&&before&&this.transfers.walkIn(before,input))return;
+  if(before&&!w.kenmore&&!w.parkGreen)this.transfers.seeOpening(dt);
   if(!outcome)return;
   if(outcome.kind==='alight')this.enter(outcome);
   if(outcome.kind==='board')this.board(outcome);
@@ -467,6 +485,7 @@ export class Journey{
   if(this.transfers.active)this.transfers.hud();
   if(outside){
    const r=g.run;
+   if(g.world.kenmore||g.world.parkGreen)show('transferTrigger',false);
    $('routeBox').title='View platform route';
    setHTML('routeBox',badgeHTML(this.transfers.from().route)+'<span><b>'+esc(this.atStation.name)+'</b><small>'+
      (this.live?'Live platform':'Timetable platform')+'</small></span>'+icon('down',15));
@@ -477,9 +496,9 @@ export class Journey{
   show('quickOff',!a.active&&g.world.view==='passenger'&&r.automatic&&r.commandOpen);
   if(!a.active)return;
   const outside=a.outside,closest=a.closest,info=this.current;
-  if(this.w.siteState){this.w.kendall.hud();return}
+  if(this.w.siteState){this.w.site?.hud();return}
   if(this.transfers.active){this.transfers.hud();return}
-  if(outside){this.transfers.button();this.transfers.refreshBoard()}
+  if(outside){if(this.w.kenmore||this.w.parkGreen)show('transferTrigger',false);else{this.transfers.button();this.transfers.refreshBoard()}}
   show('seatRide',!!a.rest||!!availableSeat(this.w));
   setText('seatRide',a.rest?'Stand':'Sit');
   $('seatRide').title=a.rest?'Stand up (Y)':'Take an empty seat (Y)';
@@ -500,7 +519,7 @@ export class Journey{
     outside?'Walk toward the short boarding platform':'This car is beyond the boarding platform'):
     outside?(open?'Car '+(car?.serial||'')+' · '+toward:'WASD or joystick'):
     'Car '+(this.w.train.cars[a.car]?.serial||'')+(closest?' · Exit '+(closest.door.side<0?'left':'right')+' '+toward:'');
-  const stair=outside&&!a.target&&!a.cross&&!this.transfers.active&&this.transfers.near;
+  const stair=outside&&!this.w.kenmore&&!a.target&&!a.cross&&!this.transfers.active&&this.transfers.near;
   const way=stair&&(stair.label.line==='exit'?stair.label.sub:stair.label.title+' · '+stair.label.sub);
   setText('walkingDetail',way|| (a.rest?'Car '+this.w.train.cars[a.car].serial+' · '+(a.rest.phase==='sit'?'Sitting down':a.rest.phase==='seated'?'Seated':'Standing up'):detail));
   if(!outside)return;

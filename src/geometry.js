@@ -1,3 +1,6 @@
+import {applyParkRail,parkRevenueTrack,parkGreenDeckDatum,parkRailLocal,PARK_GREEN_GAME_RAIL_HEIGHT} from './park-green-fit.js';
+import {mappedKenmoreCenter,fitKenmoreWeight,makeKenmoreIncline,kenmoreVertical,kenmoreBerthX} from './kenmore-fit.js';
+import {COPLEY,COPLEY_RAIL} from './copley-datum.js';
 import {islandDatum,islandSpacing,medfordDeck} from './level-decks.js';
 import {Vector3,Quaternion,Euler} from 'three';
 import {getTerrain} from './city-terrain.js';
@@ -300,9 +303,9 @@ function kendallProfile(x){
   const straight=kendallRail+kendallRise*(u-kendallEaseIn/2);
   return v<=0?straight:straight+kendallEaseOut*(kendallEndGrade-kendallRise)*integratedSmooth(v/kendallEaseOut);
 }
-function fitBerths(path,x,y,z,terrain,border,limit){
+function fitBerths(path,x,y,z,terrain,border,limit,fitCopley){
   const n=y.length,desired=y.slice(),delta=new Float64Array(n),weight=delta.slice(),core=delta.slice();
-  const lock=new Uint8Array(n),roof=delta.slice(),sharedCore=delta.slice().fill(NaN),kendallCore=new Uint8Array(n);
+  const lock=new Uint8Array(n),roof=delta.slice(),sharedCore=delta.slice().fill(NaN),kendallCore=new Uint8Array(n),copleyCore=new Uint8Array(n);
   const ceiling=lightRail(path)?.044:.041,cap=new Float64Array(n).fill(ceiling);
   const surveyed=type=>type==='bridge'||type==='street'||type==='viaduct';
   let sectionIndex=0;
@@ -331,14 +334,15 @@ function fitBerths(path,x,y,z,terrain,border,limit){
     const redPark=type==='tunnel'&&parkRedBerth(path,stop);
     const sharedPark=redPark||type==='tunnel'&&parkGreenBerth(path,stop);
     const kendall=stop.parentId==='place-knncl'&&path.route==='Red'&&type==='tunnel';
-    const fixedDeck=sharedPark||stack||kendall;
-    const grade=stack||kendall?0:sharedPark?(path.direction===0?-.005:.005):clamp((read(stop.d+half)-read(stop.d-half))/(2*half),-.005,.005);
+    const copley=fitCopley&&stop.parentId===COPLEY&&path.route.startsWith('Green-')&&type==='tunnel';
+    const fixedDeck=sharedPark||stack||kendall||copley;
+    const grade=stack||kendall||copley?0:sharedPark?(path.direction===0?-.005:.005):clamp((read(stop.d+half)-read(stop.d-half))/(2*half),-.005,.005);
     // The adjoining upper and lower platforms differ by the reconstructed
     // 21 risers. Fit the platform elevations, not the heads of rail: Green
     // has a low platform and Red is level with an elevated car floor.
     const anchor=sharedPark?getTerrain(terrain,parkDatum.x,parkDatum.z)-13.0-
       (redPark?21*.174:0)-gaugeEnvelope(path.route).height:
-      kendall?kendallRail:
+      kendall?kendallRail:copley?COPLEY_RAIL:
       harvard?getTerrain(terrain,harvardDatum.x,harvardDatum.z)-11.6-(harvard==='lower'?HARVARD_DECK_SEPARATION:0):
       porter?getTerrain(terrain,porterDatum.x,porterDatum.z)-PORTER_LOW_PLATFORM_DEPTH-gaugeEnvelope(path.route).height+
         (porter==='upper'?PORTER_DECK_SEPARATION:0):read(stop.d);
@@ -353,11 +357,12 @@ function fitBerths(path,x,y,z,terrain,border,limit){
       if(roof[i]&&dist<hall+16)roof[i]=Math.max(roof[i],mix(hallRoof,roof[i],smooth(hall,hall+16,dist)));
       // Pitch uses three samples to each side and a sub-meter interpolation.
       // Pin that full stencil at a shared deck, including the end door.
-      if(dist<=half+(fixedDeck?5:3)){
+      if(dist<=half+(fixedDeck?5:3)||copley&&x[i]>=-1511&&x[i]<=-1396){
         // Avoid washing out a station tangent with the neighboring ramp.
         delta[i]=(core[i]?delta[i]:0)+correction;core[i]++;
         if(fixedDeck)sharedCore[i]=anchor+d*grade;
         if(kendall)kendallCore[i]=1;
+        if(copley)copleyCore[i]=1;
       }else if(!core[i]){delta[i]+=correction*fade;weight[i]+=fade}
     }
   }
@@ -375,7 +380,7 @@ function fitBerths(path,x,y,z,terrain,border,limit){
     // Its platform cover is checked directly by the modeled-terrain audit;
     // do not independently lower either track to satisfy a generic roof.
     // At other paired decks, retain the existing cover constraint.
-    if(Number.isFinite(sharedCore[i]))lower[i]=upper[i]=kendallCore[i]?sharedCore[i]:Math.min(sharedCore[i],upper[i]);
+    if(Number.isFinite(sharedCore[i]))lower[i]=upper[i]=kendallCore[i]||copleyCore[i]?sharedCore[i]:Math.min(sharedCore[i],upper[i]);
   }
   const edge=cap.slice();
   for(let i=1;i<n;i++)edge[i]=Math.min(cap[i-1],cap[i]);
@@ -512,15 +517,32 @@ function matchIslandDecks(path,x,y,z,terrain,border){
   }
 }
 
-export function createMetricFrame(native,terrain,alignment,{fitStationGrades=true,fitIslandDecks=true}={}){
+export function createMetricFrame(native,terrain,alignment,{fitStationGrades=true,fitIslandDecks=true,fitCopley=false,fitKenmore=false,fitParkGreen=false}={}){
   const link=throughPattern(native,alignment);
-  if(link)return sharedMetricFrame(native,link,createMetricFrame(link.full,terrain,alignment,{fitStationGrades,fitIslandDecks}));
+  if(link){
+    const frame=sharedMetricFrame(native,link,createMetricFrame(link.full,terrain,alignment,{fitStationGrades,fitIslandDecks,fitCopley,fitKenmore,fitParkGreen}));
+    if(fitCopley&&fitStationGrades&&terrain)frame.copleyPhysical=frame.path.stops.some(s=>s.parentId===COPLEY);
+    if(fitParkGreen)frame.parkGreenTrack=parkRevenueTrack(native,native.stops.find(s=>s.parentId==='place-pktrm'));
+    if(fitKenmore&&fitStationGrades&&terrain)frame.kenmoreFitted=frame.path.stops.some(s=>s.parentId==='place-kencl');
+    return frame;
+  }
   const base=createFrame(native,terrain,alignment),border=224;
+  const atKenmore=fitKenmore&&fitStationGrades&&terrain&&/^Green-[BCD]$/.test(native.route)?native.stops.find(s=>s.parentId==='place-kencl'):null;
+  const park=fitParkGreen?native.stops.find(s=>s.parentId==='place-pktrm'):null;
+  const track=parkRevenueTrack(native,park);
+  const fitPoint=d=>{
+    const v=base.point(d);
+    if(track&&Math.abs(d-park.d)<350&&sectionAt(native,d).type==='tunnel')applyParkRail(v,track);
+    if(!atKenmore||sectionAt(native,d).type!=='tunnel'||Math.abs(d-atKenmore.d)>640)return v;
+    const f=fitKenmoreWeight(atKenmore.id,v.x);
+    if(f>0){const q=mappedKenmoreCenter(atKenmore.id,v.x);if(q)v.z=mix(v.z,q.z,f)}
+    return v;
+  };
   const n=Math.ceil(native.length)+border*2+2;
   const arc=new Float64Array(n);
-  let last=base.point(-border);
+  let last=fitPoint(-border);
   for(let j=1;j<n;j++){
-    const q=base.point(j-border);
+    const q=fitPoint(j-border);
     arc[j]=arc[j-1]+Math.max(.00001,Math.hypot(q.x-last.x,q.z-last.z));
     last=q;
   }
@@ -528,8 +550,17 @@ export function createMetricFrame(native,terrain,alignment,{fitStationGrades=tru
   const read=(a,u)=>{const l=clamp(Math.floor(u),0,a.length-2);return mix(a[l],a[l+1],u-l)};
   const fromNative=d=>read(arc,d+border)-origin;
   const length=fromNative(native.length);
+  const markNative=s=>{
+    const x=atKenmore&&kenmoreBerthX(s);if(!x)return s.d;
+    let d=s.d;
+    for(let i=0;i<15;i++){
+      const p=fitPoint(d),q=fitPoint(d+.73),delta=(x-p.x)*.73/(q.x-p.x);
+      d+=Math.max(-12,Math.min(12,delta));if(Math.abs(delta)<.0001)break;
+    }
+    return d;
+  };
   const path={...native,length,
-    stops:native.stops.map(s=>({...s,d:fromNative(s.d),nativeD:s.d})),
+    stops:native.stops.map(s=>({...s,d:fromNative(markNative(s)),nativeD:s.d})),
     sections:native.sections.map(s=>({...s,start:fromNative(s.start),end:fromNative(s.end)}))
   };
   const inverse=d=>{
@@ -543,9 +574,23 @@ export function createMetricFrame(native,terrain,alignment,{fitStationGrades=tru
   const [x,y,z,angle,grade,spacing]=coords;
   const limit=lightRail(native)?.044:.036;
   for(let i=0;i<count;i++){
-    const d=inverse(i-border),v=base.point(d);
+    const d=inverse(i-border),v=fitPoint(d);
     x[i]=v.x;z[i]=v.z;spacing[i]=base.spacing(d);angle[i]=base.yaw(d);
     y[i]=i===0?v.y:clamp(v.y,y[i-1]-limit,y[i-1]+limit);
+  }
+  const copley=fitCopley&&fitStationGrades&&terrain&&path.route.startsWith('Green-')?path.stops.find(s=>s.parentId===COPLEY):null;
+  if(copley){
+    // GTFS traces collapse the two running rails here. Keep native metric
+    // chainages and split the mapped centreline on the local tunnel only.
+    for(let i=0;i<count;i++){
+      const d=i-border,along=d-copley.d;
+      const distance=Math.abs(x[i]+1449.8);
+      const blend=1-smooth(102,123,distance);
+      if(!blend||sectionAt(path,d).type!=='tunnel'||Math.abs(along)>260)continue;
+      const amount=1.86*blend;
+      x[i]+=amount*Math.cos(angle[i]);z[i]-=amount*Math.sin(angle[i]);
+      spacing[i]=mix(spacing[i],3.72,blend);
+    }
   }
   const smoothY=y.slice();
   for(let i=0;i<count;i++){
@@ -560,8 +605,30 @@ export function createMetricFrame(native,terrain,alignment,{fitStationGrades=tru
       const outward=towardBridge(path,i-border,k);
       if(outward>=66&&outward<560&&x[i]<kendallEnd)y[i]=mix(kendallProfile(x[i]),y[i],smooth(kendallBlend,kendallEnd,x[i]));
     }
-    fitBerths(path,x,y,z,terrain,border,limit);
+    fitBerths(path,x,y,z,terrain,border,limit,fitCopley);
     if(fitIslandDecks)matchIslandDecks(path,x,y,z,terrain,border);
+    if(atKenmore){
+      const stop=path.stops.find(s=>s.parentId==='place-kencl');
+      let incline=null;
+      if(path.route==='Green-B'){
+        const tun=sectionAt(path,stop.d),i0=path.sections.indexOf(tun);
+        const direction=path.direction===0?1:-1;
+        const next=path.sections[i0+direction];
+        if(next?.type==='street'){
+          // Start inside the tunnel after the protected, fractional boundary.
+          // Sampling the existing first/surface controls keeps both rail ends
+          // and the slope across the rendered portal fixed.
+          const i=direction===1?Math.floor(border+tun.end)-2:Math.ceil(border+tun.start)+2;
+          const j=i+direction*3;
+          incline=makeKenmoreIncline({portalX:x[i],portalY:y[i],portalGrade:(y[j]-y[i])/(x[j]-x[i])});
+        }
+      }
+      for(let i=Math.max(0,Math.ceil(border+stop.d-470));i<Math.min(count,border+stop.d+470);i++){
+        const d=i-border;
+        if(x[i]<-3164||x[i]>-2573||sectionAt(path,d).type!=='tunnel')continue;
+        y[i]=kenmoreVertical(x[i],y[i],incline);
+      }
+    }
   }
   if(fitIslandDecks){
     for(const stop of path.stops){
@@ -596,6 +663,14 @@ export function createMetricFrame(native,terrain,alignment,{fitStationGrades=tru
     }
     if(samples.some((v,i)=>Math.abs(v-y[i+lo])>(m.maxLift??.50)||Math.abs(v-(i?samples[i-1]:y[lo-1]))>.012))continue;
     y.set(samples,lo);
+  }
+  if(track&&fitStationGrades&&terrain){
+    const datum=parkGreenDeckDatum(terrain)+PARK_GREEN_GAME_RAIL_HEIGHT;
+    const at=path.stops.find(s=>s.parentId==='place-pktrm').d;
+    for(let i=Math.max(0,Math.floor(at+border-170));i<Math.min(count,Math.ceil(at+border+170));i++){
+      const [,s]=parkRailLocal(x[i],z[i]),w=1-smooth(52,111,Math.abs(s+5));
+      if(w>0)y[i]=mix(y[i],datum,w);
+    }
   }
   if(base.returnSeam&&terrain){
     // The paired tracks sit on the same pavement. Enforce that vertical
@@ -643,7 +718,11 @@ export function createMetricFrame(native,terrain,alignment,{fitStationGrades=tru
   frame.fromNative=fromNative;frame.toNative=inverse;
   if(base.returnSeam)frame.returnSeam={spur:fromNative(base.returnSeam.spur),stem:fromNative(base.returnSeam.stem)};
   frame.path=path;
-  return alignment?.profiles?.[native.id]?withTerminalLead(frame):frame;
+  const result=alignment?.profiles?.[native.id]?withTerminalLead(frame):frame;
+  if(fitCopley&&fitStationGrades&&terrain)result.copleyPhysical=path.stops.some(s=>s.parentId===COPLEY);
+  if(atKenmore)result.kenmoreFitted=true;
+  if(track)result.parkGreenTrack=track;
+  return result;
 }
 
 const mapped=new WeakMap();

@@ -1,0 +1,12 @@
+# Park Street · Photon
+On the private game build, open `?parkGreen=1`, ride a Green Line train to Park Street, and step off. Walk from Track 4 down through the Green paid underpass and back up on the outbound island. Add `&parkPhoton=0` to compare the exact same station with its previous finish. On Low, the bounce maps still work but view-dependent strip-light reflections are disabled. The rest of the game retains its existing rendering.
+
+## What was lit
+The hero reference is [Pi.1415926535's March 2015 photograph of the actual lower Green passage](https://commons.wikimedia.org/wiki/File:Green_Line_sub-passage_at_Park_Street_station,_March_2015.JPG). It shows broad fluorescent energy, glazed tile reflecting on both sides, a relatively bright ceiling with conduits and signs, plus visible floor grout. This is a dated appearance comparison, not a survey or proof of today's fixture inventory. The in-game source material is wholly original and does not contain the reference image. The upper deck is a local lighting adaptation of the existing model, not a new platform survey.
+
+- Blender Cycles traces direct light and up to five diffuse bounces for a reconstructed station shell and fluorescent fittings. Four separate UV strips store linear, color-independent transport; the runtime uses that transport with the existing separately shaded materials. The atlas may be rebuilt with `blender -b -t 8 -P tools/bake-park-photon.py -- 64`.
+- Moving reflections come from intersecting the camera reflection ray against the two rows of actual fixtures and applying tile-surface variation and grazing-angle falloff. These are local light-source reflections, not arbitrary-mesh reflections or live ray tracing. Medium and High use them; Low omits them. No recurring reflection render or ray history is required. 
+- Easier-to-read platform floors, ceilings and stair faces use a bounded local fill approximation. Only the lower corridor uses the Cycles lightmap. Effect controls leave collision, route IDs, feed and boarding logic alone.
+
+## Remaining gaps
+The render is not photographically indistinguishable. The real surface texture, light housings, grime, sign placement and remaining station clutter need finer modeling, and dynamic object bounces are not solved here. The corridor shell and dimensions remain reconstruction estimates. Red/street connections, exteriors, other stations, and out-of-scope train or passenger models have not been rebuilt by this change. No in-person survey or actual handset performance measurement is claimed.

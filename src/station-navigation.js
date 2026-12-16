@@ -1,3 +1,5 @@
+import {kenmoreNav} from './kenmore-nav.js';
+import {copleyCuts,copleyDeckWidth,isPhysicalCopley} from './copley-platform.js';
 import {kendallQueueMouths} from './kendall-layout.js';
 import {liftBay,miniHighRange,rampFloor} from './trolley-access.js';
 import {pccColumns} from './station-loops.js';
@@ -17,7 +19,7 @@ export function turnMargin(frame,d,side,route){
   const outside=Math.max(0,side*c(d-coach*.47),side*c(d),side*c(d+coach*.47));
   return Math.min(lightRail(route)?1.55:1.34,outside*coach**2*.57);
 }
-export function platformSpecs(frame,d0,edge,side,p,route){
+export function platformSpecs(frame,d0,edge,side,p,route,stop){
   const width=p.width??(p.narrow?2.1:p.kind==='tram'?2.65:p.kind==='trolley'?2.32:p.kind==='aquarium'?5.6:4.7);
   const caseWidth=p.kind==='atrium'?p.width??6.2:width;
   const gap=(d,side)=>(p.streetEdge??edge)+(p.street?.26:1)*turnMargin(frame,d,side,route);
@@ -35,6 +37,8 @@ export function platformSpecs(frame,d0,edge,side,p,route){
   }
   if(p.kind==='charles')for(const deck of platforms)
     deck.back=(d,s)=>deck.edge(d,s)+deck.side*charlesWidth(d-d0);
+  if(isPhysicalCopley(frame,stop))for(const deck of platforms)
+    deck.back=(d,s)=>deck.edge(d,s)+deck.side*copleyDeckWidth(frame,stop,deck,caseWidth,d);
   const radius=2.135;
   const walls=(d,s)=>{
     const xs=platforms.flatMap(p=>[p.edge(d,s),p.back(d,s)]);
@@ -71,7 +75,7 @@ function deckFixtures(frame,deck,p,stop,type,begin,end,y,direction){
     if(p.harvard==='lower')for(const d of harvardColumnSites(begin,end)){
       const [a,z]=dims(d);put('round clad column',d,between(a,z,.43),.66,.66,3.6);
     }
-    if(!['aquarium','kendall','atrium','south'].includes(p.kind)||deck.inside&&p.kind==='south')
+    if(!isPhysicalCopley(frame,stop)&&(!['aquarium','kendall','atrium','south'].includes(p.kind)||deck.inside&&p.kind==='south'))
       for(let d=begin+4.1;d<end-1;d+=columnStep(p)){
         const [a,,w,c]=dims(d);if(w<.87)continue;
         const x=deck.inside?c:a+side*.85;
@@ -148,9 +152,10 @@ function deckFixtures(frame,deck,p,stop,type,begin,end,y,direction){
 
 export function platformNavigation({route,stop,type,frame,direction=frame?.path?.direction,headsign=frame?.path?.headsign}={}){
   if(!route||!stop?.name||!Number.isFinite(stop.d)||typeof frame!=='function')return null;
+  if(frame.kenmoreFitted&&stop.parentId==='place-kencl')return kenmoreNav({route,stop,frame});
   const p=profile(route,stop,type,direction,headsign),{edge,height}=gaugeEnvelope(route),y=p.height??height;
   const half=platformHalfLength(route,stop),start=stop.d-half,end=stop.d+half;
-  const {platforms}=platformSpecs(frame,stop.d,edge,stop.side??1,p,route);
+  const {platforms}=platformSpecs(frame,stop.d,edge,stop.side??1,p,route,stop);
   const preferredSide=stop.side<0?-1:1, sides=platforms.filter(x=>!x.opposite).map(x=>x.side);
   const obstacles=platforms.flatMap(deck=>deckFixtures(frame,deck,p,stop,type,start,end,y,direction));
   // Bowdoin's eastbound edge is only four Blue cars long. Preserve the
@@ -168,8 +173,11 @@ export function platformNavigation({route,stop,type,frame,direction=frame?.path?
         minD,maxD,minX:Math.min(low,high)-(preferredSide<0?.286:.046),maxX:Math.max(low,high)+(preferredSide>0?.286:.046),yMin:y,yMax:y+1.72});
     }
   }
-  const portals=stop.parentId==='place-knncl'&&route==='Red'?[]:platformOpenings({route,stop,frame,platforms,start,end,obstacles,y,type,p});
+  const copley=isPhysicalCopley(frame,stop);
+  const portals=(stop.parentId==='place-knncl'&&route==='Red'||copley)?[]:platformOpenings({route,stop,frame,platforms,start,end,obstacles,y,type,p});
   const rampFurniture=rampFurnitureZones(portals);
+  if(copley)for(const [i,cut] of copleyCuts(frame,stop,platforms,y).entries())
+    rampFurniture.push({side:platforms[i].side,minX:cut.low[0],maxX:cut.high[0],minD:cut.low[2],maxD:cut.high[2]});
   for(let i=obstacles.length-1;i>=0;i--)
     if(movableLandingFurniture.has(obstacles[i].kind)&&intersectsRampFurniture(rampFurniture,obstacles[i]))obstacles.splice(i,1);
   const deckFor=side=>side==='opposite'?platforms.find(deck=>deck.opposite):platforms.find(deck=>!deck.opposite&&deck.side===(side||preferredSide));

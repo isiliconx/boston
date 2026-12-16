@@ -145,3 +145,14 @@ test('dead, shared and uncompiled programs and unsupported renderers take the no
  for(const simpler of [pool,platformPrograms(null),platformPrograms({})])simpler.release({dispose(){n++}});
  assert.equal(n,6);assert.equal(pool.count,0);
 });
+
+
+test('adopting static architecture does not invent a missing update hook',async()=>{
+ const {RailScene}=await import('../src/railworks.js');
+ const scene={add(){},remove(){}},frame=null,path={route:'Green-B',direction:1,length:1,sections:[],stops:[]};
+ const rail=new RailScene(scene,path,frame,'low');
+ rail.chunks.push({kind:'station',a:1,b:3});
+ const entity={group:{userData:{station:{parentId:'place-kencl',id:'71151',d:2,direction:0}}}};
+ assert.equal(rail.adoptStation({id:'71150',d:2.1},entity),true);
+ assert.equal(entity.update,undefined);
+});

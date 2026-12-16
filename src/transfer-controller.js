@@ -48,7 +48,7 @@ export class TransferController{
  }
  options(){
   const {g,island,a}=this.j;
-  if(!a.outside||a.station?.parentId==='place-knncl')return [];
+  if(!a.outside||a.station?.parentId==='place-knncl'||this.j.w.copley)return [];
   const {path,stop}=this.from(),key=[path.id,stop.id,a.side,!!island].join('/');
   if(this.cache?.key!==key)this.cache={key,list:this.optionsAt(a,path,stop,!!island)};
   return this.cache.list;
@@ -89,6 +89,7 @@ export class TransferController{
  // service clock is created again at first use.
  prepareEntrance(guided=null){
   const {g,w}=this.j,{run}=g,stop=run.stop,path=run.path;
+  if(run.frame.copleyPhysical&&stop?.parentId==='place-coecl'||run.frame.kenmoreFitted&&stop?.parentId==='place-kencl')return;
   if(!stop||!run.docked||w.view!=='passenger'||!w.train||this.walk||this.peek||this.ready)return;
   const nav=w.stationNav(stop);
   if(!nav?.portals.length)return;
@@ -120,12 +121,12 @@ export class TransferController{
   }
  }
  button(){
-  const {a}=this.j;
-  this.ui.button({station:a.station,options:this.options(),enabled:a.outside&&!a.cross&&!this.active});
+  const {a,w}=this.j;
+  this.ui.button({station:a.station,options:w.kenmore?[]:this.options(),enabled:!w.kenmore&&a.outside&&!a.cross&&!this.active});
  }
  choose(){
   const {g,a,live}=this.j;
-  if(!a.outside||a.cross||this.active)return;
+  if(this.j.w.kenmore||!a.outside||a.cross||this.active)return;
   const options=this.options();
   if(!options.length){toast('No modeled connection at this stop.');return}
   if(a.target)a.cancel();
@@ -208,7 +209,7 @@ export class TransferController{
   }
   const deck=option.access==='along-platform';
   const input=g.platformInputs();
-  const setup={...w.data,service:j.service,mode:j.live?'live':'schedule',now:input.now,scheduleNow:j.scheduleNow};
+  const setup={...w.data,service:j.service,mode:j.live?'live':'schedule',now:input.now,scheduleNow:j.scheduleNow,fitCopley:true};
   const alt=q?alternateRamp(q,preflight?.list??this.options()):null;
   const arrival=visit?alt:option;
   const destination=arrival?planArrival(arrival,setup):null;
@@ -318,7 +319,7 @@ export class TransferController{
  }
  walkIn(before,input){
   const j=this.j,{a,w,g}=j;
-  if(!a.outside||a.cross||this.walk||g.paused)return false;
+  if(!a.outside||a.cross||this.walk||g.paused||w.copley)return false;
   const at=enteringOpening(a,before,input,w.pan);
   if(!at)return false;
   const s=this.through(at.q);

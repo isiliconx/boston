@@ -1,4 +1,6 @@
 import {Vector3} from 'three';
+import {COPLEY} from './copley-datum.js';
+import {KENMORE} from './kenmore-circulation.js';
 import {createConsist,animateTrain} from './consists.js';
 import {createMetricFrame,railTrace,clamp} from './geometry.js';
 import {lineOf} from './service.js';
@@ -22,7 +24,7 @@ export function opposingProjection(run,other,alignment,v,eyeD,eye,{stacked=false
     if(dist<closest){closest=dist;d=probe;}
   }
   const yaw=frame.yaw(d);
-  if(closest>=20||Math.cos(yaw+pos.yaw)>=-.67)return null;
+  if(closest>=(stacked?34:20)||Math.cos(yaw+pos.yaw)>=-.67)return null;
   const local=frame.point(d);
   const dx=pos.x-local.x,dz=pos.z-local.z;
   const side=dx*Math.cos(yaw)-dz*Math.sin(yaw);
@@ -38,7 +40,7 @@ export function opposingProjection(run,other,alignment,v,eyeD,eye,{stacked=false
   // Do not put a reported train on a made-up parallel track at a single-track
   // terminus or loop. This check is useful only where both lanes are mapped.
   if(alignment?.profiles?.[other.id]&&alignment?.profiles?.[run.path.id]&&
-     (stacked?Math.abs(side)>13:(side>-.9||Math.abs(side+frame.spacing(d))>12)))return null;
+     (stacked?Math.abs(side)>(frame.kenmoreFitted||frame.parkGreenTrack?38:13):(side>-.9||Math.abs(side+frame.spacing(d))>12)))return null;
   return {d,side};
 }
 
@@ -46,21 +48,26 @@ export class Opposing{
   constructor(scene,run,network,alignment,{build=createConsist,animate=animateTrain,terrain=null}={}){
     Object.assign(this,{scene,run,alignment,build,animate,terrain});
     this.stacks=new Map();
-    this.berths=run.path.route==='Red'?run.path.stops.filter(s=>stackedStops.has(s.parentId)):[];
+    this.berths=run.path.route==='Red'?run.path.stops.filter(s=>stackedStops.has(s.parentId)):
+      run.path.stops.filter(s=>run.frame.copleyPhysical&&s.parentId===COPLEY||run.frame.kenmoreFitted&&s.parentId===KENMORE||run.frame.parkGreenTrack&&s.parentId==='place-pktrm');
     this.paths=new Map(network.paths.map(p=>[p.id,p]));
     this.active=new Map();this.refreshAt=-Infinity;this.lastTime=-Infinity;
     this.frame=null;this.right=new Vector3();
   }
   stacked(other,d,nativeD){
-    return Boolean(this.terrain&&other.route==='Red'&&this.berths.some(a=>
-      Math.abs(a.d-d)<550&&other.stops.some(b=>b.parentId===a.parentId&&Math.abs(b.d-nativeD)<660)));
+    return Boolean(this.terrain&&this.berths.some(a=>{
+      const copley=a.parentId===COPLEY||a.parentId===KENMORE||a.parentId==='place-pktrm';
+      if(copley?!other.route.startsWith('Green-'):other.route!=='Red')return false;
+      return Math.abs(a.d-d)<(copley?420:550)&&other.stops.some(b=>b.parentId===a.parentId&&Math.abs(b.d-nativeD)<660);
+    }));
   }
   stackFrame(item){
-    // Harvard and Porter have distinct levels. A parallel offset of the
-    // player's track would put an upper train through the lower deck.
+    // Use the real independent transit basis at stacked Red stops and at
+    // Copley's modelled separate Green running rails instead of improvising
+    // a parallel offset from the player's present line.
     if(!this.stacked(item.other,item.d,item.nativeMark))return null;
     if(!this.stacks.has(item.other.id)){
-      this.stacks.set(item.other.id,createMetricFrame(item.other,this.terrain,this.alignment));
+      this.stacks.set(item.other.id,createMetricFrame(item.other,this.terrain,this.alignment,{fitCopley:this.run.frame.copleyPhysical===true,fitKenmore:this.run.frame.kenmoreFitted===true,fitParkGreen:!!this.run.frame.parkGreenTrack}));
     }
     return this.stacks.get(item.other.id);
   }
@@ -219,8 +226,10 @@ export class Opposing{
       // Remain in that track frame for the life of the consist so changing
       // distance to the station does not swap the model up/down a deck.
       const stack=item.stack??=this.stackFrame(item);
-      const d=stack?(dByClock!=null?stack.fromNative(dByClock):
-        stack.fromNative(item.nativeMark)+item.measured-item.d):item.d;
+      const nativeStop=stack?.kenmoreFitted&&item.other.stops.find(q=>q.parentId===KENMORE&&Math.abs(q.d-(dByClock??item.nativeMark))<.021);
+      const berth=nativeStop&&stack.path.stops.find(q=>q.id===nativeStop.id)?.d;
+      const d=stack?(dByClock!=null?(Number.isFinite(berth)?berth:stack.fromNative(dByClock)):
+        (Number.isFinite(berth)?berth:stack.fromNative(item.nativeMark))+item.measured-item.d):item.d;
       const renderFrame=stack??frame,direction=stack?1:-1;
       this.animate(item.train,renderFrame,direction,d,{speed:actualSpeed,door:item.door,side:item.side,time,night,view:'exterior'});
       const v=renderFrame.point(d,stack?0:-frame.spacing(item.d),1.8).sub(eye);

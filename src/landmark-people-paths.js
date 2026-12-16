@@ -40,6 +40,14 @@ const slots={
          [xy(161.0,63.93),xy(178,64),'idle'],[xy(103.22,45.24),xy(103.22,47.70),'sit'],
          [xy(87.0,56.2),xy(88.55,56.93),'idle',true],[xy(88.55,56.93),xy(87.0,56.2),'idle',true]],
  },
+ kenmore:{
+  walks:[['main',0,0,2,.03,.96,.29,.08],['main',0,1,3,.14,.95,-.31,.49],
+   ['side',0,0,2,.03,.89,.29,.24],['side',0,1,3,.13,.99,-.43,.62],
+   ['side',1,0,2,.10,.91,-.18,.14],['side',2,0,2,.03,.92,.21,.09],
+   ['side',3,0,3,.04,.95,.14,.62],['side',3,0,3,.05,.73,-.23,.16],['side',4,0,3,.09,.92,.10,.51]],
+  views:[[[9.2,24.38],[6,31.2],'phone'],[[-5.6,-44.1],[-1,-38],'idle'],[[13.9,2.3],[10,2.2],'idle'],
+   [[-10.2,25.2],[-10.4,24.35],'idle',true],[[-10.4,24.35],[-10.2,25.2],'idle',true]],
+ },
  wharf:{
   walks:[['main',0,3,7,.15,.84,-.50,.29],['side',0,1,6,.1,.81,.76,.83],
          ['main',0,11,13,.18,.90,.70,.46],['main',0,13,16,.16,.85,-.72,.76],
@@ -186,22 +194,22 @@ function districtCircuit(district,spec){
 export function sceneWalks(district,quality='medium'){
  const d=slots[district.id],graph=streetGraph(district),cast=[];
  if(!d)return {graph,cast};
- const keepWalk=quality==='low'?{state:3,common:4,copley:4,wharf:4}[district.id]:d.walks.length;
- const walkOrder={state:[0,2,3,1],common:[0,2,4,6,1,3,5,7],copley:[0,2,4,6,1,3,5,7],wharf:[0,2,4,6,1,3,5]}[district.id];
+ const keepWalk=quality==='low'?{state:3,common:4,copley:4,kenmore:4,wharf:4}[district.id]:d.walks.length;
+ const walkOrder={state:[0,2,3,1],common:[0,2,4,6,1,3,5,7],copley:[0,2,4,6,1,3,5,7],kenmore:[0,2,4,6,1,3,5,7,8],wharf:[0,2,4,6,1,3,5]}[district.id];
  for(const i of walkOrder.slice(0,keepWalk)){
   const [kind,k,a,b,f0,f1,offset,phase]=d.walks[i];
   const row=district.paths?.[k], points=kind==='main'?district.route:row?.points??row;
   if(points?.length>1){
    const x=districtCircuit(district,circuits[district.id]?.[i])??ambulant(district,graph,subtrack(points,a,b,f0,f1),
-    {offset,phase,pace:[1.17,1.09,1.36,1.24,1.29,1.13,1.35,1.22][i],breath:2.62+i*.57,linger:3.11+i*.46});
+    {offset,phase,pace:[1.17,1.09,1.36,1.24,1.29,1.13,1.35,1.22,1.19][i],breath:2.62+i*.57,linger:3.11+i*.46});
    if(x)cast.push({walk:x,id:i,visit:'walk'});
   }
  }
- const lowVisitors={state:[0,2,3,4,5,8],common:[0,1,3,4],copley:[0,1,4,5],wharf:[0,1,4,5]};
+ const lowVisitors={state:[0,2,3,4,5,8],common:[0,1,3,4],copley:[0,1,4,5],kenmore:[0,1,2],wharf:[0,1,4,5]};
  const visitOrder=quality==='low'?lowVisitors[district.id]:d.views.map((_,i)=>i);
  for(const i of visitOrder){
   const [at,look,activity,chat]=d.views[i];
-  cast.push({id:8+i,view:{at,look,activity,chat,y:district.floor?.(...at)??0},visit:activity});
+  cast.push({id:(district.id==='kenmore'?12:8)+i,view:{at,look,activity,chat,y:district.floor?.(...at)??0},visit:activity});
  }
  if(quality==='high'&&district.id==='copley'){
   // At the edge of a walking group and a second bench under the grove.

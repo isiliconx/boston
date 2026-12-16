@@ -309,13 +309,21 @@ export function buildDistrict(k){
  g.fillStyle='#f9d74c';g.font='900 154px Arial';g.textAlign='center';g.textBaseline='middle';g.fillText('F I N I S H',512,165,928);
  g.font='bold 45px Arial';g.fillText('BOSTON  MARATHON',512,55,710);
  const randFinish=rng(7101561);
- for(let i=0;i<4300;i++){
-  g.fillStyle=randFinish()>.5?'rgba(68,58,48,.28)':'rgba(150,149,136,.16)';
-  g.fillRect(randFinish()*1024,randFinish()*256,.7+randFinish()*2.31,.61+randFinish()*2.14);
+ for(let i=0;i<11200;i++){
+  const r=randFinish(),x=randFinish()*1024,y=randFinish()*256;
+  g.fillStyle=r>.55?'rgba(36,38,36,.38)':'rgba(175,169,146,.22)';
+  g.fillRect(x,y,.51+randFinish()*4.22,.46+randFinish()*2.17);
+ }
+ for(const lane of [55,143,201]){
+   const tire=g.createLinearGradient(0,lane-23,0,lane+23);
+   tire.addColorStop(0,'transparent');tire.addColorStop(.5,'rgba(40,37,34,.48)');tire.addColorStop(1,'transparent');
+   g.fillStyle=tire;g.fillRect(0,lane-23,1024,46);
  }
  const finishMap=new K.CanvasTexture(finishSign);finishMap.colorSpace=K.SRGBColorSpace;textures.push(finishMap);
- const finishMat=mat(0xffffff,.92);finishMat.map=finishMap;const fm=new K.PlaneGeometry(15.62,3.29);fm.rotateX(-Math.PI/2);
- const finishMesh=mesh(fm,finishMat,9.35,-.137,boylstonAt(9.35),-Math.PI/2);finishMesh.castShadow=false;
+ const finishMat=mat(0xc4b9a0,.98);finishMat.map=finishMap;
+ finishMat.polygonOffset=true;finishMat.polygonOffsetFactor=-.2;finishMat.polygonOffsetUnits=-1;
+ const fm=new K.PlaneGeometry(15.62,3.29);fm.rotateX(-Math.PI/2);
+ const finishMesh=mesh(fm,finishMat,9.35,-.141,boylstonAt(9.35),-Math.PI/2);finishMesh.castShadow=false;
  // Raised grove north of the plaza. Its concrete edge is also the long seat.
 
  const park=(coords,y,d,m)=>flat(coords.map(([x,y])=>plan(x,y)),y,d,m);

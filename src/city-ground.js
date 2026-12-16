@@ -37,7 +37,7 @@ uniform vec3 surveyRegion;
 uniform float surveyPadding;
 uniform float surveyStrength;
 `;
-function surveyMaterial(base,texture,region,edges,padding,strength,fade,earth=null){
+function surveyMaterial(base,texture,region,edges,padding,strength,fade,earth=null,streetFinish=null){
  const material=base.clone();
  if(earth){
   material.map=null;material.bumpMap=null;
@@ -69,6 +69,7 @@ function surveyMaterial(base,texture,region,edges,padding,strength,fade,earth=nu
   `);
  };
  material.customProgramCacheKey=()=>earth?'city-mapped-earth-r8':`city-survey-${strength}`;
+ if(base.userData.streetFinishKind)streetFinish?.apply(material,base.userData.streetFinishKind);
  return material;
 }
 function decode(bytes){
@@ -84,7 +85,7 @@ function releaseTexture(texture){
  texture.image?.close?.();
  texture.dispose();
 }
-export function createGround(buffer,reuseGround=null){
+export function createGround(buffer,reuseGround=null,streetFinish=null){
  const pack=readGroundPack(buffer);
  const live=new Map();
  // A non-imagery tile can have a land-cover classification of its own.
@@ -158,7 +159,7 @@ export function createGround(buffer,reuseGround=null){
       if(!state.materials.has(kind)){
        if(natural&&!state.earth)state.earth=earthMaskTexture(groundCover,canopyCells,ix,iz);
        const earth=natural?{mask:state.earth,detail:earthDetail,origin,park:kind==='grass',climate}:null;
-       const m=surveyMaterial(mesh.material,survey,region,edges,(pack?.padding??0)/size,strength,fade,earth);
+       const m=surveyMaterial(mesh.material,survey,region,edges,(pack?.padding??0)/size,strength,fade,earth,streetFinish);
        m.userData.survey=true;state.materials.set(kind,m);
       }
       mesh.material=state.materials.get(kind);

@@ -727,7 +727,8 @@ export function createRiderExchange({scene,group,run,train,commuters,platformPos
     if(person.actor.style?.id==='maya'&&others.some(o=>o.actor.style?.id==='maya'&&Math.hypot(o.d-to.d,o.x-to.x)<2.38))continue;
     const L=Math.hypot(to.d-person.d,to.x-person.x);
     if(L<.14||L>3.65||!safePath(state.nav,gate.side,person,to,others,.59,.30))continue;
-    if(!handoffPath({gate,platform:to,inside,point:platformPosition,frame:run.frame,nav:state.nav,safePath}))continue;
+    if(!handoffPath({gate,platform:to,inside,point:platformPosition,frame:run.frame,nav:state.nav,safePath})||
+    !safePath(state.nav,gate.side,{d:gate.d,x:gate.wx+gate.side*.42},to,others,.34,.28))continue;
     if(state.trainTiming?.automatic&&!state.trainTiming?.live&&state.trainTiming.dwell<L/.91+2.4)continue;
     opts.push({gate,person,to,L});
    }

@@ -1,3 +1,5 @@
+import {copleyTrackDetail} from './copley-platform-detail.js';
+import {copleyCuts,copleyOppositeBerth,copleyShellLimits,isPhysicalCopley} from './copley-platform.js';
 import {kendallCuts,KENDALL} from './kendall-layout.js';
 import {mattapanCanopy,parkedBoardingLift,trolleyBoardingRamp} from './station-trolley.js';
 import {heathShelter,pccCanopy} from './station-loops.js';
@@ -7,6 +9,7 @@ import {charlesPlatform} from './charles-platform.js';
 import {charlesLux} from './charles-layout.js';
 import * as T from 'three';
 import {surface,glow,transparentGlass} from './station-materials.js';
+import {referenceOutdoorKey,surfaceReferenceDetails} from './station-reference-finish.js';
 import {stationIrradiance,bakeContact,wallFoot,deckEdgeShade} from './station-irradiance.js';
 import {maker} from './station-geometry.js';
 import {fitsLandingFurniture,stationVoids} from './station-voids.js';
@@ -19,7 +22,7 @@ import {surfaceSurroundings} from './station-surface-frame.js';
 import {shelterForDeck,sparePlatform} from './station-street-layout.js';
 import {curbStopPole,fitStreetShelter,streetCanopyEdge,streetStationKit,streetDeckFittings,streetRearBarrier} from './station-street-kit.js';
 import {bowdoinWall} from './station-bowdoin.js';
-import {stationSpecials,surfaceFeatures} from './station-specials.js';
+import {stationSpecials,surfaceFeatures,ballSquareCanopy} from './station-specials.js';
 import {outdoorDeckMaterial,finishOutdoorDeck,outdoorTactileJoint,outdoorEndFence} from './station-outdoor.js';
 import {gaugeEnvelope,lineColor,platformHalfLength,profile,stationHalfLength} from './station-profiles.js';
 import {platformSpecs,platformNavigation,stairPosition} from './station-navigation.js';
@@ -86,11 +89,12 @@ function smallShelter(b,x,y,d,w,l,p,side,bright,post=true){
   if(p.streetKit)fitStreetShelter(b,p.streetKit,x,y,d,w,l,h,side);
 }
 function largeShelter(b,deck,begin,end,p,bright,y,maxD,quality) {
-  const hasRib=p.shelter==='rib',slant=p.shelter==='slant',peak=p.shelter==='peak',taper=p.shelter==='taper';
+  const well=p.referenceFinish==='wellington',union=p.referenceFinish==='union-square';
+  const hasRib=!well&&p.shelter==='rib',slant=!well&&!union&&p.shelter==='slant',peak=!well&&p.shelter==='peak',taper=p.shelter==='taper';
   const steel=surface('steel',p.column,bright),frameColor=surface('steel','#879397',bright);
-  const reflect=p.outdoorPaving==='assembly'?'#d2cfc4':hasRib?'#8e9a91':'#aeb3ad';
-  const roof=surface('steel',reflect,bright,{...ds,userData:{stationRoofCaster:quality==='high'}});
-  const flashed=surface('steel','#5c6868',bright,ds);
+  const reflect=p.outdoorPaving==='assembly'?'#d2cfc4':hasRib?'#8e9a91':union?'#bdc0b3':'#aeb3ad';
+  const roof=surface(well?'concrete':'steel',well?'#b4b0a5':reflect,bright,{...ds,userData:{stationRoofCaster:quality==='high'}});
+  const flashed=surface(well?'concrete':'steel',well?'#857e6c':'#5c6868',bright,ds);
   const ceil=p.roof??4.55;
   const side=deck.side;
   const bounds=(d,s)=>{
@@ -98,8 +102,8 @@ function largeShelter(b,deck,begin,end,p,bright,y,maxD,quality) {
     const taperAt=taper?1-.2*(Math.abs(d-maxD)/(end-begin)*2)**2:1;
     return [a+side*inset,z-side*(inset+l*(1-taperAt))];
   };
-  const setY=(k)=>ceil+(peak?.50*(1-Math.abs(k-.5)*2):slant?.41*(k-.45):hasRib?.31*Math.sin(k*Math.PI):0);
-  const pts=Array.from({length:(peak||hasRib)?9:2},(_,i,arr)=>i/((peak||hasRib)?8:1));
+  const setY=(k)=>ceil+(union?.56*Math.abs(k-.5)*2-.19:peak?.50*(1-Math.abs(k-.5)*2):slant?.41*(k-.45):hasRib?.31*Math.sin(k*Math.PI):0);
+  const pts=Array.from({length:(peak||hasRib||union)?9:2},(_,i)=>i/((peak||hasRib||union)?8:1));
   const cr=pts.map(k=>(d,s)=>{const [a,z]=bounds(d,s);return [T.MathUtils.lerp(a,z,k),setY(k)]});
   b.strip(begin,end,cr,roof,{tileU:2.8,tileD:4.8});
   for(const k of [0,1])b.strip(begin,end,[(d,s)=>{const [a,z]=bounds(d,s);return [k?z:a,setY(k)-.17]},cr[k?cr.length-1:0]],flashed);
@@ -108,12 +112,26 @@ function largeShelter(b,deck,begin,end,p,bright,y,maxD,quality) {
     const s=b.frameAt(d).spacing??4.35,[a,z]=bounds(d,s),centerX=center(d,s);
     const supports=deck.inside?[centerX]:[centerX+side*Math.min(1.24,Math.abs(z-a)*.32)];
     for(const x of supports)column(b,x,y,d,ceil-.13,p,bright);
-    b.rod(frameColor,[a,ceil-.181,d],[z,ceil-.181,d],.101);
+    if(!well)b.rod(frameColor,[a,ceil-.181,d],[z,ceil-.181,d],.101);
+    else{
+      const rib=surface('concrete','#9e9b91',bright,{...ds,patina:'paint'});
+      const fascia=surface('steel','#a56137',bright,{...ds,patina:'iron'});
+      for(let at=d-1.57;at<d+4.07&&at<end-.3;at+=1.11)
+        if(at>begin+.12)b.box(rib,(a+z)*.5,ceil-.155,at,Math.abs(z-a)-.024,.335,.22);
+      b.box(fascia,centerX,ceil-.346,d+.86,.41,.109,1.52);
+    }
     for(let k=0;k<cr.length-1;k++){
       const [x1,y1]=cr[k](d,s),[x2,y2]=cr[k+1](d,s);
       b.rod(steel,[x1,y1-.064,d],[x2,y2-.064,d],.095);
     }
-    lampHousing(b,centerX-side*.32,ceil-.24,d+1.1,p,false);
+    if(union){
+      const shell=surface('steel','#6c746e',.06),opal=glow('#f6eccf',.91);
+      for(const f of [-1,1]){
+        const xx=centerX+f*Math.abs(z-a)*.241;
+        b.cyl(shell,xx,ceil+.029,d+1.1,.176,.12);
+        b.cyl(opal,xx,ceil-.045,d+1.1,.134,.039);
+      }
+    }else lampHousing(b,centerX-side*.32,ceil-.24,d+1.1,p,false);
   }
 }
 function stairwell(b,deck,d,y,p,bright,signs,kind,roof,park,architecture){
@@ -131,7 +149,7 @@ function stairwell(b,deck,d,y,p,bright,signs,kind,roof,park,architecture){
   b.sign(signs.exit,x,y+2.66,d-.279,actual+.41,.313,0);
   b.sign(signs.exit,x,y+2.66,d-.181,actual+.41,.313,Math.PI);
 }
-function finishUndergroundHall(b,route,p,stop,begin,end,lo,hi,platforms,walls,hl,roof,kit,y,quality,architecture){
+function finishUndergroundHall(b,route,p,stop,begin,end,lo,hi,platforms,walls,hl,roof,kit,y,quality,architecture,copley){
   const conc=surface('concrete','#aaa79e',.151,vertex);
   const ceilMat=p.parkLevel?surface('concrete',p.parkLevel==='red'?'#8d8a83':'#605e54',.165,vertex):p.kind==='aquarium'?surface('steel','#c5c9c7',.36,vertex):p.kind==='north'||p.kind==='south'?surface('steel','#b7b7b3',.22,vertex):p.kind==='state'?surface('steel','#47493f',.115,vertex):p.kind==='kendall'?surface('concrete','#bcb8ac',.197,vertex):conc;
   const tile=surface(p.wallTex??'glaze',p.wall,p.kind==='kendall'?.24:.225,vertex);
@@ -178,6 +196,11 @@ function finishUndergroundHall(b,route,p,stop,begin,end,lo,hi,platforms,walls,hl
       if(top<upperY-.003)b.strip(a.start,a.end,row(top,upperY),tile,tileOpt);
       renderAnnex(b,architecture.style,a,y,roof,quality);
     }
+    if(p.referenceFinish==='central')for(const [a,z] of solid){
+      const stripe=surface('smalltile','#a2222a',.303,{...vertex,roughness:.35,clearcoat:.39});
+      b.strip(a,z,[(d,s)=>[x(d,s)-f*.024,y+.89],(d,s)=>[x(d,s)-f*.024,y+1.16]],
+        stripe,{shade:wallLight,tileU:.63,tileD:1.21,swapUV:true});
+    }
     const upperRows=p.kind==='kendall'&&quality!=='low'?6:2;
     b.strip(lo,hi,Array.from({length:upperRows+1},(_,i)=>(d,s)=>[x(d,s),T.MathUtils.lerp(upperY,baseRoof+.015,i/upperRows)]),
       p.kind==='kendall'?surface('concrete','#c3c0ae',.236,vertex):conc,{shade:tint,tileU:1.83,tileD:2.9,
@@ -188,6 +211,18 @@ function finishUndergroundHall(b,route,p,stop,begin,end,lo,hi,platforms,walls,hl
       b.strip(lo-.012,hi+.012,[(d,s)=>[x(d,s)-f*.276,baseRoof-.115],
         (d,s)=>[x(d,s)+f*.134,baseRoof-.115],(d,s)=>[x(d,s)+f*.134,baseRoof+.18]],conc,
       {shade:tint,tileU:1.38,tileD:2.95,step:.53});
+    }
+    if(p.referenceFinish==='govBlue'){
+      const tray=surface('iron','#383936',.092,{roughness:.56,metalness:.45,patina:'iron'});
+      const conduit=surface('steel','#514e47',.133,{roughness:.51,metalness:.58,patina:'iron'});
+      const rail=(d,s)=>x(d,s)-f*.68;
+      for(const [u,dy] of [[0,.32],[.143,.371],[.32,.44]]){
+        b.strip(begin,end,[(d,s)=>[rail(d,s)-f*u,baseRoof-dy],(d,s)=>[rail(d,s)-f*(u+.055),baseRoof-dy-.039]],conduit,{tileD:3.54});
+      }
+      for(let d=begin+.88;d<end-.3;d+=3.3){
+        const s=b.frameAt(d).spacing??4.35;
+        b.box(tray,rail(d,s)-f*.19,baseRoof-.293,d,.65,.103,.081);
+      }
     }
     if(p.kind!=='kendall'&&!p.harvard&&p.kind!=='bowdoin')for(const [a,z] of solid)b.strip(a,z,[(d,s)=>[x(d,s)-f*.019,y+.18],(d,s)=>[x(d,s)-f*.019,y+.43]],accent,{swapUV:true,tileU:.55,tileD:1.44,shade:lampShade});
     if(p.kind!=='atrium'&&p.kind!=='kendall'&&p.kind!=='bowdoin'){
@@ -225,7 +260,7 @@ function finishUndergroundHall(b,route,p,stop,begin,end,lo,hi,platforms,walls,hl
       }
       b.box(cable,wx-f*.08,yBeam-.24,d,.09,.18,.135);
       b.box(glow('#e3b86e',.53),wx-f*.135,yBeam-.243,d,.038,.029,.034);
-      if(f===1&&!isIsland&&!p.harvard)columnBeam(b,platforms[0].edge(d,s)+.78,yBeam,d,p,.12);
+      if(f===1&&!isIsland&&!p.harvard&&!copley)columnBeam(b,platforms[0].edge(d,s)+.78,yBeam,d,p,.12);
     }
   }
   b.strip(lo,hi,[(d,s)=>[left(d,s),minTrackY],(d,s)=>[right(d,s),minTrackY]],surface('tar','#5b5549',.057,ds),{tileU:5.9,tileD:3.6});
@@ -352,7 +387,7 @@ function addPlatformDeck(b,p,deck,stop,begin,end,y,inside,bright,quality,directi
   if(p.trolleyAccess==='ramp')trolleyBoardingRamp(b,deck,begin,end,y);
   if(p.trolleyAccess==='mobile'&&!deck.opposite)parkedBoardingLift(b,deck,(begin+end)*.5,y);
 }
-function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality,park,direction,architecture){
+function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality,park,direction,architecture,copley){
   const {side,edge,back}=deck,L=end-begin,mid=(begin+end)*.5;
   if(!inside&&p.kind==='charles')return charlesPlatform(b,deck,begin,end,y,kit,quality);
   if(!inside&&p.bareCurb){
@@ -384,6 +419,7 @@ function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality,par
     const [a,z,w,xc]=dims(mid);
     if(p.ashmontPcc)pccCanopy(b,deck,canBeg,canEnd,y);
     else if(p.trolleyTerminal)mattapanCanopy(b,deck,canBeg,canEnd,y,quality);
+    else if(p.ballSquare)ballSquareCanopy(b,deck,canBeg,canEnd,p,y,quality);
     else if(shelterStyle==='small'&&w>1.43){
       smallShelter(b,xc+side*.18,y,mid,Math.min(1.43,w*.72),Math.min(5.05,L*.32),p,side,bright,p.streetLayout?.shelterBench!==false);
       if(p.kind==='trolley'&&L>28)smallShelter(b,xc,y,mid+L*.28,Math.min(1.43,w*.66),4.1,p,side,bright);
@@ -397,7 +433,7 @@ function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality,par
       const [a,z,w,xc]=dims(d);
       if(w<.87)continue;
       const center=deck.inside?xc:a+side*(p.kind==='atrium'?2.18:p.kind==='aquarium'?1.58:.85);
-      if(!['aquarium','kendall','atrium','south'].includes(p.kind)||deck.inside&&p.kind==='south')column(b,center,y,d,colY,p,bright);
+      if(!copley&&(!['aquarium','kendall','atrium','south'].includes(p.kind)||deck.inside&&p.kind==='south'))column(b,center,y,d,colY,p,bright);
       if(p.kind==='atrium'&&!p.harvard&&p.wallTex==='brick'){
         const frame=surface('steel','#756154',.14,ds);
         b.box(frame,center+side*.19,colY-.08,d,.38,.44,colStep-.045);
@@ -405,7 +441,7 @@ function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality,par
       
     }
     const lampStep=p.kind==='atrium'?5.1:p.kind==='aquarium'?4.6:5.36;
-    if(p.parkLevel!=='red'&&!p.harvard&&!['aquarium','kendall','north','south'].includes(p.kind)&&!(p.kind==='atrium'&&p.wallTex!=='brick'))for(let d=begin+1.4;d<end;d+=lampStep){
+    if(!copley&&p.parkLevel!=='red'&&!p.harvard&&!['aquarium','kendall','north','south'].includes(p.kind)&&!(p.kind==='atrium'&&p.wallTex!=='brick'))for(let d=begin+1.4;d<end;d+=lampStep){
       const [a,z,w,xc]=dims(d);
       const lampY=p.kind==='atrium'?4.17:p.curve?roof-1.19:roof-.28;
       lampHousing(b,deck.inside?xc:a+side*(w*.475),lampY,d,p,true);
@@ -479,47 +515,58 @@ function platformFurnish(b,p,deck,begin,end,roof,y,inside,kit,bright,quality,par
 export function createStation({route,stop,type,frame,headsign:displayHead='By order of service',direction,quality='high'}) {
   if(!route||!stop?.name||!frame)throw new TypeError('Station requires route, named stop and frame');
   const d=stop.d, inside=type==='tunnel', model=profile(route,stop,type,direction,displayHead);
-  const streetKit=type==='street'?streetStationKit(route,stop):null,p=streetKit?{...model,streetKit}:model;
+  const streetKit=type==='street'?streetStationKit(route,stop):null,
+    outdoor=referenceOutdoorKey(route,stop.parentId),p=streetKit?{...model,streetKit,referenceFinish:outdoor}:outdoor?{...model,referenceFinish:outdoor}:model;
   const {edge,height}=gaugeEnvelope(route),y=p.height??height;
   const side=stop.side??1, base=frame(d).position.clone();
   const b=maker(frame,base);
   const nav=platformNavigation({route,stop,type,frame,direction,headsign:displayHead});
   b.portals=nav.portals;b.obstacles=nav.obstructions;b.rampFurnitureZones=nav.rampFurniture;
   if(p.kind==='charles')b.artificial=new Map();
-  b.frameAt.curve=frame.curve;b.frameAt.path=frame.path;
-  const {platforms,walls}=platformSpecs(b.frameAt,d,edge,side,p,route);
+  b.frameAt.curve=frame.curve;b.frameAt.path=frame.path;b.frameAt.copleyPhysical=frame.copleyPhysical;b.frameAt.point=frame.point;
+  const {platforms,walls}=platformSpecs(b.frameAt,d,edge,side,p,route,stop);
   const hl=platformHalfLength(route,stop),half=stationHalfLength(route,stop);
   const begin=d-hl,end=d+hl;
   const roof=Math.max(p.roof??5.65,inside?railY(route)+.13:0);
-  const physical=stop.parentId===KENDALL&&route==='Red';
-  const voids=physical?kendallCuts(frame,stop,platforms,y):stationVoids(nav.portals,roof,inside);
+  const physical=stop.parentId===KENDALL&&route==='Red',copley=isPhysicalCopley(frame,stop);
+  const [shellStart,shellEnd]=copleyShellLimits(frame,stop,half);
+  const deckRange=deck=>{const mid=copley&&deck.opposite?copleyOppositeBerth(frame,stop):d;return [mid-hl,mid+hl]};
+  const voids=physical?kendallCuts(frame,stop,platforms,y):isPhysicalCopley(frame,stop)?copleyCuts(frame,stop,platforms,y):stationVoids(nav.portals,roof,inside);
   b.setVoids(voids);
   const bright=inside?.175:.036;
   const kit=signKit(route,stop,displayHead,p,frame.path);
   const park=inside&&p.parkLevel?parkSigns(p.parkLevel):null;
   const dir=direction??frame.path?.direction;
-  const architecture=inside?planArchitecture(p.architecture,begin,end,platforms,walls,d=>b.frameAt(d).spacing??4.35,dir,nav.portals):null;
+  const architecture=inside&&!copley?planArchitecture(p.architecture,begin,end,platforms,walls,d=>b.frameAt(d).spacing??4.35,dir,nav.portals):null;
   let exterior=null;
   if(inside){
-    const {practical,active}=stationIrradiance(p.kind);
-    b.practical=practical;b.irradiance=active;
-    stationSpecials(b,route,p,stop,begin,end,d-half,d+half,roof,y,platforms,walls,quality);
+    const tint=new T.Color(p.wall);
+    const reflectance=T.MathUtils.clamp(.24+.56*(.2126*tint.r+.7152*tint.g+.0722*tint.b),.25,.67);
+    const {practical,active,nearby}=stationIrradiance(p.kind,{reflectance});
+    b.practical=practical;b.irradiance=active;b.nearby=nearby;
+    if(copley){
+     b.compactFixtures();
+     copleyTrackDetail(b,shellStart,shellEnd,roof,platforms.map(deck=>{
+       const [begin,end]=deckRange(deck);return {...deck,begin,end};
+     }),kit);
+    }else stationSpecials(b,route,p,stop,begin,end,shellStart,shellEnd,roof,y,platforms,walls,quality);
     if(park)parkLandmarks(b,p.parkLevel,begin,end,roof,y,platforms,walls);
     if(architecture)architecturalCeiling(b,architecture.style,begin,end,roof,platforms,quality);
   }
   for(const deck of platforms) {
     const toward=deck.opposite?frame.path?.stops[0]?.name??displayHead:displayHead;
     const signs=deck.opposite?signKit(route,stop,toward,p):kit;
-    platformFurnish(b,p,deck,begin,end,roof,y,inside,signs,bright,quality,park,dir,architecture);
+    platformFurnish(b,p,deck,...deckRange(deck),roof,y,inside,signs,bright,quality,park,dir,architecture,copley);
   }
   b.setVoids([]);
   for(const q of b.portals)if(q.leadKey===q.key)openingArchitecture(b,q,p,inside,roof,quality,kit,wantsPhysicalRoom(frame,q));
   b.setVoids(voids);
-  for(const deck of platforms)addPlatformDeck(b,p,deck,stop,begin,end,y,inside,bright,quality,dir);
+  for(const deck of platforms)addPlatformDeck(b,p,deck,stop,...deckRange(deck),y,inside,bright,quality,dir);
   if(inside){
-    finishUndergroundHall(b,route,p,stop,begin,end,d-half,d+half,platforms,walls,hl,roof,kit,y,quality,architecture);
+    finishUndergroundHall(b,route,p,stop,begin,end,shellStart,shellEnd,platforms,walls,hl,roof,kit,y,quality,architecture,copley);
   } else {
     surfaceFeatures(b,route,stop,type,p,platforms,begin,end,y,kit);
+    for(const deck of platforms)surfaceReferenceDetails(b,p.referenceFinish,deck,...deckRange(deck),y,quality);
     exterior=surfaceSurroundings(b,route,p,stop,platforms,begin,end,y,quality);
   }
   const active=platforms.find(x=>!x.opposite&&x.side===side)??platforms[0];
@@ -539,13 +586,10 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
       lamps.push(b.light(white,inside?(p.kind==='aquarium'?20.5:15.4):0,inside?14.5:10.5,x,inside?roof-.75:p.kind==='charles'?y+2.34:3.37,z));
     }
     if(inside){
-      const ly=p.kind==='atrium'?Math.min(roof-.71,5.29):p.kind==='aquarium'?roof-1.45:roof-.38;
       const count=quality==='high'?3:2;
       for(let i=0;i<count;i++){
-        const u=(i-(count-1)*.5)*.47,z=d+hl*u,s=b.frameAt(z).spacing??4.35;
-        const x=active.edge(z,s)+active.side*.82;
-        const l=b.area(white,p.kind==='aquarium'?22:18,.41,Math.min(9.2,hl*.20),x,ly,z);
-        areas.push({l,y:ly,slot:i-(count-1)*.5});
+        const l=b.area(white,0,.22,1.30,0,roof-.4,d);
+        areas.push(l);
       }
     }
   }
@@ -557,7 +601,9 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
     bays:architecture.bays.map(({side,kind,viewOnly,center,start,end,depth})=>({side,kind,viewOnly,center,start,end,depth}))};
   if(exterior)result.group.userData.exterior=exterior;
   if(streetKit)result.group.userData.streetArchitecture=streetKit.form;
-  const qLamp=new T.Quaternion().setFromEuler(new T.Euler(-Math.PI*.5,0,0));
+  const aim=new T.Euler(-Math.PI*.5,0,0),qLamp=new T.Quaternion();
+  const cold=new T.Color('#eff7ff'),warm=new T.Color('#fff0da');
+  result.group.userData.lightingModel=inside?'fixture diffuse interreflection + fixed local rectangles':'outdoor sky and sun';
   result.update=({night=0,d:viewerD=stop.d,hour,time}={})=>{
     for(const setClock of clocks)setClock({hour,time});
     if(b.artificial){
@@ -565,13 +611,20 @@ export function createStation({route,stop,type,frame,headsign:displayHead='By or
       for(const [mat,[lo,hi]]of b.artificial)mat.emissiveIntensity=lo+(hi-lo)*k;
     }
     if(!inside)for(const l of lamps)l.intensity=(p.canopy??.31)>0?Math.max(0,night-.36)*(p.kind==='charles'?27:24):0;
-    for(const a of areas){
-      const z=T.MathUtils.clamp(viewerD+a.slot*11.6,begin+2.45,end-2.45),f=frame(z),s=f.spacing??4.35;
-      const x=active.edge(z,s)+active.side*.85;
-      a.l.position.set(x,a.y,0).applyQuaternion(f.quaternion).add(f.position).sub(base);
-      a.l.quaternion.copy(f.quaternion).multiply(qLamp);
-      const presence=Math.max(0,1-Math.max(begin-viewerD,viewerD-end,0)/21);
-      a.l.intensity=(p.kind==='aquarium'?24:20)*presence;
+    const selected=areas.length?b.nearby(viewerD,areas.length):[];
+    for(let i=0;i<areas.length;i++){
+      const l=areas[i],p=selected[i];
+      if(!p){l.intensity=0;continue;}
+      const f=frame(p.d);
+      // A source fades only at the edge of the selection radius; its geometry
+      // and highlight are stable while the train or passenger moves.
+      const visibility=1-T.MathUtils.smoothstep(Math.abs(viewerD-p.d),19,28);
+      l.position.set(p.x,p.y-.055,0).applyQuaternion(f.quaternion).add(f.position).sub(base);
+      aim.z=p.axis==='cross'?Math.PI*.5:0;
+      l.quaternion.copy(f.quaternion).multiply(qLamp.setFromEuler(aim));
+      l.width=Math.max(.12,p.width);l.height=Math.max(.23,p.length);
+      l.color.copy(p.warm?warm:cold);
+      l.intensity=(9+Math.min(1.3,p.power)*8)*visibility;
     }
   };
   return result;

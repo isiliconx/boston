@@ -85,6 +85,7 @@ function step(plan,state,x,z){
   const y=floor(state,cell,x,z);
   const rim=around.every(([du,dv])=>options.some(v=>plan.support(v.cell,x+du,z+dv,.09)
       &&Math.abs(floor(state,v.cell,x+du,z+dv)-y)<.24)
+    ||cell.kind==='deck'&&cell.along(x+du,z+dv)>=-BODY-.035&&cell.along(x+du,z+dv)<.13&&Math.abs(cell.lateral(x+du,z+dv))<cell.width*.5
     ||(streetExit||fromOutside)&&plan.canStreet(x+du,z+dv,0)&&Math.abs(plan.streetY(x+du,z+dv)-y)<.24);
   if(!rim)continue;
   const event=edge?.bank?{id:edge.reverse?edge.bank.in:edge.bank.out,paid:edge.reverse?edge.bank.stop:null}:null;

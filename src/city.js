@@ -1,5 +1,12 @@
+import {KENMORE_WEST_MODELED_BUILDINGS} from './kenmore-west-fronts.js';
+import {BEACON_FRONT} from './kenmore-beacon-plan.js';
+import {insideStreetPolygon} from './street-navigation.js';
+import {KENMORE_CITY_RECT} from './kenmore-neighborhood.js';
+import {kenmoreLocal,kenmoreWorld} from './kenmore-floors.js';
 import * as T from 'three';
-import {siteLocal,streetPatch,KENDALL_FACADE_OVERRIDES} from './kendall-layout.js';
+import {COPLEY_CITY_RECT} from './copley-street.js';
+import {copleyLocal,copleyWorld} from './copley-layout.js';
+import {siteLocal,siteWorld,XY,streetPatch,KENDALL_FACADE_OVERRIDES} from './kendall-layout.js';
 import {clamp,hash,materials,facadeCount} from './city-materials.js';
 import {Y,MeshBatch,polygon,groundPolygon,terrainGrid,unpack,building,road,boundsOf,roadDist2,pointIn,parkTrees,lamp,addBox} from './city-geometry.js';
 import {landmarks} from './city-landmarks.js';
@@ -22,6 +29,8 @@ import {farragutFence,streetFurniture,surfaceGrate,luminaire,surveyedLights} fro
 import {createPedestrians,streetWalk} from './city-pedestrians.js';
 import {addMissionChurch,missionChurchIds} from './city-church.js';
 import {addKendallTowers} from './city-kendall.js';
+import {makeKendallPlazaBuildings} from './kendall-plaza-buildings.js';
+import {PLAZA_RETROFIT_IDS} from './kendall-plaza-massing.js';
 import {buildRiverTowers,RIVER_TOWER_IDS} from './city-river-towers.js';
 import {createRiverfront,RIVERFRONT_IDS} from './city-riverfront.js';
 import {addAssemblyCorridor,assemblyRoofs,ASSEMBLY_ROOFS} from './city-assembly.js';
@@ -31,7 +40,8 @@ import {cutTerrainShafts,surfaceShaftTiles} from './station-shafts.js';
 import {cutStationGeometry} from './station-voids.js';
 export {getTerrain} from './city-terrain.js';
 const C=n=>new T.Color(n);
-const CUSTOM_SURVEYED=new Set([34619,31014,...missionChurchIds,...ASSEMBLY_ROOFS,...TOUR_BUILDING_IDS,...RIVER_TOWER_IDS,...RIVERFRONT_IDS]);
+const KENMORE_WEST_CUSTOM=new Set(KENMORE_WEST_MODELED_BUILDINGS);
+const CUSTOM_SURVEYED=new Set([34619,31014,...missionChurchIds,...ASSEMBLY_ROOFS,...TOUR_BUILDING_IDS,...RIVER_TOWER_IDS,...RIVERFRONT_IDS,...PLAZA_RETROFIT_IDS]);
 const roadPoints=(flat,s)=>{
  const p=[];
  for(let k=0;k+1<flat.length;k+=2)p.push([flat[k]/s,flat[k+1]/s]);
@@ -41,7 +51,7 @@ const square=s=>[[[0,0],[s,0],[s,s],[0,s]]];
 const dist=(x,z,a,b)=>Math.abs(x-a)+Math.abs(z-b);
 const meshKeys=['ground','road','paint','paving','trim','roof','grass','bulbs','bank','towerlight','retail','glass','trackBallast',...Array.from({length:facadeCount},(_,i)=>'f'+i)];
 const createBatches=()=>Object.fromEntries(meshKeys.map(k=>[k,new MeshBatch()]));
-function finish(g,batches,mat,shadow=false,cast=false,shafts=null,kendall=null){
+function finish(g,batches,mat,shadow=false,cast=false,shafts=null,kendall=null,copley=false,kenmore=false){
  for(const k in batches){
   if(!batches[k].size)continue;
   const material=k[0]==='f'?mat.facades[Number(k.slice(1))]:mat[k];
@@ -53,6 +63,19 @@ function finish(g,batches,mat,shadow=false,cast=false,shafts=null,kendall=null){
     const cut=cutStationGeometry(clipped,xyz,[{low:[streetPatch.west,-30,streetPatch.north],high:[streetPatch.east,2.5,streetPatch.south]}]);
     if(cut!==clipped&&clipped!==slab)clipped.dispose();
     clipped=cut;
+  }
+  if(copley&&clipped&&['ground','road','paint','paving','grass','trim'].includes(k)){
+    const a=clipped.attributes.position,xyz=new Float64Array(a.count*3);
+    for(let i=0;i<a.count;i++){const [x,z]=copleyLocal(a.getX(i)+g.position.x,a.getZ(i)+g.position.z);xyz.set([x,a.getY(i),z],i*3);}
+    const cut=cutStationGeometry(clipped,xyz,[COPLEY_CITY_RECT]);
+    if(cut!==clipped&&clipped!==slab)clipped.dispose();
+    clipped=cut;
+  }
+  if(kenmore&&clipped&&['ground','road','paint','paving','grass','trim'].includes(k)){
+    const a=clipped.attributes.position,xyz=new Float64Array(a.count*3);
+    for(let i=0;i<a.count;i++){const [x,z]=kenmoreLocal(a.getX(i)+g.position.x,a.getZ(i)+g.position.z);xyz.set([x,a.getY(i),z],i*3);}
+    const cut=cutStationGeometry(clipped,xyz,[KENMORE_CITY_RECT]);
+    if(cut!==clipped&&clipped!==slab)clipped.dispose();clipped=cut;
   }
   if(clipped!==slab)slab.dispose();
   if(!clipped)continue;
@@ -166,7 +189,7 @@ export function createCity({scene,data,terrain=data?.terrain,project,unproject,p
  const worldTerrain=(x,z)=>flatten(x,z,terrainAt(x,z))-(riverside?groveWorldDrop(x,z):0);
  const world=new T.Group();world.name='Boston · MassGIS surface';world.userData.cityGround=true;scene.add(world);
  const pedestrians=createPedestrians(world);
- const resources=materials(),{mat}=resources,ground=createGround(data.ground,reuseGround),forest=createTrees(),woodland=createWoodlands(),verges=createVerges();
+ const resources=materials(),{mat}=resources,ground=createGround(data.ground,reuseGround,resources.streetFinish),forest=createTrees(),woodland=createWoodlands(),verges=createVerges();
  const cars=createRoadVehicleAssets(),railGuard=railTrafficGuard(path,frame);
  const sharedStreet=createStreetTraffic(path,frame,world,{assets:cars,guard:railGuard,material:mat.road});
  const far=new T.Group();far.name='Boston skyline';
@@ -183,7 +206,30 @@ export function createCity({scene,data,terrain=data?.terrain,project,unproject,p
  // Only tiles touching a shaft pay for triangle subdivision. Ground
  // handoffs reuse imagery, not stale cuts made with another track frame.
  const excavations=surfaceShaftTiles(path,frame,size);
- let kendall=null;
+ let kendall=null,copley=false,kenmore=false;
+ const [kx,kz]=kenmoreWorld(0,0);
+ const kenmoreTile=(ix,iz)=>Math.abs(ix*size+size*.5-kx)<size+100&&Math.abs(iz*size+size*.5-kz)<size+72;
+ const kenmoreArea=(x,z,margin=0)=>{if(!kenmore)return false;
+  const [u,v]=kenmoreLocal(x,z),{low,high}=KENMORE_CITY_RECT;
+  return u>low[0]-margin&&u<high[0]+margin&&v>low[2]-margin&&v<high[2]+margin;};
+ const beaconBuildings=[...BEACON_FRONT,[78.2,-89],[-78,-89]];
+ const kenmoreHotel=(x,z)=>{if(!kenmore)return false;const [u,v]=kenmoreLocal(x,z);return u>-76&&u<71&&v>31&&v<61||insideStreetPolygon([u,v],beaconBuildings);};
+ function useKenmore(enabled){
+  if(kenmore===!!enabled)return;kenmore=!!enabled;custom.setKenmoreStreet(kenmore);
+  for(const [key,t] of roots){if(!kenmoreTile(t.ix,t.iz))continue;t.releaseGround?.();t.traffic?.dispose();free(t.g);roots.delete(key);}
+  ox=NaN;oz=NaN;
+ }
+
+ const copleyTile=(ix,iz)=>{const p=copleyWorld(50,21);return Math.abs(ix*size+size*.5-p.x)<size+342&&Math.abs(iz*size+size*.5-p.z)<size+310};
+ const copleyArea=(x,z,margin=0)=>{if(!copley)return false;
+  const p=copleyLocal(x,z),{low,high}=COPLEY_CITY_RECT;
+  return p[0]>low[0]-margin&&p[0]<high[0]+margin&&p[1]>low[2]-margin&&p[1]<high[2]+margin};
+ function useCopley(enabled){
+  if(copley===!!enabled)return;
+  copley=!!enabled;
+  for(const [key,t] of roots){if(!copleyTile(t.ix,t.iz))continue;t.releaseGround?.();t.traffic?.dispose();free(t.g);roots.delete(key);}
+  ox=NaN;oz=NaN;
+ }
  function useKendall(plan){
    kendall=plan;
    for(const key of ['-6,-2','-6,-3']){
@@ -259,6 +305,16 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
  }
  const riverTowers=buildRiverTowers(data,worldTerrain);world.add(riverTowers.group);
  const authoredSkyline=addKendallTowers(skyline,project,worldTerrain);
+ let kendallPlaza=null;
+ function setPlazaVisibility(x,z){
+  const cameraDistance=Math.hypot(x-XY.x,z-XY.z);
+  if(!kendallPlaza&&cameraDistance<4400){
+   kendallPlaza=makeKendallPlazaBuildings((x,z)=>{const w=siteWorld(x,z);return worldTerrain(w.x,w.z)});
+   kendallPlaza.group.position.set(XY.x,0,XY.z);kendallPlaza.group.rotation.y=-XY.angle;
+   far.add(kendallPlaza.group);
+  }
+  if(kendallPlaza)kendallPlaza.group.visible=cameraDistance<5000;
+ }
  const assemblyBlocks=assemblyRoofs(skyline,data,worldTerrain);
  const tourBuildings=addTourArchitecture(skyline,data,worldTerrain);
  finish(far,skyline,mat);
@@ -382,7 +438,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   }
   const backedByTrees=(x,z)=>parkBoxes.some(({p,b})=>x>=b[0]&&x<=b[2]&&z>=b[1]&&z<=b[3]&&pointIn(x,z,p[0])&&!p.slice(1).some(h=>pointIn(x,z,h)));
   const roomAt=(x,z,margin=2)=>{
-   if(kendallArea(x+ix*size,z+iz*size,.15))return false;
+   if(kendallArea(x+ix*size,z+iz*size,.15)||copleyArea(x+ix*size,z+iz*size,.15)||kenmoreArea(x+ix*size,z+iz*size,.15))return false;
    if(roadside?.occupied(x+ix*size,z+iz*size,margin))return false;
    if(cut&&groveWorldDrop(x+ix*size,z+iz*size)>.075)return false;
    for(const {r,b} of footprints){
@@ -406,11 +462,13 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   }):null;
   for(const [h,style,known,id,rr,rise=0] of raw?.b??[]){
    if(groupCount++%28===0)yield;
-   if(CUSTOM_SURVEYED.has(id))continue;
+   if(CUSTOM_SURVEYED.has(id)||kenmore&&KENMORE_WEST_CUSTOM.has(id))continue;
    if(h/S>=44&&known)continue;
    if(kendall&&KENDALL_FACADE_OVERRIDES.has(id))continue;
    if(level==='terrain'&&h/S<15)continue;
    const poly=unpack(rr,S);
+   if(copley&&poly[0]?.length&&poly[0].every(([x,z])=>copleyArea(x+ix*size,z+iz*size)))continue;
+   if(kenmore&&poly[0]?.length&&poly[0].filter(([x,z])=>kenmoreHotel(x+ix*size,z+iz*size)).length>=poly[0].length*.63)continue;
    if(clear(poly)){
     const bb=boundsOf(poly[0]);
     const sample=poly[0].filter((_,i)=>i%Math.max(1,Math.floor(poly[0].length/9))===0).map(v=>groundAt(...v));
@@ -630,7 +688,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
     trees=trees.filter(([x,z])=>!rows.some(c=>(c.x-x)**2+(c.z-z)**2<16));
    }
   }
-  if(kendall)trees=trees.filter(([x,z])=>!kendallArea(x+ix*size,z+iz*size));
+  if(kendall||kenmore)trees=trees.filter(([x,z])=>!kendallArea(x+ix*size,z+iz*size)&&!kenmoreArea(x+ix*size,z+iz*size));
   if(trees.length){
    const howFar=Math.hypot((ix+.5)*size-ox,(iz+.5)*size-oz);
    forest.add(g,trees,detailed&&howFar<(lod==='high'?390:270)?'near':level==='terrain'?'far':'mid',detailed&&lod!=='low'&&howFar<220);
@@ -660,9 +718,9 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   if(cut)for(const batch of [bat.road,bat.paving,bat.paint,bat.trim])groveLight(batch,ix*size,iz*size,crossingSite);
   const traffic=detailed?genericRoadTraffic(g,rows,cars,{
    ox:ix*size,oz:iz*size,seed:Math.floor(variants*1000007),guard:railGuard,streetDatum,
-   quality:lod,roadGround,parked:parkedCars?.footprints,excluded:p=>wet(p.x-ix*size,p.z-iz*size)&&p.y<1
+   quality:lod,roadGround,parked:parkedCars?.footprints,excluded:p=>(wet(p.x-ix*size,p.z-iz*size)&&p.y<1)||copleyArea(p.x,p.z,1.75)||kenmoreArea(p.x,p.z,.72)
   }):null;
-  finish(g,bat,mat,detailed,detailed&&lod==='high',excavations.get(key),kendall&&key==='-6,-2'?kendall:null);
+  finish(g,bat,mat,detailed,detailed&&lod==='high',excavations.get(key),kendall&&key==='-6,-2'?kendall:null,copley&&copleyTile(ix,iz),kenmore&&kenmoreTile(ix,iz));
   return {g,level,traffic,walkers,actualLights,understory,ix,iz};
  }
  function target(x,z,quality){
@@ -697,7 +755,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
    }else terrainGrid(batch,size,h,tint,12);
    if(!batch.size)continue;
    const g=new T.Group();g.position.set(ix*size,0,iz*size);
-   finish(g,{ground:batch},mat,true,false,excavations.get(key),kendall&&key==='-6,-2'?kendall:null);
+   finish(g,{ground:batch},mat,true,false,excavations.get(key),kendall&&key==='-6,-2'?kendall:null,copley&&copleyTile(ix,iz),kenmore&&kenmoreTile(ix,iz));
    const releaseGround=ground.bind(g,ix,iz);
    world.add(g);roots.set(key,{g,level:'handoff',ix,iz,releaseGround,actualLights:0});edition++;
   }
@@ -717,12 +775,14 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   const x=position.x,z=position.z;
   assemblyDetail.visible=(x+1410)**2+(z+4040)**2<720**2;
   tourDetail.visible=Boolean(tourContext?.point&&Math.hypot(x-tourContext.point.x,z-tourContext.point.z)<570);
+  setPlazaVisibility(x,z);
   for(const mesh of horizonMeshes){const {center,radius}=mesh.geometry.boundingSphere;mesh.visible=Math.hypot(center.x-x,center.z-z)+radius>horizonNear.value;}
   resources.wave.value=time%3600;resources.waterNight.value=night;resources.facadeNight.value=night;
   for(let i=0;i<mat.facades.length;i++)mat.facades[i].emissiveIntensity=night*(i===10?1.01:i>=11?.925:i===3||i>=7?.76:.56);
   mat.bulbs.emissiveIntensity=.05+night*.84;mat.towerlight.emissiveIntensity=night*.95;mat.retail.emissiveIntensity=night*.34;
+  resources.streetFinish.weather.value.set(wet,Number(quality!=='low'));
   mat.road.roughness=.91-.54*wet;
-  mat.road.bumpScale=.077-.034*wet;
+  mat.road.bumpScale=resources.streetFinish.enabled?.039-.019*wet:.077-.034*wet;
   shared.lampPool.opacity=night*(.39+wet*.19);
   riverfront.update(position);riverTowers.update(night);custom.update(time,night,wet,position);museum.update(night,position);missionChurch.update(night,position);
   forest.update(ordinal);woodland.update(ordinal,night,wet);cars.atmosphere(night,wet);sharedStreet.update(time,night,wet,trainD,d,roadHold,position,quality);
@@ -763,7 +823,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
   // first block is still being built. The source can cover these frames.
   if(staging&&wi<Math.min(4,queue.length))world.visible=false;
  }
- return {update,attach,useKendall,streetSound(eye){
+ return {update,attach,useKendall,useCopley,useKenmore,streetSound(eye){
   if(!kendall||!world.visible||!eye)return [];
   return [...roots.entries()].flatMap(([key,o])=>o.traffic?.sound?.(eye,key)??[]).map(({id,x,z,speed})=>{
     const p=siteLocal(x,z);return {id,point:[p.x,p.z],speed};
@@ -774,7 +834,7 @@ const skyline=createBatches(),backgroundBlocks=new Map(),horizonNear={value:1800
  dispose(){
   for(const o of roots.values()){o.releaseGround?.();o.traffic?.dispose();free(o.g)}
   ground.dispose();forest.dispose();woodland.dispose();verges.dispose();sharedStreet.dispose();parkedCars?.dispose();cars.dispose();pedestrians.dispose();
-  free(far);free(assemblyDetail);free(tourDetail);free(allWater);horizonMaterial.dispose();custom.dispose();museum.dispose();missionChurch.dispose();backdrop.geometry.dispose();backdrop.material.dispose();
+  kendallPlaza?.dispose();free(far);free(assemblyDetail);free(tourDetail);free(allWater);horizonMaterial.dispose();custom.dispose();museum.dispose();missionChurch.dispose();backdrop.geometry.dispose();backdrop.material.dispose();
   world.removeFromParent();world.clear();
   for(const v of Object.values(shared))v.dispose();
   if(scene.onBeforeRender===beginCityReflection)scene.onBeforeRender=previousBegin;

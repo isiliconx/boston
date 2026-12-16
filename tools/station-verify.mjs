@@ -93,6 +93,8 @@ try{
  if(plate&&process.argv.includes('--landmarks'))tests=[
    ['Blue','Aquarium','collar',0,1],['Blue','Aquarium','stairs',0,1]
  ];
+ if(process.argv.includes('--detail-pass'))tests=[['Green-E','Ball Square','platform',0,0],['Green-E','Ball Square','platform',0,1],['Mattapan','Mattapan','platform',0,1]];
+ if(process.argv.includes('--network-pass'))tests=[['Red','Central','platform',0,0],['Red','Shawmut','platform',0,0],['Orange','Wellington','platform',0,0],['Blue','Government Center','platform',0,0],['Green-B','Boston University Central','platform',0,0],['Green-C','Coolidge Corner','platform',0,1],['Green-D','Waban','platform',0,1],['Green-D','Union Square','platform',0,0],['Green-E','Northeastern University','platform',0,1],['Green-E','Ball Square','platform',0,0],['Mattapan','Mattapan','platform',0,1]];
  if(named)tests=tests.filter(([,name])=>name===named);
  if(process.argv.includes('--tunnel')){
    tests=[];
@@ -112,7 +114,7 @@ try{
  if(process.argv.includes('--gallery'))tests=tests.filter((_,i)=>[2,3,5,6,7,9,10,14,16,17,20].includes(i));
  await mkdir(output,{recursive:true});
  for(const [route,name,view,night=0,dir=0] of tests){
-  const q=await page.evaluate(k=>window.show(k),{route,name,view,night,dir,integrated:plate?['hero','collar','stairs'].includes(view):integrated,cleanPlate:plate});
+  const q=await page.evaluate(k=>window.show(k),{route,name,view,night,dir,quality:process.env.STATION_QA_QUALITY??'high',integrated:plate?['hero','collar','stairs'].includes(view):integrated,cleanPlate:plate});
   console.log(q);
   await page.screenshot({path:output+'/'+[name,route,view,night,dir,...(integrated?['integrated']:[])].map(s=>String(s).replace(/[^a-z0-9]/gi,'-')).join('_')+'.jpg',type:'jpeg',quality:87});
  }

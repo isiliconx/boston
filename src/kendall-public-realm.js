@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {createTrees} from './city-trees.js';
+import {createKendallTrees} from './kendall-trees.js';
 import {siteLocal} from './kendall-layout.js';
 import {streetLight} from './street-light.js';
 import records from '../data/kendall-trees.json' with {type:'json'};
@@ -17,16 +17,10 @@ export function kendallTreeSlots(plan){
  });
 }
 export function kendallPublicRealm(root,plan,quality,atmosphere){
- const trees=createTrees(),urban=new T.Group();
+ const urban=new T.Group();
  urban.name='Cambridge tree inventory · street and plaza';
  const slots=kendallTreeSlots(plan);
- const rows=slots.map(({id,x,z,y,height,radius})=>[x,z,height,Number(id),y,radius]);
- if(quality==='low')trees.add(urban,rows,'mid');
- else {
-  const near=rows.filter(([x,z])=>Math.abs(z)<13||(x>6&&x<24&&z>-26&&z<-13));
-  trees.add(urban,near,'near',true);
-  trees.add(urban,rows.filter(r=>!near.includes(r)),'mid',true);
- }
+ const trees=createKendallTrees(urban,slots,quality);
  root.add(urban);
  // Survey the geometry that actually bounds the street plus the nearby
  // streamed MassGIS roofs. The underground rooms inherit no solar shadow.
